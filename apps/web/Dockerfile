@@ -1,4 +1,4 @@
-FROM node:24.22.3-alpine3.24 AS build
+FROM node:24.23.0-alpine3.24 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
@@ -8,7 +8,7 @@ RUN npm ci
 COPY . .
 RUN npm run typecheck && npm run build --workspace @flowboard/web
 
-FROM node:24.22.3-alpine3.24 AS runtime
+FROM node:24.23.0-alpine3.24 AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=1000:1000 /app/apps/web/.next/standalone ./
