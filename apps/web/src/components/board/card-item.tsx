@@ -1,0 +1,177 @@
+"use client";
+
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { AlignLeft, CalendarDays, Pencil } from "lucide-react";
+import { isOverdue } from "@flowboard/shared";
+import Avatar from "./avatar";
+import type { BoardLabel, BoardMember, Card } from "./types";
+
+export function dueState(dueDate: string): {
+  label: string;
+  tone: "overdue" | "today" | "soon" | "later";
+} {
+  const due = new Date(dueDate);
+  const startOfDay = (date: Date) =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round(
+    (startOfDay(due) - startOfDay(new Date())) / 86400000,
+  );
+  const formatted = due.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  if (isOverdue(dueDate) || days < 0)
+    return { label: `Overdue · ${formatted}`, tone: "overdue" };
+  if (days === 0) return { label: "Due today", tone: "today" };
+  if (days === 1) return { label: "Due tomorrow", tone: "soon" };
+  return { label: `Due ${formatted}`, tone: "later" };
+}
+
+const DUE_TONES = {
+  overdue: "bg-danger-soft text-danger",
+  today: "bg-warning-soft text-warning",
+  soon: "bg-accent-soft text-accent-strong",
+  later: "bg-muted-surface text-muted",
+} as const;
+
+export function CardFace({
+  card,
+  labels,
+  members,
+  overlay = false,
+}: {
+  card: Card;
+  labels: BoardLabel[];
+  members: BoardMember[];
+  overlay?: boolean;
+}) {
+  const assignee = members.find((member) => member.id === card.assigneeId);
+  const due = card.dueDate ? dueState(card.dueDate) : null;
+  return (
+    <div
+      className={`group/card relative rounded-xl border border-line bg-raised p-3.5 shadow-card transition duration-200 hover:-translate-y-px hover:border-line-strong hover:shadow-pop ${
+        overlay ? "rotate-2 scale-[1.02] shadow-pop" : ""
+      }`}
+    >
+      {card.labels.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {card.labels.map((label) => (
+            <span
+              key={label}
+              className="label-chip"
+              style={
+                {
+                  "--label-color":
+                    labels.find((item) => item.name === label)?.color ??
+                    "#7aa58a",
+                } as React.CSSProperties
+              }
+            >
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="text-sm leading-snug font-medium text-ink">{card.title}</p>
+      {(card.description || due || assignee) && (
+        <div className="mt-3 flex items-center gap-2">
+          {card.description && (
+            <span
+              className="inline-flex items-center gap-1 text-xs text-muted"
+              title="Has a description"
+            >
+              <AlignLeft size={13} aria-hidden="true" />
+              <span className="sr-only">Has a description</span>
+            </span>
+          )}
+          {due && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${DUE_TONES[due.tone]}`}
+            >
+              <CalendarDays size={12} aria-hidden="true" />
+              {due.label}
+            </span>
+          )}
+          {assignee && (
+            <span className="ml-auto">
+              <Avatar
+                name={assignee.displayName}
+                seed={assignee.id}
+                size="sm"
+                title={`Assigned to ${assignee.displayName}`}
+              />
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function CardItem({
+  card,
+  columnId,
+  labels,
+  members,
+  readOnly,
+  dragDisabled,
+  isNew,
+  onOpen,
+}: {
+  card: Card;
+  columnId: string;
+  labels: BoardLabel[];
+  members: BoardMember[];
+  readOnly: boolean;
+  dragDisabled?: boolean;
+  isNew?: boolean;
+  onOpen: (card: Card) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: card.id,
+    data: { type: "card", card, columnId },
+    disabled: readOnly || dragDisabled,
+  });
+  return (
+    <article
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }}
+      className={`group relative touch-none ${isDragging ? "opacity-35" : ""} ${
+        isNew ? "animate-card-in" : ""
+      }`}
+      aria-label={`Open card: ${card.title}`}
+      {...attributes}
+      {...listeners}
+      onClick={() => onOpen(card)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.currentTarget === event.target)
+          onOpen(card);
+      }}
+    >
+      <CardFace card={card} labels={labels} members={members} />
+      <button
+        type="button"
+        aria-label={`Edit card: ${card.title}`}
+        className="icon-btn absolute top-2 right-2 h-7 w-7 bg-raised opacity-0 shadow-card transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:group-hover/card:opacity-100"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(card);
+        }}
+      >
+        <Pencil size={13} aria-hidden="true" />
+      </button>
+    </article>
+  );
+}

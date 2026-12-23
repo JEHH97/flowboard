@@ -1,0 +1,55 @@
+export type Card = {
+  id: string;
+  columnId?: string;
+  title: string;
+  description?: string | null;
+  order: number;
+  version: number;
+  labels: string[];
+  dueDate?: string | null;
+  assigneeId?: string | null;
+};
+
+export type Column = {
+  id: string;
+  name: string;
+  order: number;
+  version: number;
+  cards: Card[];
+};
+
+export type Board = {
+  id: string;
+  name: string;
+  role: string;
+  columns: Column[];
+};
+
+export type BoardSummary = { id: string; name: string };
+
+export type User = { id: string; email: string; displayName: string };
+
+export type Viewer = { userId: string; displayName: string };
+
+export type BoardMember = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+};
+
+export type BoardLabel = { id: string; name: string; color: string };
+
+export type Toast = {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+};
+
+export type Filters = {
+  query: string;
+  label: string;
+  assignee: string;
+  overdueOnly: boolean;
+};

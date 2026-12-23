@@ -64,42 +64,51 @@ export default function InviteAcceptance() {
   }
 
   return (
-    <main className="login-screen">
-      <section className="login-card">
-        <div className="brand-mark">f</div>
+    <main className="grid min-h-screen place-items-center bg-bg px-4 py-10">
+      <section className="animate-pop-in w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
+        <div className="mb-5 grid h-11 w-11 place-items-center rounded-2xl bg-accent text-2xl font-black text-on-accent shadow-card">
+          f
+        </div>
         <p className="eyebrow">A shared space is waiting</p>
-        <h1>{accepted ? "Welcome aboard." : "Join the board."}</h1>
-        <p className="muted" role="status">
+        <h1 className="text-2xl font-black tracking-tight text-ink">
+          {accepted ? "Welcome aboard." : "Join the board."}
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted" role="status">
           {message}
         </p>
         {!accepted && (
-          <form onSubmit={signIn}>
-            <label>
+          <form onSubmit={signIn} className="mt-6 grid gap-4">
+            <label className="field-label">
               Email
               <input
                 type="email"
+                className="input"
                 autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 required
               />
             </label>
-            <label>
+            <label className="field-label">
               Password
               <input
                 type="password"
+                className="input"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
               />
             </label>
-            <button className="primary wide" disabled={busy}>
+            <button className="btn btn-primary w-full !py-3" disabled={busy}>
               {busy ? "Joining…" : "Sign in and accept invitation"}
             </button>
           </form>
         )}
-        <a className="invite-home" href="/">
+        <a
+          className="mt-5 inline-block text-sm font-semibold text-accent hover:underline"
+          href="/"
+        >
           Back to Flowboard
         </a>
       </section>

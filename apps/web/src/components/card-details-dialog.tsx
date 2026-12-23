@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { toDateInputValue } from "@flowboard/shared";
 
 export type BoardMember = {
@@ -45,6 +45,7 @@ export default function CardDetailsDialog({
   onClose,
   onSave,
   onCreateLabel,
+  onDelete,
 }: {
   card: EditableCard | null;
   members: BoardMember[];
@@ -56,6 +57,7 @@ export default function CardDetailsDialog({
   onClose: () => void;
   onSave: (changes: CardChanges) => Promise<void>;
   onCreateLabel: (name: string, color: string) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -156,7 +158,7 @@ export default function CardDetailsDialog({
 
   return (
     <dialog
-      className="card-details-dialog"
+      className="dialog-shell m-auto"
       ref={dialogRef}
       aria-labelledby="card-details-title"
       aria-describedby="card-details-description"
@@ -169,15 +171,18 @@ export default function CardDetailsDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <header className="dialog-header">
+      <header className="flex items-start justify-between gap-4 px-6 pt-6">
         <div>
           <p className="eyebrow">CARD DETAILS</p>
-          <h2 id="card-details-title">
+          <h2
+            id="card-details-title"
+            className="text-xl font-bold tracking-tight text-ink"
+          >
             {readOnly ? "View card" : "Edit card"}
           </h2>
         </div>
         <button
-          className="icon-button dialog-close"
+          className="icon-btn"
           type="button"
           aria-label="Close card details"
           onClick={onClose}
@@ -189,12 +194,13 @@ export default function CardDetailsDialog({
         Edit the card title, description, assignee, labels, and due date.
       </p>
       <form
-        className="card-details-form"
+        className="grid gap-4 px-6 pb-6"
         onSubmit={(event) => void submit(event)}
       >
-        <label className="detail-field">
+        <label className="field-label">
           Title
           <input
+            className="input"
             ref={titleRef}
             autoFocus
             aria-label="Card title"
@@ -205,9 +211,10 @@ export default function CardDetailsDialog({
             disabled={readOnly || saving}
           />
         </label>
-        <label className="detail-field">
+        <label className="field-label">
           Description
           <textarea
+            className="input resize-y"
             aria-label="Card description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
@@ -216,9 +223,10 @@ export default function CardDetailsDialog({
             disabled={readOnly || saving}
           />
         </label>
-        <label className="detail-field">
+        <label className="field-label">
           Assignee
           <select
+            className="input"
             aria-label="Assignee"
             value={assigneeId}
             onChange={(event) => setAssigneeId(event.target.value)}
@@ -232,14 +240,14 @@ export default function CardDetailsDialog({
             ))}
           </select>
         </label>
-        <fieldset
-          className="detail-field label-picker"
-          disabled={readOnly || saving}
-        >
+        <fieldset className="field-label" disabled={readOnly || saving}>
           <legend>Labels</legend>
-          <div className="label-options">
+          <div className="flex flex-wrap gap-2">
             {labels.map((label) => (
-              <label className="label-option" key={label.id}>
+              <label
+                className="flex cursor-pointer items-center gap-1.5"
+                key={label.id}
+              >
                 <input
                   type="checkbox"
                   checked={selectedLabels.includes(label.name)}
@@ -256,16 +264,17 @@ export default function CardDetailsDialog({
               </label>
             ))}
             {labels.length === 0 && (
-              <span className="muted">No labels yet</span>
+              <span className="text-sm text-muted">No labels yet</span>
             )}
           </div>
           {!readOnly && (
-            <div className="label-create-row">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <label className="sr-only" htmlFor="new-label-name">
                 New label name
               </label>
               <input
                 id="new-label-name"
+                className="input !w-auto flex-1"
                 value={newLabel}
                 onChange={(event) => setNewLabel(event.target.value)}
                 placeholder="Create a label"
@@ -282,7 +291,7 @@ export default function CardDetailsDialog({
                 onChange={(event) => setNewColor(event.target.value)}
               />
               <button
-                className="secondary-button"
+                className="btn btn-soft"
                 type="button"
                 disabled={!newLabel.trim() || creatingLabel}
                 onClick={() => void createLabel()}
@@ -293,14 +302,18 @@ export default function CardDetailsDialog({
           )}
         </fieldset>
         {labelError && (
-          <p className="dialog-error" role="alert">
+          <p
+            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
+            role="alert"
+          >
             {labelError}
           </p>
         )}
-        <label className="detail-field">
+        <label className="field-label">
           Due date
           <input
             aria-label="Due date"
+            className="input"
             type="date"
             value={dueDate}
             onChange={(event) => setDueDate(event.target.value)}
@@ -308,17 +321,29 @@ export default function CardDetailsDialog({
           />
         </label>
         {error && (
-          <p className="dialog-error" role="alert">
+          <p
+            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
+            role="alert"
+          >
             {error}
           </p>
         )}
-        <footer className="dialog-actions">
-          <button className="secondary-button" type="button" onClick={onClose}>
+        <footer className="flex items-center gap-2 pt-1">
+          {!readOnly && onDelete && (
+            <button
+              className="btn mr-auto text-danger hover:bg-danger-soft"
+              type="button"
+              onClick={onDelete}
+            >
+              <Trash2 size={14} aria-hidden="true" /> Delete card
+            </button>
+          )}
+          <button className="btn btn-soft" type="button" onClick={onClose}>
             Close
           </button>
           {!readOnly && (
             <button
-              className="primary"
+              className="btn btn-primary"
               type="submit"
               disabled={saving || !title.trim()}
             >

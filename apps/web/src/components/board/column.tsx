@@ -1,0 +1,340 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useDroppable } from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  GripVertical,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import CardItem from "./card-item";
+import type { BoardLabel, BoardMember, Card, Column } from "./types";
+
+const ACCENTS = [
+  "#176c52",
+  "#2f6f8f",
+  "#b0653a",
+  "#7a5c9e",
+  "#4d7c0f",
+  "#9d4e6e",
+];
+
+export default function BoardColumn({
+  column,
+  index,
+  labels,
+  members,
+  readOnly,
+  dragDisabled,
+  isNew,
+  isLeaving,
+  newCardId,
+  onOpenCard,
+  onCreateCard,
+  onRename,
+  onDeleteRequest,
+}: {
+  column: Column;
+  index: number;
+  labels: BoardLabel[];
+  members: BoardMember[];
+  readOnly: boolean;
+  dragDisabled?: boolean;
+  isNew?: boolean;
+  isLeaving?: boolean;
+  newCardId?: string | null;
+  onOpenCard: (card: Card) => void;
+  onCreateCard: (column: Column, title: string) => Promise<void>;
+  onRename: (column: Column, name: string) => Promise<void>;
+  onDeleteRequest: (column: Column) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: `column:${column.id}`,
+    data: { type: "column", column },
+    disabled: readOnly || dragDisabled,
+  });
+  const { setNodeRef: setBodyRef, isOver } = useDroppable({
+    id: `column-body:${column.id}`,
+    data: { type: "column-body", columnId: column.id },
+  });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(column.name);
+  const [composing, setComposing] = useState(false);
+  const [cardTitle, setCardTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (renaming) nameRef.current?.select();
+  }, [renaming]);
+  useEffect(() => {
+    if (composing) cardRef.current?.focus();
+  }, [composing]);
+
+  async function submitRename() {
+    const trimmed = name.trim();
+    setRenaming(false);
+    if (!trimmed || trimmed === column.name) {
+      setName(column.name);
+      return;
+    }
+    await onRename(column, trimmed);
+  }
+
+  async function submitCard(keepOpen: boolean) {
+    const trimmed = cardTitle.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    try {
+      await onCreateCard(column, trimmed);
+      setCardTitle("");
+      if (!keepOpen) setComposing(false);
+      else cardRef.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition:
+          transition ??
+          "width 0.32s cubic-bezier(0.22,1,0.36,1), opacity 0.28s ease, margin 0.32s ease",
+      }}
+      aria-label={column.name}
+      className={`flex max-h-full w-[19rem] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-muted-surface/70 ${
+        isDragging ? "opacity-40" : ""
+      } ${isNew ? "animate-column-in" : ""} ${
+        isLeaving ? "pointer-events-none !w-0 opacity-0" : ""
+      }`}
+    >
+      <header className="flex items-center gap-1.5 px-3 pt-3 pb-2">
+        {!readOnly && (
+          <button
+            type="button"
+            className="icon-btn h-7 w-5 cursor-grab touch-none active:cursor-grabbing"
+            aria-label={`Drag column ${column.name} to reorder`}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical size={15} aria-hidden="true" />
+          </button>
+        )}
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ backgroundColor: ACCENTS[index % ACCENTS.length] }}
+          aria-hidden="true"
+        />
+        {renaming ? (
+          <input
+            ref={nameRef}
+            className="input min-w-0 flex-1 !px-2 !py-1 text-sm font-bold"
+            value={name}
+            maxLength={80}
+            aria-label={`Rename column ${column.name}`}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => void submitRename()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void submitRename();
+              if (event.key === "Escape") {
+                setName(column.name);
+                setRenaming(false);
+              }
+            }}
+          />
+        ) : (
+          <h2
+            className="min-w-0 flex-1 truncate text-sm font-bold tracking-tight text-ink"
+            title={readOnly ? column.name : "Double-click to rename"}
+            onDoubleClick={() => !readOnly && setRenaming(true)}
+          >
+            {column.name}
+          </h2>
+        )}
+        <span
+          className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line"
+          aria-label={`${column.cards.length} cards`}
+        >
+          {column.cards.length}
+        </span>
+        {!readOnly && (
+          <div className="relative">
+            <button
+              type="button"
+              className="icon-btn h-7 w-7"
+              aria-label={`Column options for ${column.name}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((value) => !value)}
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </button>
+            {menuOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  className="fixed inset-0 z-10 cursor-default"
+                  onClick={() => setMenuOpen(false)}
+                />
+                <div
+                  role="menu"
+                  className="animate-pop-in absolute top-8 right-0 z-20 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setName(column.name);
+                      setRenaming(true);
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" /> Rename column
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-danger transition hover:bg-danger-soft"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDeleteRequest(column);
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" /> Delete column
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </header>
+
+      <SortableContext
+        items={column.cards.map((card) => card.id)}
+        strategy={verticalListSortingStrategy}
+      >
+        <div
+          ref={setBodyRef}
+          className={`scrollbar-thin flex min-h-16 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pt-1 pb-2 transition-colors duration-200 ${
+            isOver ? "rounded-b-2xl bg-accent-soft/60" : ""
+          }`}
+        >
+          {column.cards.map((card) => (
+            <CardItem
+              key={card.id}
+              card={card}
+              columnId={column.id}
+              labels={labels}
+              members={members}
+              readOnly={readOnly}
+              dragDisabled={dragDisabled}
+              isNew={card.id === newCardId}
+              onOpen={onOpenCard}
+            />
+          ))}
+          {column.cards.length === 0 && (
+            <div
+              className={`grid flex-1 place-items-center rounded-xl border border-dashed px-4 py-6 text-center text-xs leading-relaxed whitespace-pre-line transition ${
+                isOver
+                  ? "border-accent bg-accent-soft text-accent-strong"
+                  : "border-line-strong text-muted"
+              }`}
+            >
+              {isOver
+                ? "Drop it here"
+                : "No cards yet.\nDrop one here or add below."}
+            </div>
+          )}
+        </div>
+      </SortableContext>
+
+      {!readOnly &&
+        (composing ? (
+          <form
+            className="animate-pop-in px-3 pb-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitCard(false);
+            }}
+          >
+            <textarea
+              ref={cardRef}
+              className="input resize-none shadow-card"
+              rows={2}
+              value={cardTitle}
+              maxLength={180}
+              placeholder="What needs to get done?"
+              aria-label={`New card title in ${column.name}`}
+              onChange={(event) => setCardTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void submitCard(event.metaKey || event.ctrlKey);
+                }
+                if (event.key === "Escape") {
+                  setComposing(false);
+                  setCardTitle("");
+                }
+              }}
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="submit"
+                className="btn btn-primary !px-3.5 !py-2"
+                disabled={busy || !cardTitle.trim()}
+              >
+                {busy ? "Adding…" : "Add card"}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cancel new card"
+                onClick={() => {
+                  setComposing(false);
+                  setCardTitle("");
+                }}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+              <span className="ml-auto hidden text-[11px] text-muted xl:block">
+                Enter ↵ · Esc
+              </span>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="mx-3 mb-3 flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-muted transition hover:bg-hover hover:text-ink"
+            aria-label={`Add card to ${column.name}`}
+            onClick={() => setComposing(true)}
+          >
+            <Plus size={15} aria-hidden="true" /> Add a card
+          </button>
+        ))}
+    </section>
+  );
+}
