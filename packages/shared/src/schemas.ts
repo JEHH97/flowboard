@@ -12,7 +12,6 @@ export const updateBoardSchema = createBoardSchema
   .refine((value) => Object.keys(value).length > 0);
 export const createColumnSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  order: z.number().finite().optional(),
 });
 export const updateColumnSchema = z
   .object({ name: z.string().trim().min(1).max(80) })
@@ -22,7 +21,6 @@ export const createCardSchema = z.object({
   title: z.string().trim().min(1).max(180),
   description: z.string().max(4000).optional(),
   columnId: z.string().uuid(),
-  order: z.number().finite().optional(),
   dueDate: z.string().datetime().nullable().optional(),
   assigneeId: z.string().uuid().nullable().optional(),
   labels: z.array(z.string().trim().min(1).max(32)).max(12).default([]),
@@ -32,16 +30,42 @@ export const updateCardSchema = createCardSchema
   .extend({
     labels: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
   })
-  .omit({ columnId: true, order: true })
+  .omit({ columnId: true })
   .refine((value) => Object.keys(value).length > 0);
 export const createBoardLabelSchema = z.object({
   name: z.string().trim().min(1).max(32),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
 });
-export const moveCardSchema = z.object({
-  columnId: z.string().uuid(),
-  order: z.number().finite(),
-});
+const placementSchema = {
+  version: z.number().int().min(1),
+};
+export const moveCardSchema = z
+  .object({
+    columnId: z.string().uuid(),
+    ...placementSchema,
+    beforeCardId: z.string().uuid().nullable().optional(),
+    afterCardId: z.string().uuid().nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      !value.beforeCardId ||
+      !value.afterCardId ||
+      value.beforeCardId !== value.afterCardId,
+    { message: "beforeCardId and afterCardId must differ" },
+  );
+export const moveColumnSchema = z
+  .object({
+    ...placementSchema,
+    beforeColumnId: z.string().uuid().nullable().optional(),
+    afterColumnId: z.string().uuid().nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      !value.beforeColumnId ||
+      !value.afterColumnId ||
+      value.beforeColumnId !== value.afterColumnId,
+    { message: "beforeColumnId and afterColumnId must differ" },
+  );
 export const inviteSchema = z.object({
   email: z.string().email().max(254),
   role: z.enum(["editor", "viewer"]),
@@ -52,6 +76,7 @@ const cardRecordSchema = z.object({
   title: z.string(),
   description: z.string().nullable(),
   order: z.number(),
+  version: z.number().int().min(1),
   assigneeId: z.string().uuid().nullable(),
   dueDate: z.union([z.string().datetime(), z.date()]).nullable(),
   labels: z.array(z.string()),
@@ -61,6 +86,7 @@ const columnRecordSchema = z.object({
   boardId: z.string().uuid(),
   name: z.string(),
   order: z.number(),
+  version: z.number().int().min(1),
 });
 export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -77,6 +103,13 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     cardId: z.string().uuid(),
     columnId: z.string().uuid(),
     order: z.number(),
+    version: z.number().int().min(1),
+  }),
+  z.object({
+    type: z.literal("column.moved"),
+    columnId: z.string().uuid(),
+    order: z.number(),
+    version: z.number().int().min(1),
   }),
   z.object({ type: z.literal("card.deleted"), cardId: z.string().uuid() }),
   z.object({
@@ -123,4 +156,6 @@ export const boardEventSchema = z.discriminatedUnion("type", [
 
 export type Credentials = z.infer<typeof credentialsSchema>;
 export type CreateCard = z.infer<typeof createCardSchema>;
+export type MoveCard = z.infer<typeof moveCardSchema>;
+export type MoveColumn = z.infer<typeof moveColumnSchema>;
 export type BoardEvent = z.infer<typeof boardEventSchema>;

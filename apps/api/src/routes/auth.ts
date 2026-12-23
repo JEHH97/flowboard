@@ -1,0 +1,167 @@
+import argon2 from "argon2";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { credentialsSchema } from "@flowboard/shared";
+import type { ApiConfig } from "../config.js";
+import { db } from "../db/index.js";
+import {
+  boards,
+  memberships,
+  refreshSessions,
+  users,
+  workspaces,
+} from "../db/schema.js";
+import { conflict, unauthorized } from "../errors.js";
+import { parseBody } from "../http/helpers.js";
+import {
+  createAuthTokens,
+  insertRefreshSession,
+  issueTokens,
+  setAuthCookies,
+  sha256,
+} from "../services/tokens.js";
+
+/** Stricter limit for credential endpoints, keyed by IP + account. */
+const credentialRateLimit = {
+  config: {
+    rateLimit: {
+      max: 10,
+      timeWindow: "5 minutes",
+      keyGenerator: (request: FastifyRequest) => {
+        const email = (request.body as { email?: unknown } | null)?.email;
+        return `${request.ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
+      },
+    },
+  },
+};
+
+function isUniqueViolation(error: unknown): boolean {
+  const candidate = error as { code?: string; cause?: { code?: string } };
+  return candidate.code === "23505" || candidate.cause?.code === "23505";
+}
+
+export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
+  app.post("/auth/register", credentialRateLimit, async (request, reply) => {
+    const parsed = parseBody(
+      credentialsSchema.extend({
+        displayName: z.string().trim().min(1).max(100).optional(),
+      }),
+      request.body,
+      "Invalid registration details",
+    );
+    const email = parsed.email.toLowerCase();
+    const displayName = parsed.displayName ?? email.split("@")[0] ?? "Member";
+    const passwordHash = await argon2.hash(parsed.password);
+
+    let created;
+    try {
+      created = await db.transaction(async (tx) => {
+        const [user] = await tx
+          .insert(users)
+          .values({ email, passwordHash, displayName })
+          .returning();
+        if (!user) throw new Error("Could not create account");
+        const [workspace] = await tx
+          .insert(workspaces)
+          .values({ name: `${displayName}'s workspace`, ownerId: user.id })
+          .returning();
+        if (!workspace) throw new Error("Could not create workspace");
+        const [board] = await tx
+          .insert(boards)
+          .values({ workspaceId: workspace.id, name: "My first board" })
+          .returning();
+        if (!board) throw new Error("Could not create board");
+        await tx
+          .insert(memberships)
+          .values({ userId: user.id, boardId: board.id, role: "owner" });
+        const tokens = createAuthTokens(app, config, user.id);
+        await insertRefreshSession(tx, user.id, tokens);
+        return { user, tokens };
+      });
+    } catch (error) {
+      if (isUniqueViolation(error))
+        throw conflict("Email is already registered");
+      throw error;
+    }
+
+    setAuthCookies(reply, config, created.tokens);
+    return reply.code(201).send({
+      id: created.user.id,
+      email: created.user.email,
+      displayName: created.user.displayName,
+    });
+  });
+
+  app.post("/auth/login", credentialRateLimit, async (request, reply) => {
+    const parsed = parseBody(
+      credentialsSchema,
+      request.body,
+      "Invalid credentials",
+    );
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, parsed.email.toLowerCase()))
+      .limit(1);
+    if (!user || !(await argon2.verify(user.passwordHash, parsed.password)))
+      throw unauthorized("Email or password is incorrect");
+    await issueTokens(app, reply, config, user.id);
+    return { id: user.id, email: user.email, displayName: user.displayName };
+  });
+
+  app.post("/auth/refresh", async (request, reply) => {
+    const token = request.cookies.refresh_token;
+    if (!token) throw unauthorized("Refresh session is missing");
+    let payload: { sub: string; jti: string; kind: string };
+    try {
+      payload = app.jwt.verify(token, { key: config.refreshTokenSecret });
+    } catch {
+      throw unauthorized("Refresh session is invalid");
+    }
+    if (payload.kind !== "refresh" || !payload.jti || !payload.sub)
+      throw unauthorized("Refresh session is invalid");
+
+    const tokens = createAuthTokens(app, config, payload.sub);
+    await db.transaction(async (tx) => {
+      // Atomic rotation: only the first concurrent request can revoke the
+      // old session; reusing the same refresh token always loses.
+      const revoked = await tx
+        .update(refreshSessions)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(refreshSessions.id, payload.jti),
+            eq(refreshSessions.tokenHash, sha256(token)),
+            eq(refreshSessions.userId, payload.sub),
+            isNull(refreshSessions.revokedAt),
+            gt(refreshSessions.expiresAt, new Date()),
+          ),
+        )
+        .returning({ id: refreshSessions.id });
+      if (!revoked.length) throw unauthorized("Refresh session is invalid");
+      await insertRefreshSession(tx, payload.sub, tokens);
+    });
+    setAuthCookies(reply, config, tokens);
+    return { refreshed: true };
+  });
+
+  app.post("/auth/logout", async (request, reply) => {
+    const token = request.cookies.refresh_token;
+    if (token)
+      await db
+        .update(refreshSessions)
+        .set({ revokedAt: new Date() })
+        .where(eq(refreshSessions.tokenHash, sha256(token)));
+    const options = {
+      path: "/",
+      httpOnly: true,
+      secure: config.isProduction,
+      sameSite: "lax" as const,
+    };
+    reply
+      .clearCookie("access_token", options)
+      .clearCookie("refresh_token", options);
+    return { loggedOut: true };
+  });
+}

@@ -1,12 +1,19 @@
-import { pool } from "./db/index.js";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { loadConfig } from "./config.js";
+import { closeDatabase, pool } from "./db/index.js";
+import { runMigrations } from "./db/migrate.js";
 
-const migration = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../migrations/0001_init.sql",
-);
-await pool.query(await readFile(migration, "utf8"));
-await pool.end();
-console.log("Database migration applied.");
+try {
+  loadConfig();
+  const result = await runMigrations(pool);
+  for (const file of result.applied) console.log(`Applied ${file}`);
+  console.log(
+    result.applied.length
+      ? `Database migrations applied (${result.applied.length}).`
+      : "Database is already up to date.",
+  );
+} catch (error) {
+  console.error("Database migration failed", error);
+  process.exitCode = 1;
+} finally {
+  await closeDatabase();
+}

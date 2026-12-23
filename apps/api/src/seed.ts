@@ -4,6 +4,7 @@ import { upsertDemoUser } from "./demo-user.js";
 import {
   boardLabels,
   boards,
+  cardLabels,
   cards,
   columns,
   memberships,
@@ -11,6 +12,8 @@ import {
 } from "./db/schema.js";
 
 const email = "demo@flowboard.dev";
+if (process.env.NODE_ENV === "production" && !process.env.DEMO_PASSWORD)
+  throw new Error("DEMO_PASSWORD must be set to seed the demo in production");
 const user = await upsertDemoUser(
   email,
   "Flowboard Demo",
@@ -64,21 +67,36 @@ if (user) {
           ])
           .returning();
         const firstColumn = createdColumns[0];
-        if (firstColumn)
-          await db.insert(cards).values([
-            {
-              columnId: firstColumn.id,
-              title: "Map the first customer journey",
-              order: 1024,
-              labels: ["Research"],
-            },
-            {
-              columnId: firstColumn.id,
-              title: "Agree on the launch checklist",
-              order: 2048,
-              labels: ["Planning"],
-            },
-          ]);
+        if (firstColumn) {
+          const seedCards = await db
+            .insert(cards)
+            .values([
+              {
+                columnId: firstColumn.id,
+                title: "Map the first customer journey",
+                order: 1024,
+              },
+              {
+                columnId: firstColumn.id,
+                title: "Agree on the launch checklist",
+                order: 2048,
+              },
+            ])
+            .returning();
+          const labelRows = await db
+            .select()
+            .from(boardLabels)
+            .where(eq(boardLabels.boardId, board.id));
+          const labelId = (name: string) =>
+            labelRows.find((label) => label.name === name)?.id;
+          const links = [
+            { card: seedCards[0], label: labelId("Research") },
+            { card: seedCards[1], label: labelId("Planning") },
+          ].flatMap(({ card, label }) =>
+            card && label ? [{ cardId: card.id, labelId: label }] : [],
+          );
+          if (links.length) await db.insert(cardLabels).values(links);
+        }
       }
     }
   }

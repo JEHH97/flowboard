@@ -43,7 +43,7 @@ Prerequisites: Docker Compose and Node.js 24 or newer. Copy `.env.example` to `.
 docker compose up --build
 ```
 
-Open [http://localhost:3001](http://localhost:3001). The demo account is `demo@flowboard.dev` with password `flowboard-demo-password` (local showcase credential only; replace it for any shared environment). The API health check is at [http://localhost:4000/health](http://localhost:4000/health).
+Open [http://localhost:3001](http://localhost:3001). The demo account is `demo@flowboard.dev` with password `flowboard-demo-password` (local showcase credential only; replace it for any shared environment). The API health check is at [http://localhost:4000/health](http://localhost:4000/health) and database readiness at [http://localhost:4000/ready](http://localhost:4000/ready). See [docs/phase-0-backend.md](docs/phase-0-backend.md) for the backend stabilization notes (migrations, server-side ordering, transactions).
 
 Stop and remove local services and database data with `docker compose down -v`.
 

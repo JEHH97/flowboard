@@ -1,0 +1,79 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import type { ApiConfig } from "../config.js";
+import { db, type Executor } from "../db/index.js";
+import { refreshSessions } from "../db/schema.js";
+
+export const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+export interface AuthTokens {
+  access: string;
+  refresh: string;
+  sessionId: string;
+  refreshExpiresAt: Date;
+}
+
+export function createAuthTokens(
+  app: FastifyInstance,
+  config: ApiConfig,
+  userId: string,
+): AuthTokens {
+  const sessionId = randomUUID();
+  const refreshExpiresAt = new Date(Date.now() + 30 * 86400000);
+  return {
+    access: app.jwt.sign({ sub: userId }),
+    refresh: app.jwt.sign(
+      { sub: userId, jti: sessionId, kind: "refresh" },
+      { key: config.refreshTokenSecret, expiresIn: "30d" },
+    ),
+    sessionId,
+    refreshExpiresAt,
+  };
+}
+
+export async function insertRefreshSession(
+  executor: Executor,
+  userId: string,
+  tokens: AuthTokens,
+): Promise<void> {
+  await executor.insert(refreshSessions).values({
+    id: tokens.sessionId,
+    userId,
+    tokenHash: sha256(tokens.refresh),
+    expiresAt: tokens.refreshExpiresAt,
+  });
+}
+
+export function setAuthCookies(
+  reply: FastifyReply,
+  config: ApiConfig,
+  tokens: AuthTokens,
+): void {
+  const secure = config.isProduction;
+  reply.setCookie("access_token", tokens.access, {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 900,
+  });
+  reply.setCookie("refresh_token", tokens.refresh, {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 2592000,
+  });
+}
+
+export async function issueTokens(
+  app: FastifyInstance,
+  reply: FastifyReply,
+  config: ApiConfig,
+  userId: string,
+): Promise<void> {
+  const tokens = createAuthTokens(app, config, userId);
+  await insertRefreshSession(db, userId, tokens);
+  setAuthCookies(reply, config, tokens);
+}

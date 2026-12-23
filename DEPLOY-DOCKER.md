@@ -42,7 +42,7 @@ is URL-safe for the generated PostgreSQL connection string. Replace
 `DEMO_PASSWORD` with a strong value for a shared deployment. `RUN_SEED=true` is
 the default and creates/synchronizes the demo user and sample board at API
 startup; set `RUN_SEED=false` to skip demo seeding. Database migrations still
-run on startup in either case.
+run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
 
 If the GHCR packages are private, authenticate before pulling. Create a GitHub
 PAT with `read:packages` access and enter it interactively (do not put it in a
@@ -123,7 +123,7 @@ will connect using `wss://`).
 
 - Web: container port `3000`, published on loopback as `WEB_PORT`; its health check requests
   `/api/runtime-config`.
-- API: container port `4000`, published on loopback as `API_PORT`; health is `/health`.
+- API: container port `4000`, published on loopback as `API_PORT`; liveness is `/health` and database readiness is `/ready` (used by the Compose health check).
 - PostgreSQL: container port `5432`, never published to the host by this file.
 - All containers run read-only with dropped Linux capabilities and
   no-new-privileges; writable temporary paths use bounded tmpfs mounts. Memory

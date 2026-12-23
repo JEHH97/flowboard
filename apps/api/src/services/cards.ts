@@ -1,0 +1,293 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import {
+  orderBetween,
+  type MoveCard,
+  type MoveColumn,
+} from "@flowboard/shared";
+import { db, type Executor } from "../db/index.js";
+import {
+  boardLabels,
+  boards,
+  cardLabels,
+  cards,
+  columns,
+} from "../db/schema.js";
+import { badRequest, conflict, notFound } from "../errors.js";
+
+export type CardRow = typeof cards.$inferSelect;
+export type ColumnRow = typeof columns.$inferSelect;
+export type CardWithLabels = CardRow & { labels: string[] };
+
+const MIN_GAP = 1e-6;
+
+export async function resolveLabelIds(
+  executor: Executor,
+  boardId: string,
+  names: string[],
+): Promise<string[]> {
+  const unique = [...new Set(names)];
+  if (!unique.length) return [];
+  const found = await executor
+    .select({ id: boardLabels.id, name: boardLabels.name })
+    .from(boardLabels)
+    .where(
+      and(eq(boardLabels.boardId, boardId), inArray(boardLabels.name, unique)),
+    );
+  if (found.length !== unique.length)
+    throw badRequest("Card contains an unknown label");
+  const byName = new Map(found.map((label) => [label.name, label.id]));
+  return unique.map((name) => byName.get(name) as string);
+}
+
+export async function setCardLabels(
+  executor: Executor,
+  cardId: string,
+  labelIds: string[],
+): Promise<void> {
+  await executor.delete(cardLabels).where(eq(cardLabels.cardId, cardId));
+  if (labelIds.length)
+    await executor
+      .insert(cardLabels)
+      .values(labelIds.map((labelId) => ({ cardId, labelId })));
+}
+
+export async function getCardLabelNames(
+  executor: Executor,
+  cardId: string,
+): Promise<string[]> {
+  const rows = await executor
+    .select({ name: boardLabels.name })
+    .from(cardLabels)
+    .innerJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
+    .where(eq(cardLabels.cardId, cardId))
+    .orderBy(asc(boardLabels.name));
+  return rows.map((row) => row.name);
+}
+
+export async function withLabels(
+  executor: Executor,
+  card: CardRow,
+): Promise<CardWithLabels> {
+  return { ...card, labels: await getCardLabelNames(executor, card.id) };
+}
+
+export async function nextCardOrder(
+  executor: Executor,
+  columnId: string,
+): Promise<number> {
+  const [row] = await executor
+    .select({ max: sql<number | null>`max(${cards.order})` })
+    .from(cards)
+    .where(eq(cards.columnId, columnId));
+  return (row?.max ?? 0) + 1024;
+}
+
+export async function nextColumnOrder(
+  executor: Executor,
+  boardId: string,
+): Promise<number> {
+  const [row] = await executor
+    .select({ max: sql<number | null>`max(${columns.order})` })
+    .from(columns)
+    .where(eq(columns.boardId, boardId));
+  return (row?.max ?? 0) + 1024;
+}
+
+interface OrderedItem {
+  id: string;
+  order: number;
+}
+
+/**
+ * Computes the fractional order for an item placed before/after a neighbor
+ * (or appended when neither is given). Returns null when the gap is
+ * exhausted and the caller must rebalance first.
+ */
+function placementOrder(
+  items: OrderedItem[],
+  beforeId: string | null | undefined,
+  afterId: string | null | undefined,
+  neighborLabel: string,
+): number | null {
+  let previous: OrderedItem | undefined;
+  let next: OrderedItem | undefined;
+  if (afterId) {
+    const index = items.findIndex((item) => item.id === afterId);
+    if (index === -1) throw badRequest(`Unknown ${neighborLabel} position`);
+    previous = items[index];
+    next = items[index + 1];
+    if (beforeId && next?.id !== beforeId)
+      throw badRequest("before/after positions are not adjacent");
+  } else if (beforeId) {
+    const index = items.findIndex((item) => item.id === beforeId);
+    if (index === -1) throw badRequest(`Unknown ${neighborLabel} position`);
+    previous = items[index - 1];
+    next = items[index];
+  } else {
+    previous = items.at(-1);
+  }
+  if (previous && next && next.order - previous.order < MIN_GAP) return null;
+  if (!previous && next && next.order < MIN_GAP) return null;
+  try {
+    return orderBetween(previous?.order, next?.order);
+  } catch {
+    return null;
+  }
+}
+
+export async function moveCard(
+  boardId: string,
+  cardId: string,
+  input: MoveCard,
+): Promise<CardWithLabels> {
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ columnId: cards.columnId })
+      .from(cards)
+      .innerJoin(columns, eq(cards.columnId, columns.id))
+      .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
+      .limit(1);
+    if (!existing) throw notFound("Card not found");
+
+    // Lock source and destination columns in id order to serialize moves
+    // and avoid deadlocks between opposite-direction moves.
+    const columnIds = [...new Set([existing.columnId, input.columnId])].sort();
+    const locked = await tx
+      .select({ id: columns.id })
+      .from(columns)
+      .where(and(eq(columns.boardId, boardId), inArray(columns.id, columnIds)))
+      .orderBy(asc(columns.id))
+      .for("update");
+    if (!locked.some((column) => column.id === input.columnId))
+      throw notFound("Column not found");
+
+    const [card] = await tx
+      .select()
+      .from(cards)
+      .where(eq(cards.id, cardId))
+      .limit(1)
+      .for("update");
+    if (!card) throw notFound("Card not found");
+    if (card.version !== input.version)
+      throw conflict("Card was modified by someone else; reload the board");
+
+    const destination = (
+      await tx
+        .select({ id: cards.id, order: cards.order })
+        .from(cards)
+        .where(eq(cards.columnId, input.columnId))
+        .orderBy(asc(cards.order), asc(cards.id))
+    ).filter((item) => item.id !== cardId);
+
+    let order = placementOrder(
+      destination,
+      input.beforeCardId,
+      input.afterCardId,
+      "card",
+    );
+    if (order === null) {
+      const rebalanced = destination.map((item, index) => ({
+        ...item,
+        order: (index + 1) * 1024,
+      }));
+      for (const item of rebalanced)
+        await tx
+          .update(cards)
+          .set({
+            order: item.order,
+            version: sql`${cards.version} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(cards.id, item.id));
+      order = placementOrder(
+        rebalanced,
+        input.beforeCardId,
+        input.afterCardId,
+        "card",
+      );
+      if (order === null) throw conflict("Could not place the card");
+    }
+
+    const [updated] = await tx
+      .update(cards)
+      .set({
+        columnId: input.columnId,
+        order,
+        version: input.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(cards.id, cardId), eq(cards.version, input.version)))
+      .returning();
+    if (!updated)
+      throw conflict("Card was modified by someone else; reload the board");
+    return withLabels(tx, updated);
+  });
+}
+
+export async function moveColumn(
+  boardId: string,
+  columnId: string,
+  input: MoveColumn,
+): Promise<ColumnRow> {
+  return db.transaction(async (tx) => {
+    const [board] = await tx
+      .select({ id: boards.id })
+      .from(boards)
+      .where(eq(boards.id, boardId))
+      .limit(1)
+      .for("update");
+    if (!board) throw notFound("Board not found");
+
+    const [column] = await tx
+      .select()
+      .from(columns)
+      .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
+      .limit(1)
+      .for("update");
+    if (!column) throw notFound("Column not found");
+    if (column.version !== input.version)
+      throw conflict("Column was modified by someone else; reload the board");
+
+    const siblings = (
+      await tx
+        .select({ id: columns.id, order: columns.order })
+        .from(columns)
+        .where(eq(columns.boardId, boardId))
+        .orderBy(asc(columns.order), asc(columns.id))
+    ).filter((item) => item.id !== columnId);
+
+    let order = placementOrder(
+      siblings,
+      input.beforeColumnId,
+      input.afterColumnId,
+      "column",
+    );
+    if (order === null) {
+      const rebalanced = siblings.map((item, index) => ({
+        ...item,
+        order: (index + 1) * 1024,
+      }));
+      for (const item of rebalanced)
+        await tx
+          .update(columns)
+          .set({ order: item.order, version: sql`${columns.version} + 1` })
+          .where(eq(columns.id, item.id));
+      order = placementOrder(
+        rebalanced,
+        input.beforeColumnId,
+        input.afterColumnId,
+        "column",
+      );
+      if (order === null) throw conflict("Could not place the column");
+    }
+
+    const [updated] = await tx
+      .update(columns)
+      .set({ order, version: input.version + 1 })
+      .where(and(eq(columns.id, columnId), eq(columns.version, input.version)))
+      .returning();
+    if (!updated)
+      throw conflict("Column was modified by someone else; reload the board");
+    return updated;
+  });
+}

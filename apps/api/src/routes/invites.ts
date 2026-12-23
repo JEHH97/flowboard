@@ -1,0 +1,74 @@
+import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { inviteSchema } from "@flowboard/shared";
+import type { ApiConfig } from "../config.js";
+import { db } from "../db/index.js";
+import { invitations, memberships, users } from "../db/schema.js";
+import { badRequest, notFound } from "../errors.js";
+import {
+  authenticate,
+  parseBody,
+  requireRole,
+  userId,
+} from "../http/helpers.js";
+import { sha256 } from "../services/tokens.js";
+
+export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
+  app.post("/boards/:boardId/invites", authenticate, async (request, reply) => {
+    const { boardId } = request.params as { boardId: string };
+    const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
+    await requireRole(
+      userId(request),
+      boardId,
+      "invite",
+      "Only board owners can invite",
+    );
+    const token = randomBytes(32).toString("base64url");
+    await db.insert(invitations).values({
+      boardId,
+      email: parsed.email.toLowerCase(),
+      role: parsed.role,
+      tokenHash: sha256(token),
+      expiresAt: new Date(Date.now() + 7 * 86400000),
+    });
+    const origin = config.webOrigins[0] ?? "http://localhost:3000";
+    return reply.code(201).send({ inviteUrl: `${origin}/invite/${token}` });
+  });
+
+  app.post("/invites/:token/accept", authenticate, async (request) => {
+    const { token } = request.params as { token: string };
+    if (token.length > 128) throw badRequest("Invalid invitation");
+    const user = userId(request);
+    return db.transaction(async (tx) => {
+      const [account] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, user))
+        .limit(1);
+      // Lock the invitation so concurrent accepts cannot both consume it.
+      const [invite] = await tx
+        .select()
+        .from(invitations)
+        .where(eq(invitations.tokenHash, sha256(token)))
+        .limit(1)
+        .for("update");
+      if (
+        !account ||
+        !invite ||
+        invite.expiresAt < new Date() ||
+        account.email !== invite.email
+      )
+        throw notFound("Invitation is invalid or expired");
+      await tx
+        .insert(memberships)
+        .values({ userId: user, boardId: invite.boardId, role: invite.role })
+        .onConflictDoUpdate({
+          target: [memberships.userId, memberships.boardId],
+          set: { role: invite.role },
+        });
+      await tx.delete(invitations).where(eq(invitations.id, invite.id));
+      return { boardId: invite.boardId, role: invite.role };
+    });
+  });
+}
