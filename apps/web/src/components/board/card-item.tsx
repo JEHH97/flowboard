@@ -3,7 +3,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlignLeft, CalendarDays, Pencil } from "lucide-react";
-import { isOverdue } from "@flowboard/shared";
 import Avatar from "./avatar";
 import type { BoardLabel, BoardMember, Card } from "./types";
 
@@ -21,8 +20,7 @@ export function dueState(dueDate: string): {
     month: "short",
     day: "numeric",
   });
-  if (isOverdue(dueDate) || days < 0)
-    return { label: `Overdue · ${formatted}`, tone: "overdue" };
+  if (days < 0) return { label: `Overdue · ${formatted}`, tone: "overdue" };
   if (days === 0) return { label: "Due today", tone: "today" };
   if (days === 1) return { label: "Due tomorrow", tone: "soon" };
   return { label: `Due ${formatted}`, tone: "later" };
@@ -73,7 +71,7 @@ export function CardFace({
           ))}
         </div>
       )}
-      <p className="text-[0.9375rem] leading-[1.4] font-[550] tracking-[-0.01em] text-ink">
+      <p className="text-[0.9375rem] leading-[1.4] font-[550] tracking-[-0.01em] break-words text-ink">
         {card.title}
       </p>
       {(card.description || due || assignee) && (
@@ -157,7 +155,15 @@ export default function CardItem({
       {...listeners}
       onClick={() => onOpen(card)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && event.currentTarget === event.target)
+        // Delegate to dnd-kit's keyboard activator (Space) first; Enter
+        // opens the card. Spreading listeners and then overriding
+        // onKeyDown used to kill keyboard dragging entirely.
+        listeners?.onKeyDown?.(event);
+        if (
+          event.key === "Enter" &&
+          event.currentTarget === event.target &&
+          !event.defaultPrevented
+        )
           onOpen(card);
       }}
     >

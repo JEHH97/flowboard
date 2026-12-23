@@ -48,7 +48,9 @@ the canonical cards' relative due dates and restores deleted canonical
 columns/cards/labels/members. Visitor edits and extra cards or columns on the
 demo board are preserved, other boards and real users' data are never touched,
 and the seeded teammates have random unknown passwords (they exist only as
-assignees). Deleting every seeded column resets the dataset on the next start. Database migrations
+assignees). **The demo seed is available only to the Flowboard demo account**
+(`demo@flowboard.dev`): it is never seeded into newly registered or other
+users' accounts, and other users cannot see or open the demo board. Deleting every seeded column resets the dataset on the next start. Database migrations
 still run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
 
 If the GHCR packages are private, authenticate before pulling. Create a GitHub

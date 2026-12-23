@@ -31,6 +31,8 @@ export default function GhostColumn({
       setName("");
       if (!keepOpen) setComposing(false);
       else inputRef.current?.focus();
+    } catch {
+      // The parent already toasted the error; keep the draft for retry.
     } finally {
       setBusy(false);
     }

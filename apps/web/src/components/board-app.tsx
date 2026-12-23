@@ -50,6 +50,30 @@ const EMPTY_FILTERS: Filters = {
   overdueOnly: false,
 };
 
+/** How long a deletion can be undone before it reaches the server. */
+const UNDO_WINDOW_MS = 6000;
+
+type PendingDelete = {
+  kind: "card" | "column";
+  boardId: string;
+  toastId: number;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+/** Accent-insensitive, case-insensitive folding for search. */
+function fold(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function localDayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export default function BoardApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<User | null>(null);
@@ -69,7 +93,11 @@ export default function BoardApp() {
   const [activeColumn, setActiveColumn] = useState<Column | null>(null);
   const [newColumnId, setNewColumnId] = useState<string | null>(null);
   const [newCardId, setNewCardId] = useState<string | null>(null);
-  const [leavingColumnId, setLeavingColumnId] = useState<string | null>(null);
+  const [leavingColumnIds, setLeavingColumnIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [movingIds, setMovingIds] = useState<Set<string>>(new Set());
+  const [todayKey, setTodayKey] = useState(() => localDayKey(new Date()));
   const [boardDialog, setBoardDialog] = useState<
     "create" | "rename" | "delete" | null
   >(null);
@@ -81,10 +109,14 @@ export default function BoardApp() {
 
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
+  const boardsRef = useRef<BoardSummary[]>([]);
+  boardsRef.current = boards;
   const dragSnapshot = useRef<Board | null>(null);
-  const pendingDeletes = useRef(
-    new Map<string, ReturnType<typeof setTimeout>>(),
-  );
+  const draggingRef = useRef(false);
+  const pendingDeletes = useRef(new Map<string, PendingDelete>());
+  const loadSeq = useRef(0);
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reloadQueuedFor = useRef<string | null>(null);
   const boardScrollRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
 
@@ -92,82 +124,278 @@ export default function BoardApp() {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      // Enter opens a card; Space picks it up and drops it.
+      keyboardCodes: {
+        start: ["Space"],
+        cancel: ["Escape"],
+        end: ["Space", "Enter"],
+      },
     }),
   );
 
   const pushToast = useCallback(
     (message: string, action?: { label: string; run: () => void }) => {
       const id = ++toastId.current;
-      setToasts((current) => [
-        ...current.slice(-2),
-        { id, message, actionLabel: action?.label, onAction: action?.run },
-      ]);
+      setToasts((current) => {
+        const next = [
+          ...current,
+          { id, message, actionLabel: action?.label, onAction: action?.run },
+        ];
+        // Cap the stack without ever evicting an actionable (undo) toast.
+        while (next.length > 4) {
+          const evict = next.findIndex((toast) => !toast.actionLabel);
+          if (evict === -1) break;
+          next.splice(evict, 1);
+        }
+        return next;
+      });
       setTimeout(
         () => setToasts((current) => current.filter((t) => t.id !== id)),
-        action ? 6500 : 4200,
+        // The undo toast expires with the undo window, never after it:
+        // a visible Undo must always still be able to cancel the delete.
+        action ? UNDO_WINDOW_MS : 4200,
       );
+      return id;
     },
     [],
   );
 
-  const loadBoard = useCallback(async (id?: string) => {
-    const available = await request<BoardSummary[]>("/boards");
-    setBoards(available);
-    const boardId = id ?? available[0]?.id;
-    if (!boardId) {
-      setBoard(null);
-      setMembers([]);
-      setLabels([]);
-      return null;
-    }
-    const [selected, boardMembers, boardLabels] = await Promise.all([
-      request<Board>(`/boards/${boardId}`),
-      request<BoardMember[]>(`/boards/${boardId}/members`),
-      request<BoardLabel[]>(`/boards/${boardId}/labels`),
-    ]);
-    setBoard(selected);
-    setMembers(boardMembers);
-    setLabels(boardLabels);
-    return selected;
+  const loadBoard = useCallback(
+    async (
+      id?: string,
+      options?: { realtime?: boolean; refreshList?: boolean },
+    ) => {
+      // A realtime reload for a board we already left must not pull us back.
+      if (options?.realtime && id && boardRef.current?.id !== id) return null;
+      const seq = ++loadSeq.current;
+      // Realtime card/column events do not change the board list; only
+      // fetch it when it can actually have changed.
+      const available =
+        options?.realtime && !options.refreshList && boardsRef.current.length
+          ? boardsRef.current
+          : await request<BoardSummary[]>("/boards");
+      if (seq !== loadSeq.current) return null;
+      setBoards(available);
+      const boardId = id ?? available[0]?.id;
+      if (!boardId) {
+        setBoard(null);
+        setMembers([]);
+        setLabels([]);
+        return null;
+      }
+      const [selected, boardMembers, boardLabels] = await Promise.all([
+        request<Board>(`/boards/${boardId}`),
+        request<BoardMember[]>(`/boards/${boardId}/members`),
+        request<BoardLabel[]>(`/boards/${boardId}/labels`),
+      ]);
+      // A newer load started while this one was in flight; it wins.
+      if (seq !== loadSeq.current) return null;
+      // Items inside their undo window still exist on the server; keep
+      // them hidden so a reload cannot resurrect them (and then leave a
+      // ghost behind when the deferred DELETE lands).
+      const pending = pendingDeletes.current;
+      const visible: Board = {
+        ...selected,
+        columns: selected.columns
+          .filter((column) => !pending.has(column.id))
+          .map((column) => ({
+            ...column,
+            cards: column.cards.filter((card) => !pending.has(card.id)),
+          })),
+      };
+      setBoard(visible);
+      setMembers(boardMembers);
+      setLabels(boardLabels);
+      // Keep an open card dialog in sync with the freshest copy; if the
+      // card vanished elsewhere, close instead of editing a ghost.
+      setSelectedCard((current) => {
+        if (!current) return current;
+        const fresh = visible.columns
+          .flatMap((column) => column.cards)
+          .find((card) => card.id === current.id);
+        return fresh ?? null;
+      });
+      return visible;
+    },
+    [],
+  );
+
+  const scheduleReload = useCallback(
+    (boardId: string, refreshList = false) => {
+      if (draggingRef.current) {
+        // Never swap the board under an active drag; reload right after.
+        reloadQueuedFor.current = boardId;
+        return;
+      }
+      if (reloadTimer.current) clearTimeout(reloadTimer.current);
+      reloadTimer.current = setTimeout(() => {
+        reloadTimer.current = null;
+        void loadBoard(boardId, { realtime: true, refreshList }).catch(
+          () => undefined,
+        );
+      }, 200);
+    },
+    [loadBoard],
+  );
+
+  // ---- Deferred deletions with undo --------------------------------------
+  const flushPendingDelete = useCallback(
+    async (itemId: string) => {
+      const entry = pendingDeletes.current.get(itemId);
+      if (!entry) return;
+      pendingDeletes.current.delete(itemId);
+      clearTimeout(entry.timer);
+      const path =
+        entry.kind === "card"
+          ? `/boards/${entry.boardId}/cards/${itemId}`
+          : `/boards/${entry.boardId}/columns/${itemId}`;
+      try {
+        await request(path, { method: "DELETE" });
+      } catch {
+        pushToast(`Could not delete the ${entry.kind}. Restoring the board.`);
+        if (boardRef.current?.id === entry.boardId)
+          void loadBoard(entry.boardId).catch(() => undefined);
+      }
+    },
+    [loadBoard, pushToast],
+  );
+
+  const cancelPendingDelete = useCallback((itemId: string) => {
+    const entry = pendingDeletes.current.get(itemId);
+    if (!entry) return false;
+    pendingDeletes.current.delete(itemId);
+    clearTimeout(entry.timer);
+    return true;
   }, []);
 
-  // Theme: stored choice wins, otherwise follow the OS.
+  const schedulePendingDelete = useCallback(
+    (
+      kind: "card" | "column",
+      boardId: string,
+      itemId: string,
+      message: string,
+      onUndo: () => void,
+    ) => {
+      // Toast first, timer second: the toast's expiry is armed before the
+      // delete timer, so Undo disappears before the DELETE can fire.
+      const id = pushToast(message, {
+        label: "Undo",
+        run: () => {
+          if (cancelPendingDelete(itemId)) onUndo();
+        },
+      });
+      const timer = setTimeout(() => {
+        void flushPendingDelete(itemId);
+      }, UNDO_WINDOW_MS);
+      pendingDeletes.current.set(itemId, {
+        kind,
+        boardId,
+        toastId: id,
+        timer,
+      });
+    },
+    [cancelPendingDelete, flushPendingDelete, pushToast],
+  );
+
+  const dismissToast = useCallback(
+    (id: number) => {
+      // Dismissing an undo toast accepts the deletion: flush it now
+      // instead of leaving a timer that resurrects on the next visit.
+      for (const [itemId, entry] of pendingDeletes.current) {
+        if (entry.toastId === id) void flushPendingDelete(itemId);
+      }
+      setToasts((current) => current.filter((t) => t.id !== id));
+    },
+    [flushPendingDelete],
+  );
+
+  // Closing the tab inside the undo window must not resurrect the item:
+  // flush pending deletions with keepalive fetches on pagehide.
   useEffect(() => {
-    const stored = window.localStorage.getItem("flowboard-theme");
-    setDark(
-      stored
-        ? stored === "dark"
-        : window.matchMedia("(prefers-color-scheme: dark)").matches,
-    );
+    const flushAll = () => {
+      for (const [itemId, entry] of pendingDeletes.current) {
+        clearTimeout(entry.timer);
+        const path =
+          entry.kind === "card"
+            ? `/api/boards/${entry.boardId}/cards/${itemId}`
+            : `/api/boards/${entry.boardId}/columns/${itemId}`;
+        void fetch(path, {
+          method: "DELETE",
+          credentials: "include",
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+      pendingDeletes.current.clear();
+    };
+    window.addEventListener("pagehide", flushAll);
+    return () => window.removeEventListener("pagehide", flushAll);
+  }, []);
+
+  // Theme: the inline script in the layout already applied the stored/OS
+  // choice to <html> before paint; sync state with it.
+  useEffect(() => {
+    setDark(document.documentElement.classList.contains("dark"));
   }, []);
   const toggleTheme = useCallback(() => {
     setDark((value) => {
-      window.localStorage.setItem("flowboard-theme", value ? "light" : "dark");
-      return !value;
+      const next = !value;
+      document.documentElement.classList.toggle("dark", next);
+      window.localStorage.setItem("flowboard-theme", next ? "dark" : "light");
+      return next;
     });
   }, []);
 
-  // Session bootstrap: /auth/me, one refresh attempt, then the auth screen.
+  // Keep "today" honest across midnight with the tab left open.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTodayKey((current) => {
+        const next = localDayKey(new Date());
+        return next === current ? current : next;
+      });
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Session bootstrap: /auth/me (null when anonymous), one refresh
+  // attempt when the access token expired, then the auth screen.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const me = await request<User>("/auth/me");
-        if (cancelled) return;
-        setUser(me);
-        await loadBoard();
-      } catch {
-        try {
-          await request("/auth/refresh", {
-            method: "POST",
-            body: JSON.stringify({}),
-          });
-          const me = await request<User>("/auth/me");
-          if (cancelled) return;
-          setUser(me);
-          await loadBoard();
-        } catch {
+        const me = await request<User | null>("/auth/me");
+        if (!me) {
+          // /auth/me only answers null with no session at all; a stale
+          // access token throws 401 instead and lands in the catch.
           if (!cancelled) setUser(null);
+          return;
+        }
+        if (cancelled) return;
+        await loadBoard();
+        if (!cancelled) setUser(me);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          try {
+            await request("/auth/refresh", {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            const me = await request<User | null>("/auth/me");
+            if (cancelled) return;
+            if (me) {
+              await loadBoard();
+              if (!cancelled) setUser(me);
+            } else if (!cancelled) setUser(null);
+            return;
+          } catch {
+            if (!cancelled) setUser(null);
+            return;
+          }
+        }
+        if (!cancelled) {
+          setUser(null);
+          pushToast(
+            "Could not reach the service. Check your connection and try again.",
+          );
         }
       } finally {
         if (!cancelled) setBooting(false);
@@ -176,52 +404,84 @@ export default function BoardApp() {
     return () => {
       cancelled = true;
     };
-  }, [loadBoard]);
+  }, [loadBoard, pushToast]);
 
-  // Realtime presence + board events (in-memory until Phase 2).
+  // Realtime presence + board events (in-memory until Phase 2), with
+  // reconnect backoff so a server restart or network blip self-heals.
   useEffect(() => {
     if (!board?.id) return;
     const boardId = board.id;
     let socket: WebSocket | undefined;
     let cancelled = false;
-    void fetch("/api/runtime-config", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Runtime configuration unavailable");
-        return (await response.json()) as { webSocketUrl: string };
-      })
-      .then(({ webSocketUrl }) =>
-        request<{ ticket: string }>(`/boards/${boardId}/live-ticket`, {
-          method: "POST",
-          body: JSON.stringify({}),
-        }).then(({ ticket }) => ({ ticket, webSocketUrl })),
-      )
-      .then(({ ticket, webSocketUrl }) => {
-        if (cancelled) return;
-        const socketUrl = new URL(
-          `/boards/${boardId}/live?ticket=${encodeURIComponent(ticket)}`,
-          webSocketUrl || window.location.origin,
-        );
-        socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
-        const connection = new WebSocket(socketUrl);
-        socket = connection;
-        connection.onopen = () => setConnected(true);
-        connection.onclose = () => setConnected(false);
-        connection.onmessage = (event) => {
-          const parsed = boardEventSchema.safeParse(JSON.parse(event.data));
-          if (!parsed.success) return;
-          if (parsed.data.type === "presence.snapshot") {
-            setViewers(parsed.data.users);
-            return;
-          }
-          void loadBoard(boardId).catch(() => undefined);
-        };
-      })
-      .catch(() => setConnected(false));
+    let attempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const connect = () => {
+      void fetch("/api/runtime-config", { cache: "no-store" })
+        .then(async (response) => {
+          if (!response.ok)
+            throw new Error("Runtime configuration unavailable");
+          return (await response.json()) as { webSocketUrl: string };
+        })
+        .then(({ webSocketUrl }) =>
+          request<{ ticket: string }>(`/boards/${boardId}/live-ticket`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          }).then(({ ticket }) => ({ ticket, webSocketUrl })),
+        )
+        .then(({ ticket, webSocketUrl }) => {
+          if (cancelled) return;
+          const socketUrl = new URL(
+            `/boards/${boardId}/live?ticket=${encodeURIComponent(ticket)}`,
+            webSocketUrl || window.location.origin,
+          );
+          if (socketUrl.protocol === "https:") socketUrl.protocol = "wss:";
+          else if (socketUrl.protocol === "http:") socketUrl.protocol = "ws:";
+          const connection = new WebSocket(socketUrl);
+          socket = connection;
+          connection.onopen = () => {
+            attempt = 0;
+            setConnected(true);
+          };
+          connection.onclose = () => {
+            if (cancelled) return;
+            setConnected(false);
+            setViewers([]);
+            const delay = Math.min(1000 * 2 ** attempt, 15000);
+            attempt += 1;
+            reconnectTimer = setTimeout(connect, delay);
+          };
+          connection.onmessage = (event) => {
+            const parsed = boardEventSchema.safeParse(JSON.parse(event.data));
+            if (!parsed.success) return;
+            if (parsed.data.type === "presence.snapshot") {
+              setViewers(parsed.data.users);
+              return;
+            }
+            if (parsed.data.type === "board.deleted") {
+              pushToast("This board was deleted by its owner.");
+              setFilters(EMPTY_FILTERS);
+              void loadBoard().catch(() => undefined);
+              return;
+            }
+            scheduleReload(boardId, parsed.data.type === "board.updated");
+          };
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setConnected(false);
+          const delay = Math.min(1000 * 2 ** attempt, 15000);
+          attempt += 1;
+          reconnectTimer = setTimeout(connect, delay);
+        });
+    };
+    connect();
     return () => {
       cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [board?.id, loadBoard]);
+  }, [board?.id, scheduleReload, pushToast]);
 
   const readOnly = board?.role === "viewer";
   const filtersActive =
@@ -233,17 +493,19 @@ export default function BoardApp() {
   const visibleColumns = useMemo<Column[]>(() => {
     if (!board) return [];
     if (!filtersActive) return board.columns;
-    const query = filters.query.trim().toLowerCase();
+    const tokens = fold(filters.query.trim()).split(/\s+/).filter(Boolean);
     return board.columns.map((column) => ({
       ...column,
       cards: column.cards.filter((card) => {
-        if (
-          query &&
-          !`${card.title} ${card.description ?? ""}`
-            .toLowerCase()
-            .includes(query)
-        )
-          return false;
+        if (tokens.length) {
+          const assignee = members.find(
+            (member) => member.id === card.assigneeId,
+          );
+          const haystack = fold(
+            `${card.title} ${card.description ?? ""} ${card.labels.join(" ")} ${assignee?.displayName ?? ""}`,
+          );
+          if (!tokens.every((token) => haystack.includes(token))) return false;
+        }
         if (filters.label && !card.labels.includes(filters.label)) return false;
         if (filters.assignee && card.assigneeId !== filters.assignee)
           return false;
@@ -252,33 +514,54 @@ export default function BoardApp() {
         return true;
       }),
     }));
-  }, [board, filters, filtersActive]);
+  }, [board, filters, filtersActive, members]);
 
   const stats = useMemo(() => {
     const cards = board?.columns.flatMap((column) => column.cards) ?? [];
-    const today = new Date().toDateString();
     return {
       total: cards.length,
       overdue: cards.filter((card) => card.dueDate && isOverdue(card.dueDate))
         .length,
       dueToday: cards.filter(
         (card) =>
-          card.dueDate && new Date(card.dueDate).toDateString() === today,
+          card.dueDate && localDayKey(new Date(card.dueDate)) === todayKey,
       ).length,
       visible: visibleColumns.reduce(
         (sum, column) => sum + column.cards.length,
         0,
       ),
     };
-  }, [board, visibleColumns]);
+  }, [board, visibleColumns, todayKey]);
 
   async function afterAuth(signedIn: User) {
-    setUser(signedIn);
+    // Load first: if the board cannot load, the auth screen shows the
+    // error instead of a signed-in empty workspace.
     await loadBoard();
+    setUser(signedIn);
     return signedIn;
   }
 
+  function selectBoard(id: string) {
+    if (id === boardRef.current?.id) return;
+    setFilters(EMPTY_FILTERS);
+    setViewers([]);
+    setConnected(false);
+    setSelectedCard(null);
+    setBoardMenuOpen(false);
+    void loadBoard(id).catch((error: unknown) =>
+      pushToast(
+        error instanceof Error ? error.message : "Could not load that board",
+      ),
+    );
+  }
+
   async function logout() {
+    // Pending deletions flush while the session is still valid.
+    await Promise.all(
+      [...pendingDeletes.current.keys()].map((itemId) =>
+        flushPendingDelete(itemId),
+      ),
+    );
     try {
       await request("/auth/logout", {
         method: "POST",
@@ -290,43 +573,79 @@ export default function BoardApp() {
     setUser(null);
     setBoard(null);
     setBoards([]);
+    setMembers([]);
+    setLabels([]);
     setViewers([]);
     setConnected(false);
+    setFilters(EMPTY_FILTERS);
+    setSelectedCard(null);
+    setToasts([]);
+    setBoardDialog(null);
+    setInviteOpen(false);
+    setDeleteColumnTarget(null);
+    setBoardMenuOpen(false);
+  }
+
+  function markNewColumn(id: string) {
+    setNewColumnId(id);
+    setTimeout(
+      () => setNewColumnId((current) => (current === id ? null : current)),
+      700,
+    );
+  }
+  function markNewCard(id: string) {
+    setNewCardId(id);
+    setTimeout(
+      () => setNewCardId((current) => (current === id ? null : current)),
+      700,
+    );
   }
 
   async function createColumn(name: string) {
     if (!board) return;
-    const created = await request<Column>(`/boards/${board.id}/columns`, {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    });
-    setBoard((current) =>
-      current
-        ? {
-            ...current,
-            columns: [...current.columns, { ...created, cards: [] }],
-          }
-        : current,
-    );
-    setNewColumnId(created.id);
-    pushToast(`Column “${created.name}” added.`);
-    requestAnimationFrame(() =>
-      boardScrollRef.current?.scrollTo({
-        left: boardScrollRef.current.scrollWidth,
-        behavior: "smooth",
-      }),
-    );
+    const boardId = board.id;
+    try {
+      const created = await request<Column>(`/boards/${boardId}/columns`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      setBoard((current) =>
+        current && current.id === boardId
+          ? {
+              ...current,
+              columns: [...current.columns, { ...created, cards: [] }],
+            }
+          : current,
+      );
+      markNewColumn(created.id);
+      pushToast(`Column “${created.name}” added.`);
+      requestAnimationFrame(() =>
+        boardScrollRef.current?.scrollTo({
+          left: boardScrollRef.current.scrollWidth,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+        }),
+      );
+    } catch (error) {
+      pushToast(
+        error instanceof Error ? error.message : "Could not add the column",
+      );
+      throw error;
+    }
   }
 
   async function renameColumn(column: Column, name: string) {
     if (!board) return;
+    const boardId = board.id;
     try {
       const updated = await request<Column>(
-        `/boards/${board.id}/columns/${column.id}`,
+        `/boards/${boardId}/columns/${column.id}`,
         { method: "PATCH", body: JSON.stringify({ name }) },
       );
       setBoard((current) =>
-        current
+        current && current.id === boardId
           ? {
               ...current,
               columns: current.columns.map((item) =>
@@ -341,58 +660,58 @@ export default function BoardApp() {
       pushToast(
         error instanceof Error ? error.message : "Could not rename column",
       );
-      await loadBoard(board.id).catch(() => undefined);
+      if (boardRef.current?.id === boardId)
+        await loadBoard(boardId).catch(() => undefined);
     }
   }
 
   function deleteColumn(column: Column) {
     if (!board) return;
+    if (pendingDeletes.current.has(column.id)) return;
     const boardId = board.id;
-    const index = board.columns.findIndex((item) => item.id === column.id);
     setDeleteColumnTarget(null);
-    setLeavingColumnId(column.id);
+    // Cards inside this column with their own pending deletion are
+    // superseded by the column deletion: cancel their timers (and their
+    // undo toasts) so undoing the column restores everything coherently.
+    for (const card of column.cards) {
+      const entry = pendingDeletes.current.get(card.id);
+      if (entry) {
+        cancelPendingDelete(card.id);
+        setToasts((current) =>
+          current.filter((toast) => toast.id !== entry.toastId),
+        );
+      }
+    }
+    setLeavingColumnIds((current) => new Set(current).add(column.id));
     // Collapse first, remove after the animation, delete on the server only
     // once the undo window closes — undo is then a perfect restore.
     setTimeout(() => {
       setBoard((current) =>
-        current
+        current && current.id === boardId
           ? {
               ...current,
               columns: current.columns.filter((item) => item.id !== column.id),
             }
           : current,
       );
-      setLeavingColumnId(null);
-      const timer = setTimeout(() => {
-        pendingDeletes.current.delete(column.id);
-        void request(`/boards/${boardId}/columns/${column.id}`, {
-          method: "DELETE",
-        }).catch(() => {
-          pushToast("Could not delete the column. Restoring the board.");
-          void loadBoard(boardId).catch(() => undefined);
-        });
-      }, 6000);
-      pendingDeletes.current.set(column.id, timer);
-      pushToast(
+      setLeavingColumnIds((current) => {
+        const next = new Set(current);
+        next.delete(column.id);
+        return next;
+      });
+      schedulePendingDelete(
+        "column",
+        boardId,
+        column.id,
         `Column “${column.name}” deleted${
           column.cards.length
             ? ` with ${column.cards.length} card${column.cards.length === 1 ? "" : "s"}`
             : ""
         }.`,
-        {
-          label: "Undo",
-          run: () => {
-            const pending = pendingDeletes.current.get(column.id);
-            if (pending) clearTimeout(pending);
-            pendingDeletes.current.delete(column.id);
-            setBoard((current) => {
-              if (!current || current.id !== boardId) return current;
-              const columns = [...current.columns];
-              columns.splice(Math.min(index, columns.length), 0, column);
-              return { ...current, columns };
-            });
-            setNewColumnId(column.id);
-          },
+        () => {
+          markNewColumn(column.id);
+          if (boardRef.current?.id === boardId)
+            void loadBoard(boardId).catch(() => undefined);
         },
       );
     }, 320);
@@ -400,23 +719,33 @@ export default function BoardApp() {
 
   async function createCard(column: Column, title: string) {
     if (!board) return;
-    const created = await request<Card>(`/boards/${board.id}/cards`, {
-      method: "POST",
-      body: JSON.stringify({ title, columnId: column.id, labels: [] }),
-    });
-    setBoard((current) =>
-      current
-        ? {
-            ...current,
-            columns: current.columns.map((item) =>
-              item.id === column.id
-                ? { ...item, cards: [...item.cards, created] }
-                : item,
-            ),
-          }
-        : current,
-    );
-    setNewCardId(created.id);
+    const boardId = board.id;
+    try {
+      const created = await request<Card>(`/boards/${boardId}/cards`, {
+        method: "POST",
+        body: JSON.stringify({ title, columnId: column.id, labels: [] }),
+      });
+      setBoard((current) =>
+        current && current.id === boardId
+          ? {
+              ...current,
+              columns: current.columns.map((item) =>
+                item.id === column.id
+                  ? { ...item, cards: [...item.cards, created] }
+                  : item,
+              ),
+            }
+          : current,
+      );
+      markNewCard(created.id);
+      if (filtersActive)
+        pushToast("Card added. It may be hidden by the active filters.");
+    } catch (error) {
+      pushToast(
+        error instanceof Error ? error.message : "Could not add the card",
+      );
+      throw error;
+    }
   }
 
   async function saveCard(changes: {
@@ -427,20 +756,28 @@ export default function BoardApp() {
     dueDate: string | null;
   }) {
     if (!board || !selectedCard) return;
+    const boardId = board.id;
     setSavingCard(true);
     setCardError("");
     try {
-      await request(`/boards/${board.id}/cards/${selectedCard.id}`, {
+      await request(`/boards/${boardId}/cards/${selectedCard.id}`, {
         method: "PATCH",
-        body: JSON.stringify(changes),
+        body: JSON.stringify({ ...changes, version: selectedCard.version }),
       });
-      await loadBoard(board.id);
+      await loadBoard(boardId);
       setSelectedCard(null);
       pushToast("Card saved.");
     } catch (error) {
-      setCardError(
-        error instanceof Error ? error.message : "Could not save card",
-      );
+      if (error instanceof ApiError && error.status === 409) {
+        setCardError(
+          "This card changed elsewhere while you were editing. Close and reopen it to see the latest version.",
+        );
+        void loadBoard(boardId).catch(() => undefined);
+      } else {
+        setCardError(
+          error instanceof Error ? error.message : "Could not save card",
+        );
+      }
     } finally {
       setSavingCard(false);
     }
@@ -448,16 +785,11 @@ export default function BoardApp() {
 
   function deleteCard(card: Card) {
     if (!board) return;
+    if (pendingDeletes.current.has(card.id)) return;
     const boardId = board.id;
-    const columnIndex = board.columns.findIndex((column) =>
-      column.cards.some((item) => item.id === card.id),
-    );
-    const column = board.columns[columnIndex];
-    const cardIndex =
-      column?.cards.findIndex((item) => item.id === card.id) ?? 0;
     setSelectedCard(null);
     setBoard((current) =>
-      current
+      current && current.id === boardId
         ? {
             ...current,
             columns: current.columns.map((item) => ({
@@ -467,45 +799,27 @@ export default function BoardApp() {
           }
         : current,
     );
-    const timer = setTimeout(() => {
-      pendingDeletes.current.delete(card.id);
-      void request(`/boards/${boardId}/cards/${card.id}`, {
-        method: "DELETE",
-      }).catch(() => {
-        pushToast("Could not delete the card. Restoring the board.");
-        void loadBoard(boardId).catch(() => undefined);
-      });
-    }, 6000);
-    pendingDeletes.current.set(card.id, timer);
-    pushToast(`Card “${card.title}” deleted.`, {
-      label: "Undo",
-      run: () => {
-        const pending = pendingDeletes.current.get(card.id);
-        if (pending) clearTimeout(pending);
-        pendingDeletes.current.delete(card.id);
-        setBoard((current) => {
-          if (!current || current.id !== boardId) return current;
-          return {
-            ...current,
-            columns: current.columns.map((item, index) => {
-              if (index !== columnIndex) return item;
-              const cards = [...item.cards];
-              cards.splice(Math.min(cardIndex, cards.length), 0, card);
-              return { ...item, cards };
-            }),
-          };
-        });
-        setNewCardId(card.id);
+    schedulePendingDelete(
+      "card",
+      boardId,
+      card.id,
+      `Card “${card.title}” deleted.`,
+      () => {
+        markNewCard(card.id);
+        if (boardRef.current?.id === boardId)
+          void loadBoard(boardId).catch(() => undefined);
       },
-    });
+    );
   }
 
   async function createLabel(name: string, color: string) {
     if (!board) return;
-    const created = await request<BoardLabel>(`/boards/${board.id}/labels`, {
+    const boardId = board.id;
+    const created = await request<BoardLabel>(`/boards/${boardId}/labels`, {
       method: "POST",
       body: JSON.stringify({ name, color }),
     });
+    if (boardRef.current?.id !== boardId) return;
     setLabels((current) => [
       ...current.filter((label) => label.id !== created.id),
       created,
@@ -514,6 +828,7 @@ export default function BoardApp() {
 
   // ---- Drag & drop -------------------------------------------------------
   function onDragStart(event: DragStartEvent) {
+    draggingRef.current = true;
     dragSnapshot.current = boardRef.current;
     const data = event.active.data.current;
     if (data?.type === "card") setActiveCard(data.card as Card);
@@ -585,8 +900,15 @@ export default function BoardApp() {
     setActiveCard(null);
     setActiveColumn(null);
     dragSnapshot.current = null;
+    draggingRef.current = false;
+    const queuedReload = reloadQueuedFor.current;
+    reloadQueuedFor.current = null;
+    const finish = () => {
+      if (queuedReload) scheduleReload(queuedReload);
+    };
     if (!current || !over) {
       if (snapshot) setBoard(snapshot);
+      finish();
       return;
     }
     const activeData = active.data.current;
@@ -601,15 +923,22 @@ export default function BoardApp() {
             : over.data.current?.type === "card"
               ? (over.data.current.columnId as string)
               : null;
-      if (!overColumnId || overColumnId === column.id) return;
+      if (!overColumnId || overColumnId === column.id) {
+        finish();
+        return;
+      }
       const from = current.columns.findIndex((item) => item.id === column.id);
       const to = current.columns.findIndex((item) => item.id === overColumnId);
-      if (from < 0 || to < 0 || from === to) return;
+      if (from < 0 || to < 0 || from === to) {
+        finish();
+        return;
+      }
       const reordered = arrayMove(current.columns, from, to);
       setBoard({ ...current, columns: reordered });
       const index = reordered.findIndex((item) => item.id === column.id);
       const previous = reordered[index - 1];
       const next = reordered[index + 1];
+      setMovingIds((ids) => new Set(ids).add(column.id));
       try {
         const updated = await request<Column>(
           `/boards/${current.id}/columns/${column.id}/move`,
@@ -627,7 +956,7 @@ export default function BoardApp() {
             ? {
                 ...boardNow,
                 columns: boardNow.columns.map((item) =>
-                  item.id === column.id
+                  item.id === column.id && updated.version >= item.version
                     ? {
                         ...item,
                         order: updated.order,
@@ -644,17 +973,31 @@ export default function BoardApp() {
             ? "Someone else moved things first. Board refreshed."
             : "Column move could not be saved. Board refreshed.",
         );
-        await loadBoard(current.id).catch(() => undefined);
+        if (boardRef.current?.id === current.id)
+          await loadBoard(current.id).catch(() => undefined);
+      } finally {
+        setMovingIds((ids) => {
+          const next = new Set(ids);
+          next.delete(column.id);
+          return next;
+        });
       }
+      finish();
       return;
     }
 
-    if (activeData?.type !== "card") return;
+    if (activeData?.type !== "card") {
+      finish();
+      return;
+    }
     const moved = activeData.card as Card;
     const target = current.columns.find((column) =>
       column.cards.some((card) => card.id === moved.id),
     );
-    if (!target) return;
+    if (!target) {
+      finish();
+      return;
+    }
     const index = target.cards.findIndex((card) => card.id === moved.id);
     const snapshotColumn = snapshot?.columns.find((column) =>
       column.cards.some((card) => card.id === moved.id),
@@ -662,9 +1005,13 @@ export default function BoardApp() {
     const snapshotIndex = snapshotColumn?.cards.findIndex(
       (card) => card.id === moved.id,
     );
-    if (snapshotColumn?.id === target.id && snapshotIndex === index) return;
+    if (snapshotColumn?.id === target.id && snapshotIndex === index) {
+      finish();
+      return;
+    }
     const previous = target.cards[index - 1];
     const next = target.cards[index + 1];
+    setMovingIds((ids) => new Set(ids).add(moved.id));
     try {
       const updated = await request<Card>(
         `/boards/${current.id}/cards/${moved.id}/move`,
@@ -685,7 +1032,7 @@ export default function BoardApp() {
               columns: boardNow.columns.map((column) => ({
                 ...column,
                 cards: column.cards.map((card) =>
-                  card.id === moved.id
+                  card.id === moved.id && updated.version >= card.version
                     ? {
                         ...card,
                         order: updated.order,
@@ -703,7 +1050,15 @@ export default function BoardApp() {
           ? "Someone else moved that card first. Board refreshed."
           : "Move could not be saved. Board refreshed.",
       );
-      await loadBoard(current.id).catch(() => undefined);
+      if (boardRef.current?.id === current.id)
+        await loadBoard(current.id).catch(() => undefined);
+    } finally {
+      setMovingIds((ids) => {
+        const next = new Set(ids);
+        next.delete(moved.id);
+        return next;
+      });
+      finish();
     }
   }
 
@@ -748,12 +1103,7 @@ export default function BoardApp() {
             )
           }
         />
-        <Toasts
-          toasts={toasts}
-          onDismiss={(id) =>
-            setToasts((current) => current.filter((t) => t.id !== id))
-          }
-        />
+        <Toasts toasts={toasts} onDismiss={dismissToast} />
       </div>
     );
 
@@ -775,7 +1125,7 @@ export default function BoardApp() {
           boards={boards}
           board={board}
           user={user}
-          onSelectBoard={(id) => void loadBoard(id)}
+          onSelectBoard={selectBoard}
           onNewBoard={() => setBoardDialog("create")}
           onLogout={() => void logout()}
         />
@@ -786,7 +1136,7 @@ export default function BoardApp() {
             connected={connected}
             activeViewers={activeViewers}
             dark={dark}
-            onSelectBoard={(id) => void loadBoard(id)}
+            onSelectBoard={selectBoard}
             onNewBoard={() => setBoardDialog("create")}
             onInvite={() => setInviteOpen(true)}
             onToggleTheme={toggleTheme}
@@ -841,6 +1191,12 @@ export default function BoardApp() {
                   setActiveCard(null);
                   setActiveColumn(null);
                   dragSnapshot.current = null;
+                  draggingRef.current = false;
+                  const queued = reloadQueuedFor.current;
+                  reloadQueuedFor.current = null;
+                  if (queued) scheduleReload(queued);
+                  else if (boardRef.current)
+                    scheduleReload(boardRef.current.id);
                 }}
               >
                 <div
@@ -861,9 +1217,11 @@ export default function BoardApp() {
                         labels={labels}
                         members={members}
                         readOnly={readOnly}
-                        dragDisabled={filtersActive}
+                        dragDisabled={filtersActive || movingIds.has(column.id)}
+                        filtersActive={filtersActive}
+                        movingIds={movingIds}
                         isNew={column.id === newColumnId}
-                        isLeaving={column.id === leavingColumnId}
+                        isLeaving={leavingColumnIds.has(column.id)}
                         newCardId={newCardId}
                         onOpenCard={(card) => {
                           setCardError("");
@@ -877,7 +1235,7 @@ export default function BoardApp() {
                   </SortableContext>
                   {!readOnly && <GhostColumn onCreate={createColumn} />}
                   {board.columns.length === 0 && (
-                    <p className="max-w-xs pt-2 text-sm leading-relaxed text-muted">
+                    <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
                       This board has no columns yet. Add the first one with the
                       framed box — “To do”, “Doing”, “Done” is a classic start.
                     </p>
@@ -945,6 +1303,8 @@ export default function BoardApp() {
             body: JSON.stringify({ name }),
           });
           setBoardDialog(null);
+          setFilters(EMPTY_FILTERS);
+          setViewers([]);
           await loadBoard(created.id);
           pushToast(`Board “${name}” created.`);
         }}
@@ -1016,12 +1376,7 @@ export default function BoardApp() {
           }
         }}
       />
-      <Toasts
-        toasts={toasts}
-        onDismiss={(id) =>
-          setToasts((current) => current.filter((t) => t.id !== id))
-        }
-      />
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

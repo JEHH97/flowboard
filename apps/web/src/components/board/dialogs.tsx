@@ -74,8 +74,16 @@ export function ConfirmDialog({
   message: string;
   confirmLabel: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (open) {
+      setBusy(false);
+      setError("");
+    }
+  }, [open]);
   return (
     <Dialog
       open={open}
@@ -84,17 +92,41 @@ export function ConfirmDialog({
       onClose={onCancel}
     >
       <p className="text-sm leading-relaxed text-muted">{message}</p>
+      {error && (
+        <p role="alert" className="mt-4 text-sm font-medium text-danger">
+          {error}
+        </p>
+      )}
       <div className="mt-6 flex justify-end gap-2">
-        <button type="button" className="btn btn-soft" onClick={onCancel}>
+        <button
+          type="button"
+          className="btn btn-soft"
+          autoFocus
+          disabled={busy}
+          onClick={onCancel}
+        >
           Cancel
         </button>
         <button
           type="button"
           className="btn btn-danger"
-          autoFocus
-          onClick={onConfirm}
+          disabled={busy}
+          onClick={async () => {
+            if (busy) return;
+            setBusy(true);
+            setError("");
+            try {
+              await onConfirm();
+            } catch (err) {
+              setError(
+                err instanceof Error ? err.message : "Something went wrong",
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
         >
-          {confirmLabel}
+          {busy ? "Working…" : confirmLabel}
         </button>
       </div>
     </Dialog>
@@ -122,8 +154,12 @@ export function TextDialog({
 }) {
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
-    if (open) setValue(initialValue);
+    if (open) {
+      setValue(initialValue);
+      setError("");
+    }
   }, [open, initialValue]);
   return (
     <Dialog open={open} title={title} onClose={onCancel}>
@@ -131,10 +167,15 @@ export function TextDialog({
         className="grid gap-4"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (!value.trim()) return;
+          if (!value.trim() || busy) return;
           setBusy(true);
+          setError("");
           try {
             await onSubmit(value.trim());
+          } catch (err) {
+            setError(
+              err instanceof Error ? err.message : "Something went wrong",
+            );
           } finally {
             setBusy(false);
           }
@@ -151,6 +192,11 @@ export function TextDialog({
             onChange={(event) => setValue(event.target.value)}
           />
         </label>
+        {error && (
+          <p role="alert" className="text-sm font-medium text-danger">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-soft" onClick={onCancel}>
             Cancel
@@ -199,6 +245,7 @@ export function InviteDialog({
         className="grid gap-4"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (busy) return;
           setBusy(true);
           setError("");
           try {

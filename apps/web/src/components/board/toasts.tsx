@@ -26,7 +26,7 @@ export default function Toasts({
             className="shrink-0 text-accent"
             aria-hidden="true"
           />
-          <p className="min-w-0 flex-1 text-sm font-medium text-ink">
+          <p className="min-w-0 flex-1 text-sm font-medium break-words text-ink">
             {toast.message}
           </p>
           {toast.actionLabel && toast.onAction && (

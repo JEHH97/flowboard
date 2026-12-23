@@ -126,8 +126,36 @@ Phases 2 and 3.
   columns/cards/labels/members. Visitor edits, extra cards/columns and other
   boards are preserved; real users' data is never touched. Deleting every
   seeded column is the deliberate reset switch.
-- Seed integration tests cover legacy adoption, counts, label/assignee/date
-  spread, idempotence, date refresh, visitor-work preservation and isolation
-  from other users' boards. The Playwright flow asserts the six columns, live
+- The dataset belongs **only to the demo account** (`demo@flowboard.dev`):
+  registering a new account creates its own starter board with no sprint
+  data, other users cannot list or open the demo board, and seeded teammates
+  cannot be signed into. Seed integration tests cover legacy adoption,
+  counts, label/assignee/date spread, idempotence, date refresh,
+  visitor-work preservation and this account isolation explicitly. The Playwright flow asserts the six columns, live
   date states and label/assignee/overdue/search filters against the dataset,
   and the docs screenshots show the populated sprint.
+
+## QA bug-hunt pass
+
+An exploratory pass over the redesign (two realtime clients, viewer role,
+mobile, long texts, console/network) found and fixed, with regression
+coverage where viable:
+
+- Deferred card/column deletions no longer resurrect when a realtime reload
+  lands inside the undo window, Undo cannot outlive the delete, dismissing
+  the toast or signing out flushes the deletion, and closing the tab flushes
+  it with a keepalive request.
+- Concurrent 401s share one refresh-token rotation; board loads are
+  sequenced so out-of-order responses cannot swap the visible board;
+  realtime reconnects with backoff and clears stale presence.
+- Keyboard card dragging works again (Space pick up/drop, Enter opens);
+  filters reset when switching boards; search folds accents and matches
+  assignees/labels; due dates use the viewer's local calendar day end to end.
+- Errors from composers and dialogs are surfaced instead of unhandled
+  rejections, double submits are guarded, viewers no longer see board
+  rename, accepting an invite never downgrades an existing membership, and
+  invitees without an account can register from the invite link.
+- Malformed ids in API paths answer 400 instead of 500, card updates accept
+  an optimistic-concurrency version (409 on stale dialogs), labels can be
+  deleted, and the global rate limit matches realtime traffic (credential
+  endpoints keep their strict limit).

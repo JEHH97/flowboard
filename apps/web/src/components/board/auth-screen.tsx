@@ -30,6 +30,7 @@ export default function AuthScreen({
   const [busy, setBusy] = useState(false);
 
   async function run(action: () => Promise<User>) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {

@@ -56,7 +56,10 @@ export function Sidebar({
         <Logo size={34} />
       </a>
       <p className="eyebrow mt-10 mb-2 px-2 !text-muted">Your boards</p>
-      <nav className="flex flex-col gap-1" aria-label="Boards">
+      <nav
+        className="scrollbar-thin flex min-h-0 flex-col gap-1 overflow-y-auto"
+        aria-label="Boards"
+      >
         {boards.map((item) => (
           <button
             key={item.id}
@@ -143,7 +146,7 @@ export function TopBar({
             key={item.id}
             type="button"
             onClick={() => void loadBoard(item.id)}
-            className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+            className={`max-w-44 shrink-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold transition ${
               board?.id === item.id
                 ? "bg-accent-soft text-accent-strong"
                 : "text-muted hover:bg-hover"
@@ -270,9 +273,9 @@ export function BoardHeading({
   return (
     <div className="px-4 pt-6 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="eyebrow">{todayLabel}</p>
-          <h1 className="font-display mt-1.5 text-[2rem] leading-[1.08] font-bold tracking-[-0.032em]">
+          <h1 className="font-display mt-1.5 max-w-full text-[2rem] leading-[1.08] font-bold tracking-[-0.032em] break-words">
             {board.name}
           </h1>
           <p className="mt-1 text-sm text-muted">
@@ -304,58 +307,63 @@ export function BoardHeading({
             </strong>{" "}
             overdue
           </span>
-          <div className="relative">
-            <button
-              type="button"
-              className="icon-btn !h-[2.625rem] !w-[2.625rem] bg-surface ring-1 ring-line"
-              aria-label="Board options"
-              aria-haspopup="menu"
-              aria-expanded={boardMenuOpen}
-              onClick={() => setBoardMenuOpen((value) => !value)}
-            >
-              <MoreHorizontal size={18} aria-hidden="true" />
-            </button>
-            {boardMenuOpen && (
-              <>
-                <button
-                  type="button"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  className="fixed inset-0 z-10 cursor-default"
-                  onClick={() => setBoardMenuOpen(false)}
-                />
-                <div
-                  role="menu"
-                  className="animate-pop-in absolute top-11 right-0 z-20 w-48 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
-                >
+          {board.role !== "viewer" && (
+            <div className="relative">
+              <button
+                type="button"
+                className="icon-btn !h-[2.625rem] !w-[2.625rem] bg-surface ring-1 ring-line"
+                aria-label="Board options"
+                aria-haspopup="menu"
+                aria-expanded={boardMenuOpen}
+                onClick={() => setBoardMenuOpen((value) => !value)}
+              >
+                <MoreHorizontal size={18} aria-hidden="true" />
+              </button>
+              {boardMenuOpen && (
+                <>
                   <button
                     type="button"
-                    role="menuitem"
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
-                    onClick={() => {
-                      setBoardMenuOpen(false);
-                      setBoardDialog("rename");
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    className="fixed inset-0 z-10 cursor-default"
+                    onClick={() => setBoardMenuOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    className="animate-pop-in absolute top-11 right-0 z-20 w-48 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") onBoardMenuOpenChange(false);
                     }}
                   >
-                    <Pencil size={14} aria-hidden="true" /> Rename board
-                  </button>
-                  {board.role === "owner" && (
                     <button
                       type="button"
                       role="menuitem"
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-danger transition hover:bg-danger-soft"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
                       onClick={() => {
                         setBoardMenuOpen(false);
-                        setBoardDialog("delete");
+                        setBoardDialog("rename");
                       }}
                     >
-                      <Trash2 size={14} aria-hidden="true" /> Delete board
+                      <Pencil size={14} aria-hidden="true" /> Rename board
                     </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+                    {board.role === "owner" && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-danger transition hover:bg-danger-soft"
+                        onClick={() => {
+                          setBoardMenuOpen(false);
+                          setBoardDialog("delete");
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" /> Delete board
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

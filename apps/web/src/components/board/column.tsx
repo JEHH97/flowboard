@@ -35,6 +35,8 @@ export default function BoardColumn({
   members,
   readOnly,
   dragDisabled,
+  filtersActive,
+  movingIds,
   isNew,
   isLeaving,
   newCardId,
@@ -49,6 +51,8 @@ export default function BoardColumn({
   members: BoardMember[];
   readOnly: boolean;
   dragDisabled?: boolean;
+  filtersActive?: boolean;
+  movingIds?: Set<string>;
   isNew?: boolean;
   isLeaving?: boolean;
   newCardId?: string | null;
@@ -80,6 +84,8 @@ export default function BoardColumn({
   const [cardTitle, setCardTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  const renameSubmitted = useRef(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -90,6 +96,8 @@ export default function BoardColumn({
   }, [composing]);
 
   async function submitRename() {
+    if (renameSubmitted.current) return;
+    renameSubmitted.current = true;
     const trimmed = name.trim();
     setRenaming(false);
     if (!trimmed || trimmed === column.name) {
@@ -97,6 +105,13 @@ export default function BoardColumn({
       return;
     }
     await onRename(column, trimmed);
+  }
+
+  function startRename() {
+    // Always edit the current name, never a stale copy from mount time.
+    setName(column.name);
+    renameSubmitted.current = false;
+    setRenaming(true);
   }
 
   async function submitCard(keepOpen: boolean) {
@@ -108,6 +123,8 @@ export default function BoardColumn({
       setCardTitle("");
       if (!keepOpen) setComposing(false);
       else cardRef.current?.focus();
+    } catch {
+      // The parent already toasted the error; keep the draft for retry.
     } finally {
       setBusy(false);
     }
@@ -158,6 +175,7 @@ export default function BoardColumn({
             onKeyDown={(event) => {
               if (event.key === "Enter") void submitRename();
               if (event.key === "Escape") {
+                renameSubmitted.current = true;
                 setName(column.name);
                 setRenaming(false);
               }
@@ -167,7 +185,7 @@ export default function BoardColumn({
           <h2
             className="font-display min-w-0 flex-1 truncate text-[0.9375rem] font-semibold tracking-[-0.018em] text-ink"
             title={readOnly ? column.name : "Double-click to rename"}
-            onDoubleClick={() => !readOnly && setRenaming(true)}
+            onDoubleClick={() => !readOnly && startRename()}
           >
             {column.name}
           </h2>
@@ -182,6 +200,7 @@ export default function BoardColumn({
           <div className="relative">
             <button
               type="button"
+              ref={menuButtonRef}
               className="icon-btn h-7 w-7"
               aria-label={`Column options for ${column.name}`}
               aria-haspopup="menu"
@@ -202,6 +221,12 @@ export default function BoardColumn({
                 <div
                   role="menu"
                   className="animate-pop-in absolute top-8 right-0 z-20 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setMenuOpen(false);
+                      menuButtonRef.current?.focus();
+                    }
+                  }}
                 >
                   <button
                     type="button"
@@ -209,8 +234,7 @@ export default function BoardColumn({
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
                     onClick={() => {
                       setMenuOpen(false);
-                      setName(column.name);
-                      setRenaming(true);
+                      startRename();
                     }}
                   >
                     <Pencil size={14} aria-hidden="true" /> Rename column
@@ -251,7 +275,7 @@ export default function BoardColumn({
               labels={labels}
               members={members}
               readOnly={readOnly}
-              dragDisabled={dragDisabled}
+              dragDisabled={dragDisabled || movingIds?.has(card.id)}
               isNew={card.id === newCardId}
               onOpen={onOpenCard}
             />
@@ -266,7 +290,9 @@ export default function BoardColumn({
             >
               {isOver
                 ? "Drop it here"
-                : "No cards yet.\nDrop one here or add below."}
+                : filtersActive
+                  ? "No cards match the filters."
+                  : "No cards yet.\nDrop one here or add below."}
             </div>
           )}
         </div>

@@ -302,6 +302,8 @@
   }
   .label-chip {
     display: inline-flex;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: 0.3rem;
     border-radius: 999px;
@@ -390,6 +392,8 @@
     box-shadow: var(--shadow-pop);
     padding: 0;
     max-width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
     width: 100%;
   }
   .dialog-shell::backdrop {

@@ -258,6 +258,103 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
     timeout: 15000,
   });
 
+  // Keyboard drag: Space picks the card up, arrows move it, Space drops.
+  await second
+    .getByRole("button", { name: `Add card to ${columnName}` })
+    .click();
+  await second
+    .getByLabel(`New card title in ${columnName}`)
+    .fill("Keyboard probe");
+  await second.keyboard.press("Enter");
+  await expect(page.getByText("Keyboard probe")).toBeVisible({
+    timeout: 15000,
+  });
+  await page
+    .getByRole("button", { name: "Open card: Launch with confidence" })
+    .focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Space");
+  await expect
+    .poll(
+      async () =>
+        page
+          .locator(`section[aria-label="${columnName}"] article`)
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("aria-label")),
+          ),
+      { timeout: 15000 },
+    )
+    .toEqual([
+      "Open card: Keyboard probe",
+      "Open card: Launch with confidence",
+    ]);
+
+  // A card inside its undo window must not resurrect when a realtime
+  // event reloads the board, and Undo must still restore it.
+  await page.getByRole("button", { name: "Open card: Keyboard probe" }).click();
+  await page.getByRole("button", { name: /Delete card/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toHaveCount(0);
+  await second
+    .getByRole("button", { name: `Add card to ${columnName}` })
+    .click();
+  await second
+    .getByLabel(`New card title in ${columnName}`)
+    .fill("Resync probe");
+  await second.keyboard.press("Enter");
+  await expect(page.getByText("Resync probe")).toBeVisible({
+    timeout: 15000,
+  });
+  await page.waitForTimeout(1000);
+  await expect(
+    page.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    page.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toBeVisible({ timeout: 15000 });
+
+  // Leave the shared demo pristine: remove the e2e column and label.
+  const cleanupCookies = await page.context().cookies("http://localhost:3001");
+  const cleanupHeader = cleanupCookies
+    .map(({ name, value }) => `${name}=${value}`)
+    .join("; ");
+  const finalBoard = (await (
+    await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
+      headers: { cookie: cleanupHeader },
+    })
+  ).json()) as {
+    columns: Array<{ id: string; name: string }>;
+  };
+  for (const column of finalBoard.columns) {
+    if (column.name === columnName)
+      await page.request.delete(
+        `http://localhost:3001/api/boards/${demoBoard.id}/columns/${column.id}`,
+        { headers: { cookie: cleanupHeader } },
+      );
+  }
+  const finalLabels = (await (
+    await page.request.get(
+      `http://localhost:3001/api/boards/${demoBoard.id}/labels`,
+      { headers: { cookie: cleanupHeader } },
+    )
+  ).json()) as Array<{ id: string; name: string }>;
+  for (const label of finalLabels) {
+    if (label.name === "Launch")
+      await page.request.delete(
+        `http://localhost:3001/api/boards/${demoBoard.id}/labels/${label.id}`,
+        { headers: { cookie: cleanupHeader } },
+      );
+  }
+  await page.reload();
+  await expect(page.getByText("22 cards", { exact: true })).toBeVisible({
+    timeout: 30000,
+  });
+
   // Real sign-out returns to the auth screen; demo re-enters explicitly.
   await page.getByRole("button", { name: "Sign out" }).first().click();
   await expect(

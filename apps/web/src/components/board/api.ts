@@ -14,6 +14,8 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     ...init,
     credentials: "include",
+    // A hung request must not leave spinners running forever.
+    signal: init?.signal ?? AbortSignal.timeout(20000),
     headers: { "content-type": "application/json", ...init?.headers },
   });
   if (!response.ok) {
@@ -31,6 +33,22 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/**
+ * Refresh tokens rotate on use and reuse always loses, so concurrent 401s
+ * must share one in-flight refresh instead of racing each other.
+ */
+let refreshInFlight: Promise<unknown> | null = null;
+
+function refreshSession(): Promise<unknown> {
+  refreshInFlight ??= rawRequest("/auth/refresh", {
+    method: "POST",
+    body: JSON.stringify({}),
+  }).finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
 /** API call with a single transparent refresh-token retry on 401. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
@@ -38,10 +56,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (error) {
     const isAuthCall = path.startsWith("/auth/");
     if (error instanceof ApiError && error.status === 401 && !isAuthCall) {
-      await rawRequest("/auth/refresh", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
+      await refreshSession();
       return rawRequest<T>(path, init);
     }
     throw error;

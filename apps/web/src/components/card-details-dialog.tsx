@@ -20,6 +20,7 @@ export type BoardLabel = {
 
 export type EditableCard = {
   id: string;
+  version?: number;
   title: string;
   description?: string | null;
   assigneeId?: string | null;
@@ -71,6 +72,7 @@ export default function CardDetailsDialog({
   const [newColor, setNewColor] = useState("#7aa58a");
   const [creatingLabel, setCreatingLabel] = useState(false);
   const [labelError, setLabelError] = useState("");
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -82,19 +84,27 @@ export default function CardDetailsDialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  const cardId = card?.id;
   useEffect(() => {
-    if (!card) return;
+    setDirty(false);
+  }, [cardId]);
+  useEffect(() => {
+    if (!card || dirty) return;
+    // Follow realtime updates while the form is pristine; once the user
+    // edits, their draft wins locally and the version check on save
+    // protects against overwriting someone else's change.
     setTitle(card.title);
     setDescription(card.description ?? "");
     setAssigneeId(card.assigneeId ?? "");
     setSelectedLabels(card.labels);
     setDueDate(toDateInputValue(card.dueDate));
     setLabelError("");
-  }, [card?.id]);
+  }, [card, dirty]);
 
   if (!card) return null;
 
   function toggleLabel(labelName: string) {
+    setDirty(true);
     setSelectedLabels((current) =>
       current.includes(labelName)
         ? current.filter((value) => value !== labelName)
@@ -130,8 +140,10 @@ export default function CardDetailsDialog({
       description: description.trim(),
       assigneeId: assigneeId || null,
       labels: selectedLabels,
+      // End of the chosen day in the viewer's timezone, so "due today"
+      // does not flip to overdue in the local evening.
       dueDate: dueDate
-        ? new Date(`${dueDate}T23:59:59.999Z`).toISOString()
+        ? new Date(`${dueDate}T23:59:59.999`).toISOString()
         : null,
     });
   }
@@ -206,7 +218,10 @@ export default function CardDetailsDialog({
             autoFocus
             aria-label="Card title"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setDirty(true);
+              setTitle(event.target.value);
+            }}
             maxLength={180}
             required
             disabled={readOnly || saving}
@@ -218,7 +233,10 @@ export default function CardDetailsDialog({
             className="input resize-y"
             aria-label="Card description"
             value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            onChange={(event) => {
+              setDirty(true);
+              setDescription(event.target.value);
+            }}
             maxLength={4000}
             rows={3}
             disabled={readOnly || saving}
@@ -230,7 +248,10 @@ export default function CardDetailsDialog({
             wrapperClassName="w-full"
             aria-label="Assignee"
             value={assigneeId}
-            onChange={(event) => setAssigneeId(event.target.value)}
+            onChange={(event) => {
+              setDirty(true);
+              setAssigneeId(event.target.value);
+            }}
             disabled={readOnly || saving}
           >
             <option value="">Unassigned</option>
@@ -278,6 +299,12 @@ export default function CardDetailsDialog({
                 className="input !w-auto flex-1"
                 value={newLabel}
                 onChange={(event) => setNewLabel(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void createLabel();
+                  }
+                }}
                 placeholder="Create a label"
                 maxLength={32}
               />
@@ -317,7 +344,10 @@ export default function CardDetailsDialog({
             className="input"
             type="date"
             value={dueDate}
-            onChange={(event) => setDueDate(event.target.value)}
+            onChange={(event) => {
+              setDirty(true);
+              setDueDate(event.target.value);
+            }}
             disabled={readOnly || saving}
           />
         </label>
