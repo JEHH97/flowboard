@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import Logo from "./board/logo";
 
 const API = "/api";
 
@@ -66,11 +67,11 @@ export default function InviteAcceptance() {
   return (
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-10">
       <section className="animate-pop-in w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
-        <div className="mb-5 grid h-11 w-11 place-items-center rounded-2xl bg-accent text-2xl font-black text-on-accent shadow-card">
-          f
+        <div className="mb-6">
+          <Logo size={40} wordmarkClassName="text-[1.375rem]" />
         </div>
         <p className="eyebrow">A shared space is waiting</p>
-        <h1 className="text-2xl font-black tracking-tight text-ink">
+        <h1 className="font-display mt-1.5 text-[1.75rem] leading-[1.12] font-bold tracking-[-0.03em] text-ink">
           {accepted ? "Welcome aboard." : "Join the board."}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted" role="status">

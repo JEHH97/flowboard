@@ -79,3 +79,28 @@ Phases 2 and 3.
   which is the safe failure mode.
 - Realtime still reloads the board on remote events; incremental events
   and optional Redis are Phase 2.
+
+## Premium polish (logo, typography, controls)
+
+- **Logo:** a dedicated mark (`components/board/logo.tsx`, reused as the
+  Next app icon in `app/icon.svg`): three kanban lanes at different
+  heights on a deep-green squircle, with a mint card dot in transit
+  above the last lane. The wordmark is Sora bold, tightly tracked, with
+  "board" in the accent green. Same geometry in sidebar, auth, invite
+  and favicon, legible at 16px and identical in light/dark.
+- **Typography:** Inter Variable for UI and Sora Variable for display
+  (logo, headings, column titles, stats), self-hosted through
+  Fontsource packages so builds and runtime need no network. Real
+  weight contrast, tightened heading tracking, tracked eyebrows,
+  tabular numerals for counters/stats, and a 15px base size with
+  tuned line-height and letter-spacing across auth, chrome, columns,
+  cards, dialogs and toasts.
+- **Selects:** one reusable `Select` component for filters (All
+  labels / Everyone), invite role and card assignee: native semantics,
+  custom chrome, chevron optically centred on the shared 42px control
+  height, symmetric padding, ellipsis instead of text running under
+  the arrow, and hover/focus/disabled states in both themes.
+- **Detail pass:** filter controls share one height and rhythm, the
+  theme toggle moved to the top bar so the sidebar user block no
+  longer truncates the name, and icon/baseline alignment was checked
+  against enlarged light/dark captures.

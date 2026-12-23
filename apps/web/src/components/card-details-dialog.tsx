@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { toDateInputValue } from "@flowboard/shared";
+import Select from "./board/select";
 
 export type BoardMember = {
   id: string;
@@ -176,7 +177,7 @@ export default function CardDetailsDialog({
           <p className="eyebrow">CARD DETAILS</p>
           <h2
             id="card-details-title"
-            className="text-xl font-bold tracking-tight text-ink"
+            className="font-display text-[1.25rem] leading-tight font-bold tracking-[-0.025em] text-ink"
           >
             {readOnly ? "View card" : "Edit card"}
           </h2>
@@ -225,8 +226,8 @@ export default function CardDetailsDialog({
         </label>
         <label className="field-label">
           Assignee
-          <select
-            className="input"
+          <Select
+            wrapperClassName="w-full"
             aria-label="Assignee"
             value={assigneeId}
             onChange={(event) => setAssigneeId(event.target.value)}
@@ -238,7 +239,7 @@ export default function CardDetailsDialog({
                 {member.displayName} · {member.role}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <fieldset className="field-label" disabled={readOnly || saving}>
           <legend>Labels</legend>

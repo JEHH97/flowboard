@@ -165,7 +165,7 @@ export default function BoardColumn({
           />
         ) : (
           <h2
-            className="min-w-0 flex-1 truncate text-sm font-bold tracking-tight text-ink"
+            className="font-display min-w-0 flex-1 truncate text-[0.9375rem] font-semibold tracking-[-0.018em] text-ink"
             title={readOnly ? column.name : "Double-click to rename"}
             onDoubleClick={() => !readOnly && setRenaming(true)}
           >
@@ -173,7 +173,7 @@ export default function BoardColumn({
           </h2>
         )}
         <span
-          className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line"
+          className="tnum rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line"
           aria-label={`${column.cards.length} cards`}
         >
           {column.cards.length}

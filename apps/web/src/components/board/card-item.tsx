@@ -73,7 +73,9 @@ export function CardFace({
           ))}
         </div>
       )}
-      <p className="text-sm leading-snug font-medium text-ink">{card.title}</p>
+      <p className="text-[0.9375rem] leading-[1.4] font-[550] tracking-[-0.01em] text-ink">
+        {card.title}
+      </p>
       {(card.description || due || assignee) && (
         <div className="mt-3 flex items-center gap-2">
           {card.description && (

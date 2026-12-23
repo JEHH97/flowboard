@@ -775,10 +775,8 @@ export default function BoardApp() {
           boards={boards}
           board={board}
           user={user}
-          dark={dark}
           onSelectBoard={(id) => void loadBoard(id)}
           onNewBoard={() => setBoardDialog("create")}
-          onToggleTheme={toggleTheme}
           onLogout={() => void logout()}
         />
         <section className="flex min-w-0 flex-1 flex-col">
@@ -800,7 +798,7 @@ export default function BoardApp() {
                 <span className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-accent">
                   <LayoutDashboard size={26} aria-hidden="true" />
                 </span>
-                <h1 className="text-2xl font-black tracking-tight">
+                <h1 className="font-display text-[1.625rem] leading-tight font-bold tracking-[-0.03em]">
                   No boards yet
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-muted">

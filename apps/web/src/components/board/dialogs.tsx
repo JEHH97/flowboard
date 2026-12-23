@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import Select from "./select";
 
 export function Dialog({
   open,
@@ -41,7 +42,7 @@ export function Dialog({
         <header className="mb-5 flex items-start justify-between gap-4">
           <div>
             {eyebrow && <p className="eyebrow mb-1">{eyebrow}</p>}
-            <h2 className="text-xl font-bold tracking-tight text-ink">
+            <h2 className="font-display text-[1.25rem] leading-tight font-bold tracking-[-0.025em] text-ink">
               {title}
             </h2>
           </div>
@@ -223,8 +224,8 @@ export function InviteDialog({
         </label>
         <label className="field-label">
           Role
-          <select
-            className="input"
+          <Select
+            wrapperClassName="w-full"
             value={role}
             onChange={(event) =>
               setRole(event.target.value as "editor" | "viewer")
@@ -232,7 +233,7 @@ export function InviteDialog({
           >
             <option value="editor">Editor — can create and move cards</option>
             <option value="viewer">Viewer — can only look</option>
-          </select>
+          </Select>
         </label>
         {error && (
           <p role="alert" className="text-sm font-medium text-danger">

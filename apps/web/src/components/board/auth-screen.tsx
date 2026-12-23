@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRight, Moon, Play, Sun } from "lucide-react";
+import Logo from "./logo";
 import type { User } from "./types";
 
 export default function AuthScreen({
@@ -59,16 +60,12 @@ export default function AuthScreen({
         {dark ? <Sun size={17} /> : <Moon size={17} />}
       </button>
       <section className="animate-pop-in relative w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
-        <div className="mb-7 flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-accent text-2xl font-black text-on-accent shadow-card">
-            f
-          </span>
-          <div>
-            <p className="eyebrow">A calmer way to collaborate</p>
-            <h1 className="text-2xl font-black tracking-tight text-ink">
-              Make work flow.
-            </h1>
-          </div>
+        <div className="mb-7">
+          <Logo size={40} wordmarkClassName="text-[1.375rem]" />
+          <p className="eyebrow mt-6">A calmer way to collaborate</p>
+          <h1 className="font-display mt-1.5 text-[1.75rem] leading-[1.12] font-bold tracking-[-0.03em] text-ink">
+            Make work flow.
+          </h1>
         </div>
         <p className="mb-6 text-sm leading-relaxed text-muted">
           Bring your team, tasks, and momentum into one shared space.

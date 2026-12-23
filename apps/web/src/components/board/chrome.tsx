@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import Avatar from "./avatar";
+import Logo, { LogoMark } from "./logo";
+import Select from "./select";
 import type {
   Board,
   BoardLabel,
@@ -34,35 +36,24 @@ export function Sidebar({
   boards,
   board,
   user,
-  dark,
   onSelectBoard,
   onNewBoard,
-  onToggleTheme,
   onLogout,
 }: {
   boards: BoardSummary[];
   board: Board | null;
   user: User;
-  dark: boolean;
   onSelectBoard: (id: string) => void;
   onNewBoard: () => void;
-  onToggleTheme: () => void;
   onLogout: () => void;
 }) {
   const loadBoard = onSelectBoard;
   const setBoardDialog: (dialog: BoardDialog) => void = () => onNewBoard();
-  const toggleTheme = onToggleTheme;
   const logout = onLogout;
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-surface px-4 py-6 md:flex">
-      <a
-        href="#home"
-        className="flex items-center gap-2.5 px-2 text-lg font-black tracking-tight"
-      >
-        <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent text-xl font-black text-on-accent shadow-card">
-          f
-        </span>
-        flowboard
+      <a href="#home" className="px-2" aria-label="Flowboard home">
+        <Logo size={34} />
       </a>
       <p className="eyebrow mt-10 mb-2 px-2 !text-muted">Your boards</p>
       <nav className="flex flex-col gap-1" aria-label="Boards">
@@ -98,16 +89,7 @@ export function Sidebar({
         </div>
         <button
           type="button"
-          className="icon-btn"
-          aria-label="Toggle color theme"
-          title="Toggle color theme"
-          onClick={toggleTheme}
-        >
-          {dark ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
+          className="icon-btn shrink-0"
           aria-label="Sign out"
           title="Sign out"
           onClick={() => void logout()}
@@ -149,8 +131,8 @@ export function TopBar({
   const logout = onLogout;
   return (
     <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:px-6">
-      <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent text-xl font-black text-on-accent md:hidden">
-        f
+      <span className="md:hidden">
+        <LogoMark size={32} />
       </span>
       <nav
         className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto md:hidden"
@@ -192,7 +174,7 @@ export function TopBar({
         )}
       </div>
       <span
-        className={`live-status inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${
+        className={`live-status inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 max-sm:w-8 max-sm:justify-center max-sm:px-0 text-xs font-bold ring-1 ${
           connected
             ? "online bg-accent-soft text-accent-strong ring-accent/30"
             : "bg-muted-surface text-muted ring-line"
@@ -228,7 +210,7 @@ export function TopBar({
       {board?.role === "owner" && (
         <button
           type="button"
-          className="btn btn-primary shrink-0 !px-3.5 !py-2"
+          className="btn btn-primary shrink-0 !px-3.5"
           onClick={() => setInviteOpen(true)}
         >
           <Share2 size={14} aria-hidden="true" />{" "}
@@ -237,7 +219,7 @@ export function TopBar({
       )}
       <button
         type="button"
-        className="icon-btn shrink-0 md:hidden"
+        className="icon-btn shrink-0"
         aria-label="Toggle color theme"
         onClick={toggleTheme}
       >
@@ -290,7 +272,7 @@ export function BoardHeading({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">{todayLabel}</p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight">
+          <h1 className="font-display mt-1.5 text-[2rem] leading-[1.08] font-bold tracking-[-0.032em]">
             {board.name}
           </h1>
           <p className="mt-1 text-sm text-muted">
@@ -298,26 +280,34 @@ export function BoardHeading({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-xl bg-surface px-3 py-2 text-xs font-semibold text-muted ring-1 ring-line">
-            <strong className="text-base text-ink">{stats.total}</strong> cards
+          <span className="tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-semibold text-muted ring-1 ring-line">
+            <strong className="font-display text-base font-bold text-ink">
+              {stats.total}
+            </strong>{" "}
+            cards
           </span>
-          <span className="rounded-xl bg-surface px-3 py-2 text-xs font-semibold text-muted ring-1 ring-line">
-            <strong className="text-base text-ink">{stats.dueToday}</strong> due
-            today
+          <span className="tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-semibold text-muted ring-1 ring-line">
+            <strong className="font-display text-base font-bold text-ink">
+              {stats.dueToday}
+            </strong>{" "}
+            due today
           </span>
           <span
-            className={`rounded-xl px-3 py-2 text-xs font-semibold ring-1 ${
+            className={`tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold ring-1 ${
               stats.overdue
                 ? "bg-danger-soft text-danger ring-danger/20"
                 : "bg-surface text-muted ring-line"
             }`}
           >
-            <strong className="text-base">{stats.overdue}</strong> overdue
+            <strong className="font-display text-base font-bold">
+              {stats.overdue}
+            </strong>{" "}
+            overdue
           </span>
           <div className="relative">
             <button
               type="button"
-              className="icon-btn h-10 w-10 bg-surface ring-1 ring-line"
+              className="icon-btn !h-[2.625rem] !w-[2.625rem] bg-surface ring-1 ring-line"
               aria-label="Board options"
               aria-haspopup="menu"
               aria-expanded={boardMenuOpen}
@@ -389,9 +379,10 @@ export function BoardHeading({
         <label className="sr-only" htmlFor="filter-label">
           Filter by label
         </label>
-        <select
+        <Select
           id="filter-label"
-          className="input !w-auto"
+          wrapperClassName="shrink-0"
+          className="w-[9.5rem]"
           value={filters.label}
           onChange={(event) =>
             setFilters((f) => ({ ...f, label: event.target.value }))
@@ -403,13 +394,14 @@ export function BoardHeading({
               {label.name}
             </option>
           ))}
-        </select>
+        </Select>
         <label className="sr-only" htmlFor="filter-assignee">
           Filter by assignee
         </label>
-        <select
+        <Select
           id="filter-assignee"
-          className="input !w-auto"
+          wrapperClassName="shrink-0"
+          className="w-[10.5rem]"
           value={filters.assignee}
           onChange={(event) =>
             setFilters((f) => ({
@@ -424,11 +416,11 @@ export function BoardHeading({
               {member.displayName}
             </option>
           ))}
-        </select>
+        </Select>
         <button
           type="button"
           aria-pressed={filters.overdueOnly}
-          className={`btn !py-2.5 ${
+          className={`btn ${
             filters.overdueOnly
               ? "bg-danger-soft text-danger ring-1 ring-danger/30"
               : "btn-soft"
@@ -442,7 +434,7 @@ export function BoardHeading({
         {filtersActive && (
           <button
             type="button"
-            className="btn btn-soft !py-2.5"
+            className="btn btn-soft"
             onClick={() => onClearFilters()}
           >
             <X size={14} aria-hidden="true" /> Clear
