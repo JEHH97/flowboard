@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const DEMO_BOARD = "Sprint 24 · Plataforma";
+
 async function enterDemo(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: /Try the live demo/ }).click();
-  await expect(
-    page.getByRole("heading", { name: "Product Launch" }),
-  ).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
 }
 
 test("demo, ghost column, composer, sync, filters, delete undo, themes", async ({
@@ -39,7 +41,7 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
       headers: { cookie: cookieHeader },
     })
   ).json()) as Array<{ id: string; name: string }>;
-  const demoBoard = boards.find((board) => board.name === "Product Launch");
+  const demoBoard = boards.find((board) => board.name === DEMO_BOARD);
   if (!demoBoard) throw new Error("Seed board was not available");
   const boardData = (await (
     await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
@@ -74,9 +76,102 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
     }
   }
   await page.reload();
+  await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
+
+  // The seeded sprint shows the full process with live stats and dates.
+  for (const column of [
+    "Backlog",
+    "Ready",
+    "In progress",
+    "In review",
+    "QA",
+    "Done",
+  ])
+    await expect(page.getByRole("heading", { name: column })).toBeVisible();
+  await expect(page.getByText("22 cards", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 due today", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 overdue", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Product Launch" }),
-  ).toBeVisible({ timeout: 30000 });
+    page.getByText("Fix drag preview jitter on Safari"),
+  ).toBeVisible();
+  await expect(page.getByText(/Overdue ·/).first()).toBeVisible();
+  await expect(page.getByText("Due today").first()).toBeVisible();
+  await expect(page.getByText("Due tomorrow").first()).toBeVisible();
+
+  // Label, assignee and overdue filters find real seeded work.
+  await page.getByLabel("Filter by label").selectOption("Bug");
+  await expect(
+    page.getByText("Fix drag preview jitter on Safari"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Spike: evaluate Redis pub/sub for multi-instance realtime"),
+  ).toBeHidden();
+  await page.getByRole("button", { name: /Clear/ }).click();
+
+  await page
+    .getByLabel("Filter by assignee")
+    .selectOption({ label: "Diego Ramírez" });
+  await expect(
+    page.getByText("Implement saved filters per board"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Build realtime presence avatars with heartbeat"),
+  ).toBeHidden();
+  await page.getByRole("button", { name: /Clear/ }).click();
+
+  await page.getByRole("button", { name: "Overdue" }).click();
+  await expect(
+    page.getByText("Verify invitation expiry and role downgrade"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Ship design tokens and dark-mode theme swap"),
+  ).toBeHidden();
+  await page.getByRole("button", { name: /Clear/ }).click();
+
+  // Docs captures of the pristine seeded sprint, before this test adds its
+  // own column/card: light, dark, mobile and a rich seeded card dialog.
+  await page.evaluate(() =>
+    document.querySelector(".board-scroll")?.scrollTo({ left: 0 }),
+  );
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: "docs/board-light.png", fullPage: true });
+  await page
+    .getByRole("button", { name: "Toggle color theme" })
+    .first()
+    .click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: "docs/board-dark.png", fullPage: true });
+  await page
+    .getByRole("button", { name: "Toggle color theme" })
+    .first()
+    .click();
+  await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: "docs/board-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(400);
+
+  // A seeded card shows the full detail surface: description with
+  // acceptance criteria, two labels, assignee and due date.
+  await page
+    .getByRole("button", {
+      name: "Open card: Build realtime presence avatars with heartbeat",
+    })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
+  await expect(page.getByLabel("Card description")).toHaveValue(
+    /Acceptance criteria/,
+  );
+  await expect(page.getByRole("checkbox", { name: "Feature" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Backend" })).toBeChecked();
+  await expect(page.getByLabel("Assignee", { exact: true })).toHaveValue(/.+/);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: "docs/card-details.png" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
 
   // Ghost column -> inline composer -> animated new column.
   await page.getByRole("button", { name: "Add a new column" }).click();
@@ -97,6 +192,11 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   await expect(second.getByText(cardTitle)).toBeVisible({ timeout: 15000 });
 
   // Search filter narrows the board, clearing restores it.
+  await page.getByLabel("Search cards").fill("Redis");
+  await expect(
+    page.getByText("Spike: evaluate Redis pub/sub for multi-instance realtime"),
+  ).toBeVisible();
+  await expect(page.getByText(cardTitle)).toBeHidden();
   await page.getByLabel("Search cards").fill("onboarding");
   await expect(page.getByText(cardTitle)).toBeVisible();
   await page.getByRole("button", { name: /Clear/ }).click();
@@ -121,8 +221,6 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   await page.getByRole("button", { name: "Create label" }).click();
   await expect(page.getByRole("checkbox", { name: "Launch" })).toBeChecked();
   await page.getByLabel("Due date").fill("2099-12-31");
-  await page.getByLabel("Card title").focus();
-  await page.screenshot({ path: "docs/card-details.png" });
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(second.getByText("Launch with confidence")).toBeVisible({
     timeout: 15000,
@@ -130,7 +228,11 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   await expect(
     second.locator(".label-chip", { hasText: "Launch" }),
   ).toBeVisible();
-  await expect(second.getByText(/Due/)).toBeVisible();
+  await expect(
+    second
+      .getByRole("button", { name: "Open card: Launch with confidence" })
+      .getByText("Due Dec 31"),
+  ).toBeVisible();
 
   // Delete the column with confirmation, then undo from the toast.
   await page
@@ -152,27 +254,9 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   });
   await expect(page.getByText("Launch with confidence")).toBeVisible();
 
-  // Theme + mobile captures for the docs.
-  await page.evaluate(() =>
-    document.querySelector(".board-scroll")?.scrollTo({ left: 0 }),
-  );
-  await page.waitForTimeout(4600);
-  await page.screenshot({ path: "docs/board-light.png", fullPage: true });
-  await page
-    .getByRole("button", { name: "Toggle color theme" })
-    .first()
-    .click();
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: "docs/board-dark.png", fullPage: true });
-  await expect(page.getByText("Launch with confidence")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Toggle color theme" })
-    .first()
-    .click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: "docs/board-mobile.png", fullPage: true });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(second.getByText("Launch with confidence")).toBeVisible({
+    timeout: 15000,
+  });
 
   // Real sign-out returns to the auth screen; demo re-enters explicitly.
   await page.getByRole("button", { name: "Sign out" }).first().click();
@@ -180,9 +264,9 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
     page.getByRole("button", { name: /Try the live demo/ }),
   ).toBeVisible({ timeout: 15000 });
   await page.getByRole("button", { name: /Try the live demo/ }).click();
-  await expect(
-    page.getByRole("heading", { name: "Product Launch" }),
-  ).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
 
   await second.close();
 });

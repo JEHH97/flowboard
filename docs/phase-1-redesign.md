@@ -62,12 +62,12 @@ Phases 2 and 3.
 
 ## Verification
 
-- `npm run check` green with Postgres: 28/28 tests, including the new
-  `/auth/me` integration test.
-- Playwright e2e covers demo entry, ghost-column creation, inline card
-  composer, second-client sync, search filter, card editing, column
-  delete + undo, light/dark/mobile screenshots (`docs/board-*.png`) and
-  sign-out/re-entry.
+- `npm run check` green with Postgres: 30/30 tests, including the
+  `/auth/me` and demo sprint seed integration tests.
+- Playwright e2e covers demo entry into the seeded sprint, label/assignee/
+  overdue/search filters, ghost-column creation, inline card composer,
+  second-client sync, card editing, column delete + undo, light/dark/mobile
+  screenshots (`docs/board-*.png`) and sign-out/re-entry.
 - Docker images for api and web build; the compose stack runs healthy.
 
 ## Notes and limits
@@ -104,3 +104,30 @@ Phases 2 and 3.
   theme toggle moved to the top bar so the sidebar user block no
   longer truncates the name, and icon/baseline alignment was checked
   against enlarged light/dark captures.
+
+## Demo sprint dataset
+
+- The showcase seed (`apps/api/src/demo-seed.ts`) now builds **Sprint 24 ·
+  Plataforma**: Backlog, Ready, In progress, In review, QA and Done, with 22
+  engineering cards (features, bugs, design, backend, frontend, DevOps,
+  security, docs), descriptions with acceptance criteria, nine colour labels
+  (several cards carry two), and a seven-person team — the public demo owner
+  plus six teammates (editors and one viewer stakeholder) so avatars, the
+  Everyone filter and assignee pickers show real data. Teammates get random
+  unknown passwords on every run; no new public credential exists.
+- Due dates are relative to each seed run (3 overdue, 3 due today, 4 due
+  tomorrow, the rest spread over the sprint; Done cards are dateless so they
+  never count as overdue), which keeps stats, date chips and the overdue
+  filter alive whenever the demo restarts.
+- Sync is idempotent and scoped to the demo account's workspace. Canonical
+  rows carry stable ids: the first run creates the board or adopts the legacy
+  "Product Launch" demo board in place (no volume reset, no duplicate), later
+  runs only refresh canonical due dates and restore deleted canonical
+  columns/cards/labels/members. Visitor edits, extra cards/columns and other
+  boards are preserved; real users' data is never touched. Deleting every
+  seeded column is the deliberate reset switch.
+- Seed integration tests cover legacy adoption, counts, label/assignee/date
+  spread, idempotence, date refresh, visitor-work preservation and isolation
+  from other users' boards. The Playwright flow asserts the six columns, live
+  date states and label/assignee/overdue/search filters against the dataset,
+  and the docs screenshots show the populated sprint.
