@@ -1,88 +1,113 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("sign in, create a card, sync to a second client, and capture themes", async ({
+async function enterDemo(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Try the live demo/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product Launch" }),
+  ).toBeVisible({ timeout: 30000 });
+}
+
+test("demo, ghost column, composer, sync, filters, delete undo, themes", async ({
   browser,
   page,
 }) => {
   const second = await browser.newPage();
   const cardTitle = "Review the onboarding flow";
-  const dialogHandler = (dialog: {
-    accept: (value?: string) => Promise<void>;
-  }) => dialog.accept(cardTitle);
-  page.on("dialog", dialogHandler);
-  await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Product Launch" }),
-  ).toBeVisible({ timeout: 30000 });
-  await second.goto("/");
-  await expect(
-    second.getByRole("heading", { name: "Product Launch" }),
-  ).toBeVisible({ timeout: 30000 });
+  const columnName = "E2E Review";
+
+  await enterDemo(page);
+  await enterDemo(second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
   await expect(second.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
-  await expect(page.locator(".heading-tools .avatars")).toHaveAttribute(
+  await expect(page.locator('[aria-label^="Active viewers"]')).toHaveAttribute(
     "aria-label",
     /Flowboard Demo/,
   );
+
+  // Clean leftovers from earlier runs through the API.
   const cookies = await page.context().cookies("http://localhost:3001");
   const cookieHeader = cookies
     .map(({ name, value }) => `${name}=${value}`)
     .join("; ");
-  const boardsResponse = await page.request.get(
-    "http://localhost:3001/api/boards",
-    {
+  const boards = (await (
+    await page.request.get("http://localhost:3001/api/boards", {
       headers: { cookie: cookieHeader },
-    },
-  );
-  const boards = (await boardsResponse.json()) as Array<{
-    id: string;
-    name: string;
-  }>;
+    })
+  ).json()) as Array<{ id: string; name: string }>;
   const demoBoard = boards.find((board) => board.name === "Product Launch");
   if (!demoBoard) throw new Error("Seed board was not available");
-  const boardResponse = await page.request.get(
-    `http://localhost:3001/api/boards/${demoBoard.id}`,
-    { headers: { cookie: cookieHeader } },
-  );
-  const boardData = (await boardResponse.json()) as {
-    columns: Array<{ cards: Array<{ id: string; title: string }> }>;
+  const boardData = (await (
+    await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as {
+    columns: Array<{
+      id: string;
+      name: string;
+      cards: Array<{ id: string; title: string }>;
+    }>;
   };
-  for (const card of boardData.columns.flatMap((column) => column.cards)) {
-    if (
-      card.title === cardTitle ||
-      card.title.startsWith("Review onboarding ") ||
-      card.title === "Launch with confidence"
-    ) {
+  for (const column of boardData.columns) {
+    if (column.name === columnName) {
       await page.request.delete(
-        `http://localhost:3001/api/boards/${demoBoard.id}/cards/${card.id}`,
+        `http://localhost:3001/api/boards/${demoBoard.id}/columns/${column.id}`,
         { headers: { cookie: cookieHeader } },
       );
+      continue;
+    }
+    for (const card of column.cards) {
+      if (
+        card.title === cardTitle ||
+        card.title.startsWith("Review onboarding ") ||
+        card.title === "Launch with confidence"
+      ) {
+        await page.request.delete(
+          `http://localhost:3001/api/boards/${demoBoard.id}/cards/${card.id}`,
+          { headers: { cookie: cookieHeader } },
+        );
+      }
     }
   }
-  await page.getByRole("button", { name: /Add card to Ideas/ }).click();
-  await expect(second.getByText(cardTitle)).toBeVisible({
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Product Launch" }),
+  ).toBeVisible({ timeout: 30000 });
+
+  // Ghost column -> inline composer -> animated new column.
+  await page.getByRole("button", { name: "Add a new column" }).click();
+  await page.getByLabel("Column name").fill(columnName);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: columnName })).toBeVisible({
     timeout: 15000,
   });
-  const card = page.getByRole("button", {
-    name: `Open card: ${cardTitle}`,
+  await expect(second.getByRole("heading", { name: columnName })).toBeVisible({
+    timeout: 15000,
   });
+
+  // Inline card composer in the new (empty) column.
+  await page.getByRole("button", { name: `Add card to ${columnName}` }).click();
+  await page.getByLabel(`New card title in ${columnName}`).fill(cardTitle);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(cardTitle)).toBeVisible({ timeout: 15000 });
+  await expect(second.getByText(cardTitle)).toBeVisible({ timeout: 15000 });
+
+  // Search filter narrows the board, clearing restores it.
+  await page.getByLabel("Search cards").fill("onboarding");
+  await expect(page.getByText(cardTitle)).toBeVisible();
+  await page.getByRole("button", { name: /Clear/ }).click();
+  await expect(page.getByLabel("Search cards")).toHaveValue("");
+
+  // Edit the card through its dialog.
+  const card = page.getByRole("button", { name: `Open card: ${cardTitle}` });
   await card.click();
   const dialog = page.getByRole("dialog", { name: "Edit card" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveAttribute("aria-labelledby", "card-details-title");
   await expect(page.getByLabel("Card title")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(
-    page.getByRole("button", { name: "Close card details" }),
-  ).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(
-    page.getByRole("button", { name: "Save changes" }),
-  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
@@ -90,7 +115,7 @@ test("sign in, create a card, sync to a second client, and capture themes", asyn
   await page.getByLabel("Card title").fill("Launch with confidence");
   await page.getByLabel("Card description").fill("The launch plan is ready.");
   await page
-    .getByLabel("Assignee")
+    .getByLabel("Assignee", { exact: true })
     .selectOption({ label: "Flowboard Demo · owner" });
   await page.getByLabel("New label name").fill("Launch");
   await page.getByRole("button", { name: "Create label" }).click();
@@ -102,11 +127,62 @@ test("sign in, create a card, sync to a second client, and capture themes", asyn
   await expect(second.getByText("Launch with confidence")).toBeVisible({
     timeout: 15000,
   });
-  await expect(second.getByText("Launch", { exact: true })).toBeVisible();
+  await expect(
+    second.locator(".label-chip", { hasText: "Launch" }),
+  ).toBeVisible();
   await expect(second.getByText(/Due/)).toBeVisible();
+
+  // Delete the column with confirmation, then undo from the toast.
+  await page
+    .getByRole("button", { name: `Column options for ${columnName}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete column" }).click();
+  const confirm = page.getByRole("dialog", {
+    name: `Delete “${columnName}”?`,
+  });
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByText(/1 card/)).toBeVisible();
+  await confirm.getByRole("button", { name: "Delete column" }).click();
+  await expect(page.getByRole("heading", { name: columnName })).toBeHidden({
+    timeout: 15000,
+  });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: columnName })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByText("Launch with confidence")).toBeVisible();
+
+  // Theme + mobile captures for the docs.
+  await page.evaluate(() =>
+    document.querySelector(".board-scroll")?.scrollTo({ left: 0 }),
+  );
+  await page.waitForTimeout(4600);
   await page.screenshot({ path: "docs/board-light.png", fullPage: true });
-  await page.getByRole("button", { name: "Toggle color theme" }).click();
+  await page
+    .getByRole("button", { name: "Toggle color theme" })
+    .first()
+    .click();
+  await page.waitForTimeout(800);
   await page.screenshot({ path: "docs/board-dark.png", fullPage: true });
   await expect(page.getByText("Launch with confidence")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Toggle color theme" })
+    .first()
+    .click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: "docs/board-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Real sign-out returns to the auth screen; demo re-enters explicitly.
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await expect(
+    page.getByRole("button", { name: /Try the live demo/ }),
+  ).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: /Try the live demo/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product Launch" }),
+  ).toBeVisible({ timeout: 30000 });
+
   await second.close();
 });

@@ -79,6 +79,8 @@ CI supplies its own Postgres service container. The E2E flow signs in in two bro
 
 ![Flowboard card details drawer](docs/card-details.png)
 
+![Flowboard board on mobile](docs/board-mobile.png)
+
 ## Demo
 
 Demo: _coming soon_. The project is configured for a Vercel web deployment, a Render API service, and a Neon PostgreSQL database; see [DEPLOY.md](DEPLOY.md). Once deployed, the public login is `demo@flowboard.dev` / `flowboard-demo-password`; visitors share and can change the demo board.
