@@ -179,4 +179,72 @@ suite("GET /auth/me", () => {
     });
     expect(after.json()[0].role).toBe("owner");
   });
+  it("rejects socket tickets as access tokens and editor board deletion", async () => {
+    const email = `ticket-${Date.now()}@example.com`;
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email, password: "safe-test-password", displayName: "Tick" },
+    });
+    const raw = registered.headers["set-cookie"];
+    const cookie = (Array.isArray(raw) ? raw : raw ? [raw] : [])
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const boards = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie },
+    });
+    const boardId = boards.json()[0].id as string;
+    const ticket = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/live-ticket`,
+      headers: { cookie },
+      payload: {},
+    });
+    expect(ticket.statusCode).toBe(200);
+    const asAccess = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: `access_token=${ticket.json().ticket}` },
+    });
+    expect(asAccess.statusCode).toBe(401);
+
+    // Editors can edit content but only the owner deletes the board.
+    const editorEmail = `editor-${Date.now()}@example.com`;
+    const editor = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: {
+        email: editorEmail,
+        password: "safe-test-password",
+        displayName: "Ed",
+      },
+    });
+    const editorRaw = editor.headers["set-cookie"];
+    const editorCookie = (
+      Array.isArray(editorRaw) ? editorRaw : editorRaw ? [editorRaw] : []
+    )
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const invite = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/invites`,
+      headers: { cookie },
+      payload: { email: editorEmail, role: "editor" },
+    });
+    const token = (invite.json().inviteUrl as string).split("/invite/")[1];
+    await app.inject({
+      method: "POST",
+      url: `/invites/${token}/accept`,
+      headers: { cookie: editorCookie },
+      payload: {},
+    });
+    const deletion = await app.inject({
+      method: "DELETE",
+      url: `/boards/${boardId}`,
+      headers: { cookie: editorCookie },
+    });
+    expect(deletion.statusCode).toBe(403);
+  });
 });

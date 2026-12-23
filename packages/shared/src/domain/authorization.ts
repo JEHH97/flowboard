@@ -1,9 +1,23 @@
 export type BoardRole = "owner" | "editor" | "viewer";
 export type BoardAction =
-  "read" | "create" | "update" | "delete" | "invite" | "manage-members";
+  | "read"
+  | "create"
+  | "update"
+  | "delete"
+  | "invite"
+  | "manage-members"
+  | "delete-board";
 
 const permissions: Record<BoardRole, readonly BoardAction[]> = {
-  owner: ["read", "create", "update", "delete", "invite", "manage-members"],
+  owner: [
+    "read",
+    "create",
+    "update",
+    "delete",
+    "invite",
+    "manage-members",
+    "delete-board",
+  ],
   editor: ["read", "create", "update", "delete"],
   viewer: ["read"],
 };

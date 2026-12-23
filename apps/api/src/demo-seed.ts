@@ -9,6 +9,7 @@ import {
   cards,
   columns,
   memberships,
+  refreshSessions,
   users,
   workspaces,
 } from "./db/schema.js";
@@ -613,6 +614,19 @@ export async function seedDemoSprint(options: {
         });
     }
 
+    // Passwords were just re-synced above; revoke existing refresh
+    // sessions so rotating DEMO_PASSWORD actually signs old sessions out.
+    const seededUserIds = [demoUser.id, ...teamIds.values()];
+    await tx
+      .update(refreshSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          inArray(refreshSessions.userId, seededUserIds),
+          sql`${refreshSessions.revokedAt} is null`,
+        ),
+      );
+
     // Labels are identified by name within the board, so a label a visitor
     // recreated by hand is reused instead of duplicated.
     const labelIds = new Map<string, string>();
@@ -704,7 +718,11 @@ export async function seedDemoSprint(options: {
       if (existingCardIds.has(demoCard.id)) {
         await tx
           .update(cards)
-          .set({ dueDate })
+          .set({
+            dueDate,
+            version: sql`${cards.version} + 1`,
+            updatedAt: new Date(),
+          })
           .where(eq(cards.id, demoCard.id));
         continue;
       }
@@ -739,13 +757,36 @@ export async function seedDemoSprint(options: {
         await tx.insert(cardLabels).values(links).onConflictDoNothing();
     }
 
+    // Report what is actually in the database, not the dataset constants:
+    // rows skipped over stable-id conflicts must not inflate the log.
+    const [columnCount, cardCount, labelCount, memberCount] = await Promise.all(
+      [
+        tx
+          .select({ id: columns.id })
+          .from(columns)
+          .where(eq(columns.boardId, boardId)),
+        tx
+          .select({ id: cards.id })
+          .from(cards)
+          .innerJoin(columns, eq(columns.id, cards.columnId))
+          .where(eq(columns.boardId, boardId)),
+        tx
+          .select({ id: boardLabels.id })
+          .from(boardLabels)
+          .where(eq(boardLabels.boardId, boardId)),
+        tx
+          .select({ id: memberships.userId })
+          .from(memberships)
+          .where(eq(memberships.boardId, boardId)),
+      ],
+    );
     return {
       boardId,
       initialized: !alreadyInitialized,
-      columns: DEMO_COLUMNS.length,
-      cards: DEMO_CARDS.length,
-      labels: DEMO_LABELS.length,
-      members: teamIds.size + 1,
+      columns: columnCount.length,
+      cards: cardCount.length,
+      labels: labelCount.length,
+      members: memberCount.length,
     };
   });
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
   createBoardLabelSchema,
@@ -44,7 +44,11 @@ export function registerBoardRoutes(app: FastifyInstance) {
       .from(boards)
       .innerJoin(memberships, eq(boards.id, memberships.boardId))
       .where(eq(memberships.userId, user))
-      .orderBy(asc(boards.createdAt));
+      .orderBy(
+        sql`case ${memberships.role} when 'owner' then 0 when 'editor' then 1 else 2 end`,
+        asc(boards.createdAt),
+        asc(boards.id),
+      );
   });
 
   app.post("/boards", authenticate, async (request, reply) => {
@@ -119,7 +123,7 @@ export function registerBoardRoutes(app: FastifyInstance) {
         boardId: string;
         labelId: string;
       };
-      await requireRole(userId(request), boardId, "delete");
+      await requireRole(userId(request), boardId, "delete-board");
       const [deleted] = await db
         .delete(boardLabels)
         .where(
@@ -152,7 +156,7 @@ export function registerBoardRoutes(app: FastifyInstance) {
 
   app.delete("/boards/:boardId", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
-    await requireRole(userId(request), boardId, "delete");
+    await requireRole(userId(request), boardId, "delete-board");
     const [board] = await db
       .delete(boards)
       .where(eq(boards.id, boardId))

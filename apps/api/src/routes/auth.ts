@@ -51,7 +51,11 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       "Invalid registration details",
     );
     const email = parsed.email.toLowerCase();
-    const displayName = parsed.displayName ?? email.split("@")[0] ?? "Member";
+    const displayName = (
+      parsed.displayName ??
+      email.split("@")[0] ??
+      "Member"
+    ).slice(0, 100);
     const passwordHash = await argon2.hash(parsed.password);
 
     let created;
@@ -113,6 +117,8 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
   app.get("/auth/me", async (request, reply) => {
     try {
       await request.jwtVerify();
+      if ((request.user as { kind?: string }).kind !== "access")
+        throw new Error("not an access token");
     } catch {
       // No session at all is a normal state for the bootstrap call, not an
       // error worth a console 401. An expired access token with a refresh

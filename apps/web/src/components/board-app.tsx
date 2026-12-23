@@ -414,6 +414,7 @@ export default function BoardApp() {
     let socket: WebSocket | undefined;
     let cancelled = false;
     let attempt = 0;
+    let connectedOnce = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
@@ -442,6 +443,9 @@ export default function BoardApp() {
           connection.onopen = () => {
             attempt = 0;
             setConnected(true);
+            // Events missed while disconnected are not replayed; resync.
+            if (connectedOnce) scheduleReload(boardId);
+            connectedOnce = true;
           };
           connection.onclose = () => {
             if (cancelled) return;
@@ -642,7 +646,10 @@ export default function BoardApp() {
     try {
       const updated = await request<Column>(
         `/boards/${boardId}/columns/${column.id}`,
-        { method: "PATCH", body: JSON.stringify({ name }) },
+        {
+          method: "PATCH",
+          body: JSON.stringify({ name, version: column.version }),
+        },
       );
       setBoard((current) =>
         current && current.id === boardId

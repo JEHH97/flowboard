@@ -14,7 +14,10 @@ export const createColumnSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 export const updateColumnSchema = z
-  .object({ name: z.string().trim().min(1).max(80) })
+  .object({
+    name: z.string().trim().min(1).max(80),
+    version: z.number().int().min(1).optional(),
+  })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
 export const createCardSchema = z.object({

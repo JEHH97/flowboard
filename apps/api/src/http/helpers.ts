@@ -12,6 +12,10 @@ export const authenticate = {
     } catch {
       throw unauthorized("Authentication required");
     }
+    // Socket tickets and refresh tokens share signing infrastructure but
+    // must never work as access tokens.
+    if ((request.user as { kind?: string }).kind !== "access")
+      throw unauthorized("Authentication required");
   },
 };
 

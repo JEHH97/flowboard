@@ -3,6 +3,14 @@ import { DEMO_EMAIL, seedDemoSprint } from "./demo-seed.js";
 
 if (process.env.NODE_ENV === "production" && !process.env.DEMO_PASSWORD)
   throw new Error("DEMO_PASSWORD must be set to seed the demo in production");
+if (
+  process.env.DEMO_PASSWORD &&
+  (process.env.DEMO_PASSWORD.length < 10 ||
+    process.env.DEMO_PASSWORD.length > 128)
+)
+  throw new Error(
+    "DEMO_PASSWORD must be 10-128 characters or the demo login will reject it",
+  );
 
 try {
   const result = await seedDemoSprint({
