@@ -324,6 +324,13 @@ suite("Phase 0 backend stabilization", () => {
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toMatchObject({ status: "ready" });
 
+    const emptyBody = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie, "content-type": "application/json" },
+    });
+    expect(emptyBody.statusCode).toBe(200);
+
     const missing = await app.inject({ method: "GET", url: "/nope" });
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toMatchObject({

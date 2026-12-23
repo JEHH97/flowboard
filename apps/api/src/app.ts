@@ -35,6 +35,23 @@ export async function buildApp(
     genReqId: () => randomUUID(),
   });
 
+  // Action endpoints (refresh, logout, invite accept) are POSTs without a
+  // body; browsers still send a JSON content type, which Fastify would
+  // otherwise reject as an empty JSON payload.
+  app.addContentTypeParser(
+    "application/json",
+    { parseAs: "string" },
+    (_request, body, done) => {
+      const text = typeof body === "string" ? body.trim() : "";
+      if (!text) return done(null, {});
+      try {
+        done(null, JSON.parse(text));
+      } catch {
+        done(new ApiError(400, "BAD_REQUEST", "Invalid JSON body"), undefined);
+      }
+    },
+  );
+
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler(notFoundHandler);
 
