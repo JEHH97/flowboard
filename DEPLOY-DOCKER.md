@@ -40,9 +40,18 @@ Use the first generated random value for `JWT_SECRET`, a different one for
 `REFRESH_TOKEN_SECRET`, and a separate one for `POSTGRES_PASSWORD`. Hex output
 is URL-safe for the generated PostgreSQL connection string. Replace
 `DEMO_PASSWORD` with a strong value for a shared deployment. `RUN_SEED=true` is
-the default and creates/synchronizes the demo user and sample board at API
-startup; set `RUN_SEED=false` to skip demo seeding. Database migrations still
-run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
+the default and creates/synchronizes the demo user and the Sprint 24 ·
+Plataforma sample board at API startup; set `RUN_SEED=false` to skip demo
+seeding. The seed adopts an existing legacy demo board ("Product Launch") in
+place on first run — no volume reset needed — and on later runs only refreshes
+the canonical cards' relative due dates and restores deleted canonical
+columns/cards/labels/members. Visitor edits and extra cards or columns on the
+demo board are preserved, other boards and real users' data are never touched,
+and the seeded teammates have random unknown passwords (they exist only as
+assignees). **The demo seed is available only to the Flowboard demo account**
+(`demo@flowboard.dev`): it is never seeded into newly registered or other
+users' accounts, and other users cannot see or open the demo board. Deleting every seeded column resets the dataset on the next start. Database migrations
+still run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
 
 If the GHCR packages are private, authenticate before pulling. Create a GitHub
 PAT with `read:packages` access and enter it interactively (do not put it in a

@@ -1,0 +1,792 @@
+import { randomBytes } from "node:crypto";
+import argon2 from "argon2";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { db, type Executor } from "./db/index.js";
+import {
+  boardLabels,
+  boards,
+  cardLabels,
+  cards,
+  columns,
+  memberships,
+  refreshSessions,
+  users,
+  workspaces,
+} from "./db/schema.js";
+
+export const DEMO_EMAIL = "demo@flowboard.dev";
+export const DEMO_BOARD_NAME = "Sprint 24 · Plataforma";
+export const DEMO_WORKSPACE_NAME = "Platform Team";
+const LEGACY_DEMO_BOARD_NAME = "Product Launch";
+
+/**
+ * Stable ids are the seed's identity. They let every startup recognise the
+ * canonical sprint rows without relying on titles (which a visitor may edit)
+ * and without ever adopting rows that belong to a real user's board.
+ */
+const stableId = (suffix: number) =>
+  `f10b0a00-0b00-4000-a000-${suffix.toString().padStart(12, "0")}`;
+
+export interface DemoTeamMember {
+  key: string;
+  id: string;
+  email: string;
+  displayName: string;
+  role: "editor" | "viewer";
+  discipline: string;
+}
+
+/**
+ * Showcase teammates. Their passwords are random bytes generated on every
+ * seed run and immediately hashed, so these accounts exist only to make
+ * assignees, avatars and the Everyone filter real — nobody can sign in as
+ * them and no new public credential is created.
+ */
+export const DEMO_TEAM: DemoTeamMember[] = [
+  {
+    key: "maya",
+    id: stableId(101),
+    email: "maya.chen@demo.flowboard.dev",
+    displayName: "Maya Chen",
+    role: "editor",
+    discipline: "Product lead",
+  },
+  {
+    key: "diego",
+    id: stableId(102),
+    email: "diego.ramirez@demo.flowboard.dev",
+    displayName: "Diego Ramírez",
+    role: "editor",
+    discipline: "Frontend engineer",
+  },
+  {
+    key: "sofia",
+    id: stableId(103),
+    email: "sofia.patel@demo.flowboard.dev",
+    displayName: "Sofia Patel",
+    role: "editor",
+    discipline: "Backend engineer",
+  },
+  {
+    key: "lucas",
+    id: stableId(104),
+    email: "lucas.meyer@demo.flowboard.dev",
+    displayName: "Lucas Meyer",
+    role: "editor",
+    discipline: "Platform / DevOps",
+  },
+  {
+    key: "ana",
+    id: stableId(105),
+    email: "ana.torres@demo.flowboard.dev",
+    displayName: "Ana Torres",
+    role: "editor",
+    discipline: "QA & design",
+  },
+  {
+    key: "noah",
+    id: stableId(106),
+    email: "noah.kim@demo.flowboard.dev",
+    displayName: "Noah Kim",
+    role: "viewer",
+    discipline: "Stakeholder",
+  },
+];
+
+export const DEMO_COLUMNS = [
+  { key: "backlog", id: stableId(201), name: "Backlog" },
+  { key: "ready", id: stableId(202), name: "Ready" },
+  { key: "in-progress", id: stableId(203), name: "In progress" },
+  { key: "in-review", id: stableId(204), name: "In review" },
+  { key: "qa", id: stableId(205), name: "QA" },
+  { key: "done", id: stableId(206), name: "Done" },
+] as const;
+
+export type DemoColumnKey = (typeof DEMO_COLUMNS)[number]["key"];
+
+export const DEMO_LABELS = [
+  { name: "Feature", color: "#3da35d" },
+  { name: "Bug", color: "#d64545" },
+  { name: "Design", color: "#8b5cf6" },
+  { name: "Backend", color: "#3b82c4" },
+  { name: "Frontend", color: "#0f9b8e" },
+  { name: "DevOps", color: "#d97706" },
+  { name: "Security", color: "#c0265c" },
+  { name: "Docs", color: "#64748b" },
+  { name: "Urgent", color: "#ea580c" },
+].map((label, index) => ({ ...label, id: stableId(301 + index) }));
+
+export interface DemoCard {
+  id: string;
+  column: DemoColumnKey;
+  title: string;
+  description?: string;
+  labels: string[];
+  /** Team key, "demo" for the public account, or null when unassigned. */
+  assignee: string | null;
+  /** Days relative to the seed run; null keeps the card dateless. */
+  dueOffsetDays: number | null;
+}
+
+const card = (
+  index: number,
+  column: DemoColumnKey,
+  title: string,
+  labels: string[],
+  assignee: string | null,
+  dueOffsetDays: number | null,
+  description?: string,
+): DemoCard => ({
+  id: stableId(401 + index),
+  column,
+  title,
+  labels,
+  assignee,
+  dueOffsetDays,
+  description,
+});
+
+/**
+ * Sprint 24 · Plataforma — a two-week platform sprint frozen mid-flight:
+ * work in every stage, a few cards overdue, some due today/tomorrow, and a
+ * couple still unassigned in the backlog, exactly like a real board.
+ */
+export const DEMO_CARDS: DemoCard[] = [
+  // Backlog — groomed, not yet committed.
+  card(
+    0,
+    "backlog",
+    "Spike: evaluate Redis pub/sub for multi-instance realtime",
+    ["Backend", "Feature"],
+    "sofia",
+    9,
+    "Phase 2 needs presence and board events to survive more than one API instance. Compare Redis pub/sub against Postgres LISTEN/NOTIFY for fan-out, ordering and operational cost.\n\nAcceptance criteria:\n- Written recommendation with failure modes for each option\n- Presence TTL and single-use socket tickets sketched\n- Redis stays optional, with the in-memory fallback intact",
+  ),
+  card(
+    1,
+    "backlog",
+    "Design empty states for boards, columns and search",
+    ["Design", "Frontend"],
+    "maya",
+    7,
+    "First-run boards and zero-result searches still feel unfinished. Design calm, on-brand empty states with one clear next action each, in light and dark themes.",
+  ),
+  card(
+    2,
+    "backlog",
+    "Add CSV export for board cards",
+    ["Feature", "Backend"],
+    null,
+    null,
+    "Let owners export columns, cards, labels, assignees and due dates as CSV for sprint reporting. Stream the response instead of building the whole file in memory.",
+  ),
+  card(
+    3,
+    "backlog",
+    "Audit keyboard shortcuts and focus order",
+    ["Design", "Frontend"],
+    null,
+    8,
+    "Walk the whole board with only a keyboard: column composer, card dialog, filters and menus. Log every focus trap or invisible focus ring as a follow-up bug.",
+  ),
+  // Ready — refined and sized for this sprint.
+  card(
+    4,
+    "ready",
+    "Implement saved filters per board",
+    ["Feature", "Frontend"],
+    "diego",
+    2,
+    "Persist label + assignee + overdue combinations as named views (e.g. “My reviews”, “At risk”) in local storage first; server sync is a later story.\n\nAcceptance criteria:\n- Create, rename and delete a saved view\n- Active view survives reload\n- Clearing filters returns to the full board",
+  ),
+  card(
+    5,
+    "ready",
+    "Harden refresh-token rotation race tests",
+    ["Security", "Backend"],
+    "sofia",
+    0,
+    "Two concurrent refreshes with the same token must produce exactly one winner. Add a deterministic concurrency test around the atomic conditional update so the guarantee cannot regress silently.",
+  ),
+  card(
+    6,
+    "ready",
+    "Document the GHCR rollback runbook",
+    ["Docs", "DevOps"],
+    "lucas",
+    1,
+    "Step-by-step rollback for the hosted demo: pin the previous image tag, restore the database backup when a migration is not reversible, and verify /ready before reopening traffic.",
+  ),
+  // In progress — the sprint's centre of gravity.
+  card(
+    7,
+    "in-progress",
+    "Build realtime presence avatars with heartbeat",
+    ["Feature", "Backend"],
+    "sofia",
+    1,
+    "Show who is looking at the board right now. Sockets heartbeat every 20s; presence expires after 45s without one.\n\nAcceptance criteria:\n- Second client sees the avatar within a second of joining\n- Closing the tab removes the avatar without a refresh\n- Presence never leaks across boards",
+  ),
+  card(
+    8,
+    "in-progress",
+    "Fix drag preview jitter on Safari",
+    ["Bug", "Urgent"],
+    "diego",
+    -1,
+    "The DragOverlay stutters and lags behind the pointer on Safari 17 when the board is scrolled horizontally. Likely a transform/paint issue with the card shadow — profile before guessing.",
+  ),
+  card(
+    9,
+    "in-progress",
+    "Polish the ghost-column composer animation",
+    ["Design", "Frontend"],
+    "ana",
+    0,
+    "The dashed add-column frame should morph into the inline composer without a layout jump, and the new column should ease in while the ghost frame slides right. Respect prefers-reduced-motion.",
+  ),
+  card(
+    10,
+    "in-progress",
+    "Add board activity feed API",
+    ["Backend", "Feature"],
+    "sofia",
+    3,
+    "Record card created/moved/edited events with actor and timestamp, exposed as a paginated endpoint. This unblocks the activity panel planned for Phase 3.\n\nAcceptance criteria:\n- Events written in the same transaction as the mutation\n- Cursor pagination, newest first\n- Members only; viewers can read",
+  ),
+  card(
+    11,
+    "in-progress",
+    "Instrument API latency and error budgets",
+    ["DevOps", "Backend"],
+    "lucas",
+    4,
+    "Emit p50/p95 latency and 5xx rate per route from the structured logs, with an alert when the error budget burns faster than 2% per day.",
+  ),
+  // In review — waiting on eyes, not code.
+  card(
+    12,
+    "in-review",
+    "Review fractional ordering rebalance thresholds",
+    ["Backend"],
+    "sofia",
+    1,
+    "Confirm the gap threshold that triggers a column rebalance keeps ordering stable under rapid drag-and-drop, and that stale-version moves still return 409 instead of overwriting.",
+  ),
+  card(
+    13,
+    "in-review",
+    "Accessibility pass on dialogs and menus",
+    ["Design", "Frontend"],
+    "diego",
+    0,
+    "Focus trap, Escape handling, aria labels and visible focus for the card dialog, column menu and invite flow. Checked with keyboard only and a screen reader.",
+  ),
+  card(
+    14,
+    "in-review",
+    "Group Dependabot updates by ecosystem",
+    ["DevOps", "Security"],
+    "lucas",
+    -2,
+    "Weekly grouped PRs for npm and GitHub Actions so security bumps land fast without drowning the repo in single-dependency noise. Pin action SHAs stay mandatory.",
+  ),
+  card(
+    15,
+    "in-review",
+    "Copy pass on the invite and onboarding flow",
+    ["Design", "Docs"],
+    "noah",
+    2,
+    "Stakeholder review of invite email copy, role descriptions (editor vs viewer) and the first-board empty state. Flag anything a new teammate would misread.",
+  ),
+  // QA — verifying before it ships.
+  card(
+    16,
+    "qa",
+    "Verify invitation expiry and role downgrade",
+    ["Bug", "Security"],
+    "ana",
+    -1,
+    "Expired invite links must fail closed, and accepting an invite as viewer must not grant edit rights through the API or the socket. Test both paths end to end.",
+  ),
+  card(
+    17,
+    "qa",
+    "Test mobile column snap scrolling",
+    ["Frontend", "Design"],
+    "ana",
+    1,
+    "On a 390px viewport each column should snap cleanly, the ghost column stays reachable, and filters wrap without pushing the board off-screen.",
+  ),
+  card(
+    18,
+    "qa",
+    "Load-test websocket reconnect storms",
+    ["Backend", "DevOps"],
+    "lucas",
+    5,
+    "Simulate 200 clients reconnecting after an API restart: tickets stay single-use, rooms rejoin cleanly, and the board resyncs without a full reload storm.",
+  ),
+  // Done — shipped this sprint. Dateless on purpose: finished work should
+  // not count as overdue in the board stats.
+  card(
+    19,
+    "done",
+    "Ship design tokens and dark-mode theme swap",
+    ["Design", "Frontend"],
+    "diego",
+    null,
+    "Semantic tokens for surface, ink, accent and state colours; dark mode is a token swap under .dark instead of per-selector overrides.",
+  ),
+  card(
+    20,
+    "done",
+    "Add /ready health check with database probe",
+    ["Backend", "DevOps"],
+    "sofia",
+    null,
+    "Liveness (/health) no longer pretends the database is fine: /ready probes Postgres and Compose healthchecks point at it.",
+  ),
+  card(
+    21,
+    "done",
+    "Prepare the sprint demo script and dataset",
+    ["Docs", "Feature"],
+    "demo",
+    null,
+    "Seed a realistic mid-sprint board — team, labels, due dates and work in every column — so the public demo shows Flowboard the way a real team leaves it on a Wednesday.",
+  ),
+];
+
+/**
+ * Due dates are stored at 18:00 UTC on the target calendar day: the UTC date
+ * matches the offset (so overdue/today logic agrees) while the local date
+ * still matches for the Americas and Europe.
+ */
+export function demoDueDate(now: Date, offsetDays: number | null): Date | null {
+  if (offsetDays === null) return null;
+  return new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + offsetDays,
+      // Midday UTC keeps the viewer's local calendar date aligned with the
+      // intended offset across the widest range of timezones.
+      12,
+    ),
+  );
+}
+
+export interface DemoSeedResult {
+  boardId: string;
+  /** True when this run created/adopted the board; false on refresh runs. */
+  initialized: boolean;
+  columns: number;
+  cards: number;
+  labels: number;
+  members: number;
+}
+
+async function upsertDemoAccount(
+  tx: Executor,
+  passwordHash: string,
+): Promise<{ id: string }> {
+  const [user] = await tx
+    .insert(users)
+    .values({
+      email: DEMO_EMAIL,
+      displayName: "Flowboard Demo",
+      passwordHash,
+    })
+    .onConflictDoUpdate({
+      target: users.email,
+      set: { displayName: "Flowboard Demo", passwordHash },
+    })
+    .returning({ id: users.id });
+  if (!user) throw new Error("Could not seed the demo account");
+  return user;
+}
+
+/**
+ * Ensures a showcase teammate exists. If the reserved email (or stable id)
+ * is already taken by a different account, that account is left completely
+ * untouched and the teammate is skipped rather than hijacked.
+ */
+async function ensureTeamMember(
+  tx: Executor,
+  member: DemoTeamMember,
+  passwordHash: string,
+): Promise<string | null> {
+  const [inserted] = await tx
+    .insert(users)
+    .values({
+      id: member.id,
+      email: member.email,
+      displayName: member.displayName,
+      passwordHash,
+    })
+    .onConflictDoNothing()
+    .returning({ id: users.id });
+  if (inserted) return inserted.id;
+
+  const [existing] = await tx
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(eq(users.id, member.id))
+    .limit(1);
+  if (!existing || existing.email !== member.email) return null;
+  await tx
+    .update(users)
+    .set({ displayName: member.displayName, passwordHash })
+    .where(eq(users.id, member.id));
+  return member.id;
+}
+
+/**
+ * Seeds (or refreshes) the public demo sprint board.
+ *
+ * Behaviour, by design:
+ * - Only the demo account's own workspace is ever touched. Real users'
+ *   boards, and other boards in the demo workspace, are left alone.
+ * - First run on an empty database creates the board. First run over the
+ *   legacy demo ("Product Launch") adopts that board in place and replaces
+ *   its columns/cards/labels with the sprint dataset — no volume reset and
+ *   no duplicate board. If neither board exists, a fresh sprint board is
+ *   created next to whatever else the demo workspace holds.
+ * - Later runs recognise the board by its stable column ids and only
+ *   refresh what keeps the showcase alive: canonical cards get fresh
+ *   relative due dates, and any canonical column/card/label/member a
+ *   visitor deleted is restored. Visitor edits, extra cards, extra columns
+ *   and renames are preserved.
+ * - Deleting every canonical column is the reset switch: the next run
+ *   treats the board as uninitialised and rebuilds the dataset.
+ */
+export async function seedDemoSprint(options: {
+  demoPassword: string;
+  now?: Date;
+}): Promise<DemoSeedResult> {
+  const now = options.now ?? new Date();
+  // Hash before opening the transaction so argon2 never holds the lock.
+  const [demoPasswordHash, ...teamPasswordHashes] = await Promise.all([
+    argon2.hash(options.demoPassword),
+    ...DEMO_TEAM.map(() => argon2.hash(randomBytes(32).toString("base64url"))),
+  ]);
+
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('flowboard-demo-sprint-seed'))`,
+    );
+    const demoUser = await upsertDemoAccount(tx, demoPasswordHash as string);
+
+    const teamIds = new Map<string, string>();
+    for (const [index, member] of DEMO_TEAM.entries()) {
+      const id = await ensureTeamMember(
+        tx,
+        member,
+        teamPasswordHashes[index] as string,
+      );
+      if (id) teamIds.set(member.key, id);
+    }
+
+    // Locate the managed board: canonical columns inside a demo-owned
+    // workspace win; otherwise adopt the legacy/sprint board by name.
+    const canonicalColumns = await tx
+      .select({ id: columns.id, boardId: columns.boardId })
+      .from(columns)
+      .innerJoin(boards, eq(boards.id, columns.boardId))
+      .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+      .where(
+        and(
+          eq(workspaces.ownerId, demoUser.id),
+          inArray(
+            columns.id,
+            DEMO_COLUMNS.map((column) => column.id),
+          ),
+        ),
+      );
+
+    let boardId = canonicalColumns[0]?.boardId;
+    let workspaceId: string | undefined;
+    if (!boardId) {
+      const demoBoards = await tx
+        .select({
+          id: boards.id,
+          name: boards.name,
+          workspaceId: boards.workspaceId,
+        })
+        .from(boards)
+        .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+        .where(eq(workspaces.ownerId, demoUser.id))
+        .orderBy(asc(boards.createdAt));
+      const adoptable = demoBoards.find(
+        (board) =>
+          board.name === DEMO_BOARD_NAME ||
+          board.name === LEGACY_DEMO_BOARD_NAME,
+      );
+      if (adoptable) {
+        boardId = adoptable.id;
+        workspaceId = adoptable.workspaceId;
+      } else {
+        const [workspace] = await tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.ownerId, demoUser.id))
+          .orderBy(asc(workspaces.id))
+          .limit(1);
+        workspaceId =
+          workspace?.id ??
+          (
+            await tx
+              .insert(workspaces)
+              .values({ name: DEMO_WORKSPACE_NAME, ownerId: demoUser.id })
+              .returning({ id: workspaces.id })
+          )[0]?.id;
+        if (!workspaceId) throw new Error("Could not seed demo workspace");
+        const [board] = await tx
+          .insert(boards)
+          .values({ workspaceId, name: DEMO_BOARD_NAME })
+          .returning({ id: boards.id });
+        if (!board) throw new Error("Could not seed demo board");
+        boardId = board.id;
+      }
+    }
+    if (!workspaceId) {
+      const [board] = await tx
+        .select({ workspaceId: boards.workspaceId })
+        .from(boards)
+        .where(eq(boards.id, boardId))
+        .limit(1);
+      workspaceId = board?.workspaceId;
+    }
+
+    const alreadyInitialized = canonicalColumns.some(
+      (column) => column.boardId === boardId,
+    );
+    if (!alreadyInitialized) {
+      // Adoption/creation: replace the old demo contents wholesale. Only
+      // this board's columns (cascading to cards) and labels go; memberships
+      // and every other board stay untouched.
+      await tx.delete(columns).where(eq(columns.boardId, boardId));
+      await tx.delete(boardLabels).where(eq(boardLabels.boardId, boardId));
+      await tx
+        .update(boards)
+        .set({ name: DEMO_BOARD_NAME })
+        .where(eq(boards.id, boardId));
+      // The board list opens the oldest board first; make sure the sprint
+      // is what a demo visitor lands on even if other demo boards exist.
+      const [oldest] = await tx
+        .select({ id: boards.id, createdAt: boards.createdAt })
+        .from(boards)
+        .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+        .where(eq(workspaces.ownerId, demoUser.id))
+        .orderBy(asc(boards.createdAt))
+        .limit(1);
+      if (oldest && oldest.id !== boardId)
+        await tx
+          .update(boards)
+          .set({ createdAt: new Date(oldest.createdAt.getTime() - 1000) })
+          .where(eq(boards.id, boardId));
+      if (workspaceId)
+        await tx
+          .update(workspaces)
+          .set({ name: DEMO_WORKSPACE_NAME })
+          .where(eq(workspaces.id, workspaceId));
+    }
+
+    // Memberships: demo owner plus the showcase team.
+    await tx
+      .insert(memberships)
+      .values({ userId: demoUser.id, boardId, role: "owner" })
+      .onConflictDoUpdate({
+        target: [memberships.userId, memberships.boardId],
+        set: { role: "owner" },
+      });
+    for (const member of DEMO_TEAM) {
+      const userId = teamIds.get(member.key);
+      if (!userId) continue;
+      await tx
+        .insert(memberships)
+        .values({ userId, boardId, role: member.role })
+        .onConflictDoUpdate({
+          target: [memberships.userId, memberships.boardId],
+          set: { role: member.role },
+        });
+    }
+
+    // Passwords were just re-synced above; revoke existing refresh
+    // sessions so rotating DEMO_PASSWORD actually signs old sessions out.
+    const seededUserIds = [demoUser.id, ...teamIds.values()];
+    await tx
+      .update(refreshSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          inArray(refreshSessions.userId, seededUserIds),
+          sql`${refreshSessions.revokedAt} is null`,
+        ),
+      );
+
+    // Labels are identified by name within the board, so a label a visitor
+    // recreated by hand is reused instead of duplicated.
+    const labelIds = new Map<string, string>();
+    const existingLabels = await tx
+      .select({ id: boardLabels.id, name: boardLabels.name })
+      .from(boardLabels)
+      .where(eq(boardLabels.boardId, boardId));
+    for (const label of existingLabels) labelIds.set(label.name, label.id);
+    for (const label of DEMO_LABELS) {
+      if (labelIds.has(label.name)) continue;
+      const [inserted] = await tx
+        .insert(boardLabels)
+        .values({ id: label.id, boardId, name: label.name, color: label.color })
+        .onConflictDoNothing()
+        .returning({ id: boardLabels.id });
+      if (inserted) {
+        labelIds.set(label.name, inserted.id);
+        continue;
+      }
+      // Stable id already used elsewhere: fall back to a fresh id rather
+      // than touching the other board's label.
+      const [fallback] = await tx
+        .insert(boardLabels)
+        .values({ boardId, name: label.name, color: label.color })
+        .onConflictDoNothing()
+        .returning({ id: boardLabels.id });
+      if (fallback) labelIds.set(label.name, fallback.id);
+    }
+
+    // Columns: restore any canonical column a visitor deleted; existing
+    // ones keep their (possibly renamed/reordered) state.
+    const columnIds = new Map<DemoColumnKey, string>();
+    const existingColumns = await tx
+      .select({ id: columns.id, name: columns.name })
+      .from(columns)
+      .where(eq(columns.boardId, boardId));
+    const existingColumnIds = new Set(existingColumns.map((c) => c.id));
+    for (const [index, column] of DEMO_COLUMNS.entries()) {
+      if (existingColumnIds.has(column.id)) {
+        columnIds.set(column.key, column.id);
+        continue;
+      }
+      const [inserted] = await tx
+        .insert(columns)
+        .values({
+          id: column.id,
+          boardId,
+          name: column.name,
+          order: (index + 1) * 1024,
+        })
+        .onConflictDoNothing()
+        .returning({ id: columns.id });
+      if (inserted) {
+        columnIds.set(column.key, inserted.id);
+        continue;
+      }
+      const byName = existingColumns.find((c) => c.name === column.name);
+      if (byName) {
+        columnIds.set(column.key, byName.id);
+        continue;
+      }
+      const [fallback] = await tx
+        .insert(columns)
+        .values({ boardId, name: column.name, order: (index + 1) * 1024 })
+        .returning({ id: columns.id });
+      if (fallback) columnIds.set(column.key, fallback.id);
+    }
+
+    // Cards: existing canonical cards only get their due date refreshed so
+    // the sprint always looks current; missing ones are restored in full.
+    const existingCards = await tx
+      .select({ id: cards.id })
+      .from(cards)
+      .innerJoin(columns, eq(columns.id, cards.columnId))
+      .where(eq(columns.boardId, boardId));
+    const existingCardIds = new Set(existingCards.map((c) => c.id));
+    // Canonical position within each column, so a restored card lands back
+    // in its original slot instead of colliding with the first card.
+    const canonicalPosition = new Map<string, number>();
+    const seenByColumn = new Map<DemoColumnKey, number>();
+    for (const demoCard of DEMO_CARDS) {
+      const position = (seenByColumn.get(demoCard.column) ?? 0) + 1;
+      seenByColumn.set(demoCard.column, position);
+      canonicalPosition.set(demoCard.id, position);
+    }
+
+    for (const demoCard of DEMO_CARDS) {
+      const dueDate = demoDueDate(now, demoCard.dueOffsetDays);
+      if (existingCardIds.has(demoCard.id)) {
+        await tx
+          .update(cards)
+          .set({
+            dueDate,
+            version: sql`${cards.version} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(cards.id, demoCard.id));
+        continue;
+      }
+      const columnId = columnIds.get(demoCard.column);
+      if (!columnId) continue;
+      const position = canonicalPosition.get(demoCard.id) ?? 1;
+      const assigneeId =
+        demoCard.assignee === "demo"
+          ? demoUser.id
+          : demoCard.assignee
+            ? (teamIds.get(demoCard.assignee) ?? null)
+            : null;
+      const [inserted] = await tx
+        .insert(cards)
+        .values({
+          id: demoCard.id,
+          columnId,
+          title: demoCard.title,
+          description: demoCard.description ?? null,
+          order: position * 1024,
+          assigneeId,
+          dueDate,
+        })
+        .onConflictDoNothing()
+        .returning({ id: cards.id });
+      if (!inserted) continue; // Stable id lives on another board: skip it.
+      const links = demoCard.labels.flatMap((name) => {
+        const labelId = labelIds.get(name);
+        return labelId ? [{ cardId: inserted.id, labelId }] : [];
+      });
+      if (links.length)
+        await tx.insert(cardLabels).values(links).onConflictDoNothing();
+    }
+
+    // Report what is actually in the database, not the dataset constants:
+    // rows skipped over stable-id conflicts must not inflate the log.
+    const [columnCount, cardCount, labelCount, memberCount] = await Promise.all(
+      [
+        tx
+          .select({ id: columns.id })
+          .from(columns)
+          .where(eq(columns.boardId, boardId)),
+        tx
+          .select({ id: cards.id })
+          .from(cards)
+          .innerJoin(columns, eq(columns.id, cards.columnId))
+          .where(eq(columns.boardId, boardId)),
+        tx
+          .select({ id: boardLabels.id })
+          .from(boardLabels)
+          .where(eq(boardLabels.boardId, boardId)),
+        tx
+          .select({ id: memberships.userId })
+          .from(memberships)
+          .where(eq(memberships.boardId, boardId)),
+      ],
+    );
+    return {
+      boardId,
+      initialized: !alreadyInitialized,
+      columns: columnCount.length,
+      cards: cardCount.length,
+      labels: labelCount.length,
+      members: memberCount.length,
+    };
+  });
+}

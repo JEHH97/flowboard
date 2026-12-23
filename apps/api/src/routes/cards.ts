@@ -7,7 +7,7 @@ import {
 } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { cards, columns, memberships } from "../db/schema.js";
-import { notFound } from "../errors.js";
+import { conflict, notFound } from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -88,13 +88,15 @@ export function registerCardRoutes(app: FastifyInstance) {
     await requireRole(userId(request), boardId, "update");
     const updated = await db.transaction(async (tx) => {
       const [existing] = await tx
-        .select({ id: cards.id })
+        .select({ id: cards.id, version: cards.version })
         .from(cards)
         .innerJoin(columns, eq(cards.columnId, columns.id))
         .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
         .limit(1)
         .for("update");
       if (!existing) throw notFound("Card not found");
+      if (parsed.version !== undefined && parsed.version !== existing.version)
+        throw conflict("Card changed elsewhere. Reopen it to see the latest.");
       await assertAssignee(tx, boardId, parsed.assigneeId);
       const labelIds =
         parsed.labels === undefined
@@ -102,6 +104,7 @@ export function registerCardRoutes(app: FastifyInstance) {
           : await resolveLabelIds(tx, boardId, parsed.labels);
       const { dueDate, ...patch } = parsed;
       delete patch.labels;
+      delete patch.version;
       const [row] = await tx
         .update(cards)
         .set({

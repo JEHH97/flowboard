@@ -13,7 +13,7 @@ import {
   workspaces,
 } from "../db/schema.js";
 import { conflict, unauthorized } from "../errors.js";
-import { parseBody } from "../http/helpers.js";
+import { parseBody, userId } from "../http/helpers.js";
 import {
   createAuthTokens,
   insertRefreshSession,
@@ -51,7 +51,11 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       "Invalid registration details",
     );
     const email = parsed.email.toLowerCase();
-    const displayName = parsed.displayName ?? email.split("@")[0] ?? "Member";
+    const displayName = (
+      parsed.displayName ??
+      email.split("@")[0] ??
+      "Member"
+    ).slice(0, 100);
     const passwordHash = await argon2.hash(parsed.password);
 
     let created;
@@ -108,6 +112,31 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       throw unauthorized("Email or password is incorrect");
     await issueTokens(app, reply, config, user.id);
     return { id: user.id, email: user.email, displayName: user.displayName };
+  });
+
+  app.get("/auth/me", async (request, reply) => {
+    try {
+      await request.jwtVerify();
+      if ((request.user as { kind?: string }).kind !== "access")
+        throw new Error("not an access token");
+    } catch {
+      // No session at all is a normal state for the bootstrap call, not an
+      // error worth a console 401. An expired access token with a refresh
+      // cookie still answers 401 so the client refreshes and retries.
+      if (!request.cookies.refresh_token) return reply.send(null);
+      throw unauthorized("Authentication required");
+    }
+    const [user] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+      })
+      .from(users)
+      .where(eq(users.id, userId(request)))
+      .limit(1);
+    if (!user) throw unauthorized("Authentication required");
+    return user;
   });
 
   app.post("/auth/refresh", async (request, reply) => {

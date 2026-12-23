@@ -45,7 +45,13 @@ export async function loadBoard(
     .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
     .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
     .where(eq(boards.id, boardId))
-    .orderBy(asc(columns.order), asc(cards.order), asc(boardLabels.name));
+    .orderBy(
+      asc(columns.order),
+      asc(columns.id),
+      asc(cards.order),
+      asc(cards.id),
+      asc(boardLabels.name),
+    );
 
   const first = rows[0];
   if (!first) return null;
@@ -80,12 +86,14 @@ export async function loadBoard(
 export async function createBoardForUser(userId: string, name: string) {
   return db.transaction(async (tx) => {
     // Serialize workspace creation per user.
-    await tx
+    const [account] = await tx
       .select({ id: users.id })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1)
       .for("update");
+    if (!account)
+      throw new ApiError(401, "UNAUTHORIZED", "Authentication required");
     let [workspace] = await tx
       .select()
       .from(workspaces)

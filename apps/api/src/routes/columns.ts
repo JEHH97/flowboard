@@ -7,7 +7,7 @@ import {
 } from "@flowboard/shared";
 import { db } from "../db/index.js";
 import { boards, columns } from "../db/schema.js";
-import { notFound } from "../errors.js";
+import { conflict, notFound } from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -62,12 +62,28 @@ export function registerColumnRoutes(app: FastifyInstance) {
         "Invalid column update",
       );
       await requireRole(userId(request), boardId, "update");
+      const { version, ...patch } = parsed;
       const [updated] = await db
         .update(columns)
-        .set({ ...parsed, version: sql`${columns.version} + 1` })
-        .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
+        .set({ ...patch, version: sql`${columns.version} + 1` })
+        .where(
+          and(
+            eq(columns.id, columnId),
+            eq(columns.boardId, boardId),
+            ...(version !== undefined ? [eq(columns.version, version)] : []),
+          ),
+        )
         .returning();
-      if (!updated) throw notFound("Column not found");
+      if (!updated) {
+        const [existing] = await db
+          .select({ id: columns.id })
+          .from(columns)
+          .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
+          .limit(1);
+        if (existing)
+          throw conflict("Column changed elsewhere. Board refreshed.");
+        throw notFound("Column not found");
+      }
       publish(boardId, { type: "column.updated", column: updated });
       return updated;
     },

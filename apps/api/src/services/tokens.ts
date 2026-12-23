@@ -22,7 +22,7 @@ export function createAuthTokens(
   const sessionId = randomUUID();
   const refreshExpiresAt = new Date(Date.now() + 30 * 86400000);
   return {
-    access: app.jwt.sign({ sub: userId }),
+    access: app.jwt.sign({ sub: userId, kind: "access" }),
     refresh: app.jwt.sign(
       { sub: userId, jti: sessionId, kind: "refresh" },
       { key: config.refreshTokenSecret, expiresIn: "30d" },

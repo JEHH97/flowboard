@@ -62,7 +62,6 @@ export function registerLiveRoutes(app: FastifyInstance, config: ApiConfig) {
         current.connections += 1;
         boardPresence.set(user, current);
         presence.set(boardId, boardPresence);
-        publishPresence(boardId);
         socket.on("close", () => {
           room.delete(socket as Socket);
           if (!room.size) rooms.delete(boardId);
@@ -71,6 +70,7 @@ export function registerLiveRoutes(app: FastifyInstance, config: ApiConfig) {
           if (!boardPresence.size) presence.delete(boardId);
           publishPresence(boardId);
         });
+        publishPresence(boardId);
       })
       .catch(() => socket.close());
   });

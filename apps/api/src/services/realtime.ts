@@ -21,14 +21,27 @@ export const presence = new Map<string, Map<string, Viewer>>();
 export const consumedSocketTickets = new Map<string, number>();
 
 export function publish(boardId: string, message: unknown, except?: Socket) {
-  const event = boardEventSchema.parse(message);
-  for (const client of rooms.get(boardId) ?? [])
-    if (client !== except) client.send(JSON.stringify(event));
+  // Publishing happens after the mutation commits; a malformed event or a
+  // dead socket must never turn a successful write into a 500.
+  const parsed = boardEventSchema.safeParse(message);
+  if (!parsed.success) return;
+  const payload = JSON.stringify(parsed.data);
+  for (const client of rooms.get(boardId) ?? []) {
+    if (client === except) continue;
+    try {
+      client.send(payload);
+    } catch {
+      // Dead socket; its close handler cleans up presence.
+    }
+  }
 }
 
 export function publishPresence(boardId: string) {
   const viewers = Array.from(presence.get(boardId)?.values() ?? []).map(
-    ({ userId, displayName }) => ({ userId, displayName }),
+    ({ userId, displayName }) => ({
+      userId,
+      displayName: displayName.slice(0, 100),
+    }),
   );
   publish(boardId, { type: "presence.snapshot", users: viewers });
 }
