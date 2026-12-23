@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
-RUN npm ci
+RUN HUSKY=0 npm ci
 COPY . .
 RUN npm run typecheck && npm run build --workspace @flowboard/api
 RUN npm prune --omit=dev

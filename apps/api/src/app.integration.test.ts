@@ -293,14 +293,14 @@ suite("API integration with PostgreSQL", () => {
       method: "PATCH",
       url: `/boards/${boardA}/cards/${cardB}/move`,
       headers: { cookie: owner.cookie },
-      payload: { columnId: columnA, order: 2048 },
+      payload: { columnId: columnA, version: 1 },
     });
     expect(foreignCardMove.statusCode).toBe(404);
     const foreignColumnMove = await app.inject({
       method: "PATCH",
       url: `/boards/${boardA}/cards/${cardA}/move`,
       headers: { cookie: owner.cookie },
-      payload: { columnId: columnB, order: 2048 },
+      payload: { columnId: columnB, version: 1 },
     });
     expect(foreignColumnMove.statusCode).toBe(404);
 
@@ -349,7 +349,7 @@ suite("API integration with PostgreSQL", () => {
       method: "PATCH",
       url: `/boards/${boardA}/cards/${cardA}/move`,
       headers: { cookie: noRole.cookie },
-      payload: { columnId: columnA, order: 4096 },
+      payload: { columnId: columnA, version: 1 },
     });
     expect(outsiderMove.statusCode).toBe(403);
 
@@ -373,7 +373,7 @@ suite("API integration with PostgreSQL", () => {
       method: "PATCH",
       url: `/boards/${boardA}/cards/${cardA}/move`,
       headers: { cookie: viewer.cookie },
-      payload: { columnId: columnA, order: 8192 },
+      payload: { columnId: columnA, version: 1 },
     });
     expect(viewerMove.statusCode).toBe(403);
 

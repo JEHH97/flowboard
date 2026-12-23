@@ -1,0 +1,111 @@
+import { asc, eq } from "drizzle-orm";
+import type { BoardRole } from "@flowboard/shared";
+import { db } from "../db/index.js";
+import {
+  boardLabels,
+  boards,
+  cardLabels,
+  cards,
+  columns,
+  memberships,
+  users,
+  workspaces,
+} from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import type { CardWithLabels, ColumnRow } from "./cards.js";
+
+export type BoardColumn = ColumnRow & { cards: CardWithLabels[] };
+export interface LoadedBoard {
+  id: string;
+  workspaceId: string;
+  name: string;
+  createdAt: Date;
+  role: BoardRole;
+  columns: BoardColumn[];
+}
+
+/**
+ * Loads a board with its columns, cards and label names in a single query
+ * (previously one query per column).
+ */
+export async function loadBoard(
+  boardId: string,
+  role: BoardRole,
+): Promise<LoadedBoard | null> {
+  const rows = await db
+    .select({
+      board: boards,
+      column: columns,
+      card: cards,
+      labelName: boardLabels.name,
+    })
+    .from(boards)
+    .leftJoin(columns, eq(columns.boardId, boards.id))
+    .leftJoin(cards, eq(cards.columnId, columns.id))
+    .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
+    .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
+    .where(eq(boards.id, boardId))
+    .orderBy(asc(columns.order), asc(cards.order), asc(boardLabels.name));
+
+  const first = rows[0];
+  if (!first) return null;
+
+  const columnsById = new Map<string, BoardColumn>();
+  const cardsById = new Map<string, CardWithLabels>();
+  for (const row of rows) {
+    if (!row.column) continue;
+    let column = columnsById.get(row.column.id);
+    if (!column) {
+      column = { ...row.column, cards: [] };
+      columnsById.set(column.id, column);
+    }
+    if (!row.card) continue;
+    let card = cardsById.get(row.card.id);
+    if (!card) {
+      card = { ...row.card, labels: [] };
+      cardsById.set(card.id, card);
+      column.cards.push(card);
+    }
+    if (row.labelName && !card.labels.includes(row.labelName))
+      card.labels.push(row.labelName);
+  }
+
+  return {
+    ...first.board,
+    role,
+    columns: [...columnsById.values()],
+  };
+}
+
+export async function createBoardForUser(userId: string, name: string) {
+  return db.transaction(async (tx) => {
+    // Serialize workspace creation per user.
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+      .for("update");
+    let [workspace] = await tx
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.ownerId, userId))
+      .limit(1);
+    if (!workspace)
+      [workspace] = await tx
+        .insert(workspaces)
+        .values({ name: "Workspace", ownerId: userId })
+        .returning();
+    if (!workspace)
+      throw new ApiError(500, "INTERNAL_ERROR", "Workspace unavailable");
+    const [board] = await tx
+      .insert(boards)
+      .values({ workspaceId: workspace.id, name })
+      .returning();
+    if (!board) throw new ApiError(500, "INTERNAL_ERROR", "Board unavailable");
+    await tx
+      .insert(memberships)
+      .values({ userId, boardId: board.id, role: "owner" });
+    return board;
+  });
+}

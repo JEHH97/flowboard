@@ -39,11 +39,18 @@ type Card = {
   title: string;
   description?: string | null;
   order: number;
+  version: number;
   labels: string[];
   dueDate?: string | null;
   assigneeId?: string | null;
 };
-type Column = { id: string; name: string; order: number; cards: Card[] };
+type Column = {
+  id: string;
+  name: string;
+  order: number;
+  version: number;
+  cards: Card[];
+};
 type Board = { id: string; name: string; role: string; columns: Column[] };
 type Viewer = { userId: string; displayName: string };
 
@@ -269,7 +276,10 @@ export default function BoardApp() {
       column.cards.some((card) => card.id === event.over?.id),
     );
     if (!moved || !target || moved.id === event.over?.id) return;
-    const order = (target.cards.at(-1)?.order ?? 0) + 1024;
+    const lastOther = target.cards
+      .filter((card) => card.id !== moved.id)
+      .at(-1);
+    const order = (lastOther?.order ?? 0) + 1024;
     setBoard((current) =>
       current
         ? {
@@ -286,7 +296,11 @@ export default function BoardApp() {
     try {
       await request(`/boards/${board?.id}/cards/${moved.id}/move`, {
         method: "PATCH",
-        body: JSON.stringify({ columnId: target.id, order }),
+        body: JSON.stringify({
+          columnId: target.id,
+          version: moved.version,
+          afterCardId: lastOther?.id ?? null,
+        }),
       });
       await loadBoard(board?.id);
     } catch {
@@ -582,10 +596,7 @@ export default function BoardApp() {
                 if (name) {
                   await request(`/boards/${board.id}/columns`, {
                     method: "POST",
-                    body: JSON.stringify({
-                      name,
-                      order: (board.columns.at(-1)?.order ?? 0) + 1024,
-                    }),
+                    body: JSON.stringify({ name }),
                   });
                   await loadBoard(board.id);
                 }

@@ -4,8 +4,9 @@ import {
   timestamp,
   uuid,
   doublePrecision,
+  integer,
   primaryKey,
-  jsonb,
+  index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -23,14 +24,18 @@ export const workspaces = pgTable("workspaces", {
     .references(() => users.id)
     .notNull(),
 });
-export const boards = pgTable("boards", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  workspaceId: uuid("workspace_id")
-    .references(() => workspaces.id)
-    .notNull(),
-  name: text("name").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const boards = pgTable(
+  "boards",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .references(() => workspaces.id)
+      .notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("boards_workspace_id_idx").on(table.workspaceId)],
+);
 export const memberships = pgTable(
   "memberships",
   {
@@ -42,18 +47,25 @@ export const memberships = pgTable(
       .notNull(),
     role: text("role").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.boardId] })],
+  (table) => [
+    primaryKey({ columns: [table.userId, table.boardId] }),
+    index("memberships_board_id_idx").on(table.boardId),
+  ],
 );
-export const invitations = pgTable("invitations", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  boardId: uuid("board_id")
-    .references(() => boards.id, { onDelete: "cascade" })
-    .notNull(),
-  email: text("email").notNull(),
-  role: text("role").notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: timestamp("expires_at").notNull(),
-});
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (table) => [index("invitations_board_id_idx").on(table.boardId)],
+);
 export const boardLabels = pgTable(
   "board_labels",
   {
@@ -68,33 +80,64 @@ export const boardLabels = pgTable(
     uniqueIndex("board_labels_board_name_unique").on(table.boardId, table.name),
   ],
 );
-export const columns = pgTable("columns", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  boardId: uuid("board_id")
-    .references(() => boards.id, { onDelete: "cascade" })
-    .notNull(),
-  name: text("name").notNull(),
-  order: doublePrecision("order").notNull(),
-});
-export const cards = pgTable("cards", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  columnId: uuid("column_id")
-    .references(() => columns.id, { onDelete: "cascade" })
-    .notNull(),
-  title: text("title").notNull(),
-  description: text("description"),
-  order: doublePrecision("order").notNull(),
-  assigneeId: uuid("assignee_id").references(() => users.id),
-  dueDate: timestamp("due_date"),
-  labels: jsonb("labels").$type<string[]>().notNull().default([]),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
-export const refreshSessions = pgTable("refresh_sessions", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id")
-    .references(() => users.id)
-    .notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: timestamp("expires_at").notNull(),
-  revokedAt: timestamp("revoked_at"),
-});
+export const columns = pgTable(
+  "columns",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    name: text("name").notNull(),
+    order: doublePrecision("order").notNull(),
+    version: integer("version").notNull().default(1),
+  },
+  (table) => [index("columns_board_order_idx").on(table.boardId, table.order)],
+);
+export const cards = pgTable(
+  "cards",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    columnId: uuid("column_id")
+      .references(() => columns.id, { onDelete: "cascade" })
+      .notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    order: doublePrecision("order").notNull(),
+    version: integer("version").notNull().default(1),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    dueDate: timestamp("due_date"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("cards_column_order_idx").on(table.columnId, table.order),
+    index("cards_assignee_id_idx").on(table.assigneeId),
+  ],
+);
+export const cardLabels = pgTable(
+  "card_labels",
+  {
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    labelId: uuid("label_id")
+      .references(() => boardLabels.id, { onDelete: "cascade" })
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.cardId, table.labelId] }),
+    index("card_labels_label_id_idx").on(table.labelId),
+  ],
+);
+export const refreshSessions = pgTable(
+  "refresh_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id)
+      .notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    revokedAt: timestamp("revoked_at"),
+  },
+  (table) => [index("refresh_sessions_user_id_idx").on(table.userId)],
+);
