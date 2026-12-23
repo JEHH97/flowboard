@@ -13,7 +13,7 @@ import {
   workspaces,
 } from "../db/schema.js";
 import { conflict, unauthorized } from "../errors.js";
-import { parseBody } from "../http/helpers.js";
+import { authenticate, parseBody, userId } from "../http/helpers.js";
 import {
   createAuthTokens,
   insertRefreshSession,
@@ -108,6 +108,20 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       throw unauthorized("Email or password is incorrect");
     await issueTokens(app, reply, config, user.id);
     return { id: user.id, email: user.email, displayName: user.displayName };
+  });
+
+  app.get("/auth/me", authenticate, async (request) => {
+    const [user] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+      })
+      .from(users)
+      .where(eq(users.id, userId(request)))
+      .limit(1);
+    if (!user) throw unauthorized("Authentication required");
+    return user;
   });
 
   app.post("/auth/refresh", async (request, reply) => {
