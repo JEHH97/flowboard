@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
+import { buildApp } from "./app.js";
 import { db } from "./db/index.js";
 import {
   boardLabels,
@@ -395,5 +396,61 @@ suite("demo sprint seed", () => {
         ),
       );
     expect(otherCard).toBeDefined();
+  }, 60_000);
+
+  it("is available only to the demo account, never to new or other users", async () => {
+    const app = await buildApp();
+    try {
+      const cookieOf = (headers: Record<string, unknown>) => {
+        const raw = headers["set-cookie"];
+        return (Array.isArray(raw) ? raw : raw ? [raw as string] : [])
+          .map((value) => value.split(";")[0])
+          .join("; ");
+      };
+
+      // A freshly registered account gets its own starter board only:
+      // no sprint dataset, and the demo board is not in its list.
+      const email = `seed-isolation-${crypto.randomUUID()}@example.com`;
+      const registered = await app.inject({
+        method: "POST",
+        url: "/auth/register",
+        payload: { email, password: "safe-test-password", displayName: "New" },
+      });
+      expect(registered.statusCode).toBe(201);
+      const cookie = cookieOf(registered.headers);
+      const boards = await app.inject({
+        method: "GET",
+        url: "/boards",
+        headers: { cookie },
+      });
+      expect(boards.json()).toHaveLength(1);
+      expect(boards.json()[0].name).toBe("My first board");
+      expect(
+        boards
+          .json()
+          .some((board: { name: string }) => board.name.includes("Sprint 24")),
+      ).toBe(false);
+
+      // And it cannot open the demo board directly by id.
+      const demoBoard = await app.inject({
+        method: "GET",
+        url: `/boards/${legacyBoardId}`,
+        headers: { cookie },
+      });
+      expect(demoBoard.statusCode).toBe(403);
+
+      // Seeded teammates have random unknown passwords: the public demo
+      // password (or any guessable one) must not sign in as them.
+      for (const member of DEMO_TEAM) {
+        const login = await app.inject({
+          method: "POST",
+          url: "/auth/login",
+          payload: { email: member.email, password: "flowboard-demo-password" },
+        });
+        expect(login.statusCode).toBe(401);
+      }
+    } finally {
+      await app.close();
+    }
   }, 60_000);
 });

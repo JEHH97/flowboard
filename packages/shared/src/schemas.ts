@@ -29,6 +29,10 @@ export const updateCardSchema = createCardSchema
   .partial()
   .extend({
     labels: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
+    // Optimistic concurrency: when present, the update only applies if the
+    // card is still at this version, so a stale dialog cannot silently
+    // overwrite someone else's edit.
+    version: z.number().int().min(1).optional(),
   })
   .omit({ columnId: true })
   .refine((value) => Object.keys(value).length > 0);
@@ -137,6 +141,10 @@ export const boardEventSchema = z.discriminatedUnion("type", [
       name: z.string(),
       color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
     }),
+  }),
+  z.object({
+    type: z.literal("label.deleted"),
+    labelId: z.string().uuid(),
   }),
   z.object({
     type: z.literal("presence"),

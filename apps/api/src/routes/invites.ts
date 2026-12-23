@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { inviteSchema } from "@flowboard/shared";
 import type { ApiConfig } from "../config.js";
 import { db } from "../db/index.js";
 import { invitations, memberships, users } from "../db/schema.js";
-import { badRequest, notFound } from "../errors.js";
+import { badRequest, notFound, unauthorized } from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -36,9 +36,18 @@ export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
     return reply.code(201).send({ inviteUrl: `${origin}/invite/${token}` });
   });
 
-  app.post("/invites/:token/accept", authenticate, async (request) => {
+  app.post("/invites/:token/accept", async (request, reply) => {
     const { token } = request.params as { token: string };
     if (token.length > 128) throw badRequest("Invalid invitation");
+    try {
+      await request.jwtVerify();
+    } catch {
+      // Anonymous invitee is the normal first step, not a console 401.
+      // With a refresh cookie, answer 401 so the client refreshes first.
+      if (!request.cookies.refresh_token)
+        return reply.send({ accepted: false, needsAuth: true });
+      throw unauthorized("Authentication required");
+    }
     const user = userId(request);
     return db.transaction(async (tx) => {
       const [account] = await tx
@@ -60,15 +69,34 @@ export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
         account.email !== invite.email
       )
         throw notFound("Invitation is invalid or expired");
+      // Accepting an invite must never downgrade an existing membership
+      // (an owner opening their own viewer invite stays owner).
+      const [existing] = await tx
+        .select({ role: memberships.role })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.userId, user),
+            eq(memberships.boardId, invite.boardId),
+          ),
+        )
+        .limit(1);
+      const rank = { viewer: 0, editor: 1, owner: 2 } as const;
+      const role =
+        existing &&
+        rank[existing.role as keyof typeof rank] >
+          rank[invite.role as keyof typeof rank]
+          ? existing.role
+          : invite.role;
       await tx
         .insert(memberships)
-        .values({ userId: user, boardId: invite.boardId, role: invite.role })
+        .values({ userId: user, boardId: invite.boardId, role })
         .onConflictDoUpdate({
           target: [memberships.userId, memberships.boardId],
-          set: { role: invite.role },
+          set: { role },
         });
       await tx.delete(invitations).where(eq(invitations.id, invite.id));
-      return { boardId: invite.boardId, role: invite.role };
+      return { accepted: true, boardId: invite.boardId, role };
     });
   });
 }

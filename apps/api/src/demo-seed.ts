@@ -370,7 +370,9 @@ export function demoDueDate(now: Date, offsetDays: number | null): Date | null {
       now.getUTCFullYear(),
       now.getUTCMonth(),
       now.getUTCDate() + offsetDays,
-      18,
+      // Midday UTC keeps the viewer's local calendar date aligned with the
+      // intended offset across the widest range of timezones.
+      12,
     ),
   );
 }

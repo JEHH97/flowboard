@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
   createBoardLabelSchema,
@@ -110,6 +110,27 @@ export function registerBoardRoutes(app: FastifyInstance) {
     publish(boardId, { type: "label.created", label });
     return reply.code(201).send(label);
   });
+
+  app.delete(
+    "/boards/:boardId/labels/:labelId",
+    authenticate,
+    async (request, reply) => {
+      const { boardId, labelId } = request.params as {
+        boardId: string;
+        labelId: string;
+      };
+      await requireRole(userId(request), boardId, "delete");
+      const [deleted] = await db
+        .delete(boardLabels)
+        .where(
+          and(eq(boardLabels.id, labelId), eq(boardLabels.boardId, boardId)),
+        )
+        .returning({ id: boardLabels.id });
+      if (!deleted) throw notFound("Label not found");
+      publish(boardId, { type: "label.deleted", labelId });
+      return reply.code(204).send();
+    },
+  );
 
   app.patch("/boards/:boardId", authenticate, async (request) => {
     const { boardId } = request.params as { boardId: string };

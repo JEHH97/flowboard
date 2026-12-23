@@ -13,7 +13,7 @@ import {
   workspaces,
 } from "../db/schema.js";
 import { conflict, unauthorized } from "../errors.js";
-import { authenticate, parseBody, userId } from "../http/helpers.js";
+import { parseBody, userId } from "../http/helpers.js";
 import {
   createAuthTokens,
   insertRefreshSession,
@@ -110,7 +110,16 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     return { id: user.id, email: user.email, displayName: user.displayName };
   });
 
-  app.get("/auth/me", authenticate, async (request) => {
+  app.get("/auth/me", async (request, reply) => {
+    try {
+      await request.jwtVerify();
+    } catch {
+      // No session at all is a normal state for the bootstrap call, not an
+      // error worth a console 401. An expired access token with a refresh
+      // cookie still answers 401 so the client refreshes and retries.
+      if (!request.cookies.refresh_token) return reply.send(null);
+      throw unauthorized("Authentication required");
+    }
     const [user] = await db
       .select({
         id: users.id,

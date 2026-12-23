@@ -63,6 +63,19 @@ export async function buildApp(
   // Origin on cross-site POSTs, so reject origins outside the allowlist.
   // Requests without an Origin header (curl, tests, server-to-server) are
   // not browser-driven and keep working.
+  // Malformed ids in the path are a client error, not a Postgres 500.
+  const UUID_PARAMS = ["boardId", "cardId", "columnId", "labelId"];
+  const UUID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  app.addHook("preHandler", async (request) => {
+    const params = (request.params ?? {}) as Record<string, unknown>;
+    for (const name of UUID_PARAMS) {
+      const value = params[name];
+      if (typeof value === "string" && !UUID_PATTERN.test(value))
+        throw new ApiError(400, "BAD_REQUEST", `Invalid ${name}`);
+    }
+  });
+
   app.addHook("preHandler", async (request) => {
     if (!MUTATING_METHODS.has(request.method)) return;
     const origin = request.headers.origin;
@@ -87,7 +100,10 @@ export async function buildApp(
     cookie: { cookieName: "access_token", signed: false },
     sign: { expiresIn: "15m" },
   });
-  await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  // Generous global ceiling: a realtime board legitimately makes several
+  // requests per remote event and per client, and demo visitors may share
+  // an IP. Credential endpoints keep their own strict limit (10/5min).
+  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
   await app.register(websocket);
 
   app.get("/health", async () => ({ status: "ok" }));
