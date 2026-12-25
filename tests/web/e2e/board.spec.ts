@@ -444,3 +444,114 @@ test("activity panel updates live across contexts and filters per card", async (
         );
   await second.close();
 });
+
+test("comments with mentions update live across contexts", async ({
+  browser,
+  page,
+}) => {
+  const second = await browser.newPage();
+  const stamp = Date.now();
+  const body = `E2E comment ${stamp}`;
+  const editedBody = `E2E comment edited ${stamp}`;
+  const cardTitle = "Build realtime presence avatars with heartbeat";
+
+  await enterDemo(page);
+  await enterDemo(second);
+  await expect(page.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(second.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+
+  // The seeded conversation is on the card face and in the dialog.
+  const cardButton = page.getByRole("button", {
+    name: `Open card: ${cardTitle}`,
+  });
+  await expect(cardButton).toContainText("3");
+  await cardButton.click();
+  const dialog = page.getByRole("dialog", { name: "Edit card" });
+  const comments = dialog.getByLabel("Card comments");
+  await expect(comments.getByText("Presence heartbeat is in")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(comments.getByText("@Ana Torres")).toBeVisible();
+
+  await second.getByRole("button", { name: `Open card: ${cardTitle}` }).click();
+  const secondDialog = second.getByRole("dialog", { name: "Edit card" });
+  const secondComments = secondDialog.getByLabel("Card comments");
+  await expect(
+    secondComments.getByText("Presence heartbeat is in"),
+  ).toBeVisible({ timeout: 15000 });
+
+  // Compose with @ autocomplete (keyboard pick) and Ctrl+Enter to post.
+  const composer = comments.getByLabel("Write a comment");
+  await composer.fill(`${body} @May`);
+  const option = comments.getByRole("option", { name: /Maya Chen/ });
+  await expect(option).toBeVisible({ timeout: 15000 });
+  await expect(composer).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Enter");
+  await expect(composer).toHaveValue(`${body} @Maya Chen `);
+  await page.keyboard.press("Control+Enter");
+
+  // It appears in both open dialogs, mention highlighted, count up.
+  await expect(comments.getByText(body)).toBeVisible({ timeout: 15000 });
+  await expect(secondComments.getByText(body)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(secondComments.getByText("@Maya Chen")).toBeVisible();
+  await expect(
+    secondDialog
+      .getByLabel("Card activity")
+      .getByText(/Flowboard Demo commented on card/)
+      .first(),
+  ).toBeVisible({ timeout: 15000 });
+
+  // Card-face count follows in the second context too.
+  await second.keyboard.press("Escape");
+  await expect(secondDialog).toBeHidden();
+  await expect(
+    second.getByRole("button", { name: `Open card: ${cardTitle}` }),
+  ).toContainText("4");
+  await second.getByRole("button", { name: `Open card: ${cardTitle}` }).click();
+  await expect(secondComments.getByText(body)).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Edit own comment; the other dialog sees the edit and its mark.
+  await comments
+    .getByRole("button", { name: "Edit comment by Flowboard Demo" })
+    .last()
+    .click();
+  const editor = comments.getByLabel("Edit comment");
+  await editor.fill(editedBody);
+  await comments.getByRole("button", { name: "Save comment" }).click();
+  await expect(secondComments.getByText(editedBody)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    secondComments.getByText("edited", { exact: true }),
+  ).toBeVisible();
+
+  // Delete with inline confirmation; both dialogs and the face settle
+  // back to the seeded conversation, leaving the demo pristine.
+  await comments
+    .getByRole("button", { name: "Delete comment by Flowboard Demo" })
+    .last()
+    .click();
+  await expect(comments.getByText("Delete this comment?")).toBeVisible();
+  await comments
+    .getByRole("button", { name: "Delete comment", exact: true })
+    .click();
+  await expect(comments.getByText(editedBody)).toBeHidden({
+    timeout: 15000,
+  });
+  await expect(secondComments.getByText(editedBody)).toBeHidden({
+    timeout: 15000,
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(cardButton).toContainText("3");
+
+  await second.close();
+});

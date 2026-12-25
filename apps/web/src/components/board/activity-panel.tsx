@@ -195,7 +195,9 @@ export function useActivityFeed(
         (entry) =>
           entry.boardId === boardId &&
           (!cardId ||
-            (entry.entityType === "card" && entry.entityId === cardId)),
+            (entry.entityType === "card" && entry.entityId === cardId) ||
+            (entry.entityType === "comment" &&
+              entry.metadata.cardId === cardId)),
       ),
     [liveEntries, boardId, cardId],
   );

@@ -60,6 +60,7 @@ function toCard(card: EventCard): Card {
     dueDate:
       card.dueDate instanceof Date ? card.dueDate.toISOString() : card.dueDate,
     assigneeId: card.assigneeId,
+    commentCount: card.commentCount,
   };
 }
 
@@ -250,6 +251,30 @@ export function applyBoardEvent(
               ...card,
               labels: card.labels.filter((name) => name !== event.name),
             })),
+          })),
+        },
+      };
+    }
+    case "comment.created":
+    case "comment.updated":
+    case "comment.deleted": {
+      // The conversation itself lives in the dialog; board state only
+      // tracks the card-face total the event carries. A card inside
+      // its undo window stays hidden — never resurrect it for a count.
+      const cardId =
+        event.type === "comment.deleted" ? event.cardId : event.comment.cardId;
+      if (pendingIds.has(cardId)) return state;
+      return {
+        ...state,
+        board: {
+          ...board,
+          columns: board.columns.map((column) => ({
+            ...column,
+            cards: column.cards.map((card) =>
+              card.id === cardId
+                ? { ...card, commentCount: event.commentCount }
+                : card,
+            ),
           })),
         },
       };

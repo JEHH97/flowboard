@@ -3,21 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { toDateInputValue, type ActivityEntry } from "@flowboard/shared";
-import { ActivityFeedBody, useActivityFeed } from "./board/activity-panel";
-import Select from "./board/select";
+import CardCommentsSection, {
+  type LiveCommentEvent,
+} from "./board/card-comments";
+import {
+  CardActivitySection,
+  CardDescriptionSection,
+} from "./board/card-dialog-sections";
+import type { BoardLabel, BoardMember } from "./board/types";
 
-export type BoardMember = {
-  id: string;
-  email: string;
-  displayName: string;
-  role: string;
-};
-
-export type BoardLabel = {
-  id: string;
-  name: string;
-  color: string;
-};
+export type { BoardLabel, BoardMember };
 
 export type EditableCard = {
   id: string;
@@ -27,6 +22,7 @@ export type EditableCard = {
   assigneeId?: string | null;
   labels: string[];
   dueDate?: string | null;
+  commentCount?: number;
 };
 
 type CardChanges = {
@@ -37,10 +33,18 @@ type CardChanges = {
   dueDate: string | null;
 };
 
+/**
+ * Card dialog shell: title + save footer around three sections —
+ * Description, Comments and Activity. Card fields are read-only for
+ * viewers, but the comment composer stays open to every member.
+ */
 export default function CardDetailsDialog({
   card,
   boardId,
+  boardRole,
+  currentUser,
   liveActivity,
+  liveComments,
   members,
   labels,
   open,
@@ -51,10 +55,14 @@ export default function CardDetailsDialog({
   onSave,
   onCreateLabel,
   onDelete,
+  onCommentCount,
 }: {
   card: EditableCard | null;
   boardId: string | null;
+  boardRole: string;
+  currentUser: { id: string; displayName: string } | null;
   liveActivity: ActivityEntry[];
+  liveComments: LiveCommentEvent[];
   members: BoardMember[];
   labels: BoardLabel[];
   open: boolean;
@@ -65,6 +73,7 @@ export default function CardDetailsDialog({
   onSave: (changes: CardChanges) => Promise<void>;
   onCreateLabel: (name: string, color: string) => Promise<void>;
   onDelete?: () => void;
+  onCommentCount: (cardId: string, count: number) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -90,7 +99,6 @@ export default function CardDetailsDialog({
   }, [open]);
 
   const cardId = card?.id;
-  const activityFeed = useActivityFeed(boardId, cardId, liveActivity, open);
   useEffect(() => {
     setDirty(false);
   }, [cardId]);
@@ -160,7 +168,7 @@ export default function CardDetailsDialog({
     if (!dialog) return;
     const focusable = Array.from(
       dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
       ),
     ).filter((element) => element.offsetParent !== null);
     const first = focusable[0];
@@ -177,7 +185,7 @@ export default function CardDetailsDialog({
 
   return (
     <dialog
-      className="dialog-shell m-auto"
+      className="dialog-shell card-dialog-shell m-auto"
       ref={dialogRef}
       aria-labelledby="card-details-title"
       aria-describedby="card-details-description"
@@ -190,7 +198,7 @@ export default function CardDetailsDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <header className="flex items-start justify-between gap-4 px-6 pt-6">
+      <header className="flex items-start justify-between gap-4 px-5 pt-6 sm:px-6">
         <div>
           <p className="eyebrow">CARD DETAILS</p>
           <h2
@@ -210,10 +218,13 @@ export default function CardDetailsDialog({
         </button>
       </header>
       <p className="sr-only" id="card-details-description">
-        Edit the card title, description, assignee, labels, and due date.
+        Card description, comments and activity.{" "}
+        {readOnly
+          ? "Card fields are read-only for viewers, but you can comment."
+          : "Edit the card title, description, assignee, labels, and due date, or join the comments."}
       </p>
       <form
-        className="grid gap-4 px-6 pb-6"
+        className="grid gap-5 px-5 pb-6 sm:px-6"
         onSubmit={(event) => void submit(event)}
       >
         <label className="field-label">
@@ -233,130 +244,36 @@ export default function CardDetailsDialog({
             disabled={readOnly || saving}
           />
         </label>
-        <label className="field-label">
-          Description
-          <textarea
-            className="input resize-y"
-            aria-label="Card description"
-            value={description}
-            onChange={(event) => {
-              setDirty(true);
-              setDescription(event.target.value);
-            }}
-            maxLength={4000}
-            rows={3}
-            disabled={readOnly || saving}
-          />
-        </label>
-        <label className="field-label">
-          Assignee
-          <Select
-            wrapperClassName="w-full"
-            aria-label="Assignee"
-            value={assigneeId}
-            onChange={(event) => {
-              setDirty(true);
-              setAssigneeId(event.target.value);
-            }}
-            disabled={readOnly || saving}
-          >
-            <option value="">Unassigned</option>
-            {members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.displayName} · {member.role}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <fieldset className="field-label" disabled={readOnly || saving}>
-          <legend>Labels</legend>
-          <div className="flex flex-wrap gap-2">
-            {labels.map((label) => (
-              <label
-                className="flex cursor-pointer items-center gap-1.5"
-                key={label.id}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedLabels.includes(label.name)}
-                  onChange={() => toggleLabel(label.name)}
-                />
-                <span
-                  className="label-chip"
-                  style={
-                    { "--label-color": label.color } as React.CSSProperties
-                  }
-                >
-                  {label.name}
-                </span>
-              </label>
-            ))}
-            {labels.length === 0 && (
-              <span className="text-sm text-muted">No labels yet</span>
-            )}
-          </div>
-          {!readOnly && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label className="sr-only" htmlFor="new-label-name">
-                New label name
-              </label>
-              <input
-                id="new-label-name"
-                className="input !w-auto flex-1"
-                value={newLabel}
-                onChange={(event) => setNewLabel(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void createLabel();
-                  }
-                }}
-                placeholder="Create a label"
-                maxLength={32}
-              />
-              <label className="sr-only" htmlFor="new-label-color">
-                New label color
-              </label>
-              <input
-                id="new-label-color"
-                type="color"
-                aria-label="New label color"
-                value={newColor}
-                onChange={(event) => setNewColor(event.target.value)}
-              />
-              <button
-                className="btn btn-soft"
-                type="button"
-                disabled={!newLabel.trim() || creatingLabel}
-                onClick={() => void createLabel()}
-              >
-                {creatingLabel ? "Adding…" : "Create label"}
-              </button>
-            </div>
-          )}
-        </fieldset>
-        {labelError && (
-          <p
-            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
-            role="alert"
-          >
-            {labelError}
-          </p>
-        )}
-        <label className="field-label">
-          Due date
-          <input
-            aria-label="Due date"
-            className="input"
-            type="date"
-            value={dueDate}
-            onChange={(event) => {
-              setDirty(true);
-              setDueDate(event.target.value);
-            }}
-            disabled={readOnly || saving}
-          />
-        </label>
+        <CardDescriptionSection
+          description={description}
+          assigneeId={assigneeId}
+          selectedLabels={selectedLabels}
+          dueDate={dueDate}
+          members={members}
+          labels={labels}
+          readOnly={readOnly}
+          saving={saving}
+          newLabel={newLabel}
+          newColor={newColor}
+          creatingLabel={creatingLabel}
+          labelError={labelError}
+          onDescriptionChange={(value) => {
+            setDirty(true);
+            setDescription(value);
+          }}
+          onAssigneeChange={(value) => {
+            setDirty(true);
+            setAssigneeId(value);
+          }}
+          onToggleLabel={toggleLabel}
+          onDueDateChange={(value) => {
+            setDirty(true);
+            setDueDate(value);
+          }}
+          onNewLabelChange={setNewLabel}
+          onNewColorChange={setNewColor}
+          onCreateLabel={() => void createLabel()}
+        />
         {error && (
           <p
             className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
@@ -365,35 +282,55 @@ export default function CardDetailsDialog({
             {error}
           </p>
         )}
-        <section
-          aria-label="Card activity"
-          className="border-t border-line pt-4"
-        >
-          <h3 className="eyebrow mb-3">Activity</h3>
-          <div className="scrollbar-thin max-h-40 overflow-y-auto pr-1">
-            <ActivityFeedBody feed={activityFeed} filtered compact />
-          </div>
-        </section>
-        <footer className="sticky bottom-0 -mx-6 flex items-center gap-2 border-t border-line bg-raised px-6 py-3">
+        <CardCommentsSection
+          boardId={boardId}
+          cardId={card.id}
+          members={members}
+          currentUser={currentUser}
+          boardRole={boardRole}
+          liveEvents={liveComments}
+          enabled={open}
+          onCommentCount={onCommentCount}
+        />
+        <CardActivitySection
+          boardId={boardId}
+          cardId={cardId}
+          liveActivity={liveActivity}
+          open={open}
+        />
+        <footer className="sticky bottom-0 -mx-5 flex items-center gap-1.5 border-t border-line bg-raised px-5 py-3 sm:-mx-6 sm:gap-2 sm:px-6">
           {!readOnly && onDelete && (
             <button
-              className="btn mr-auto text-danger hover:bg-danger-soft"
+              className="btn mr-auto shrink-0 px-2.5 text-danger hover:bg-danger-soft sm:px-4"
               type="button"
+              aria-label="Delete card"
               onClick={onDelete}
             >
-              <Trash2 size={14} aria-hidden="true" /> Delete card
+              <Trash2 size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Delete card</span>
             </button>
           )}
-          <button className="btn btn-soft" type="button" onClick={onClose}>
+          <button
+            className="btn btn-soft ml-auto shrink-0 px-3 sm:px-4"
+            type="button"
+            onClick={onClose}
+          >
             Close
           </button>
           {!readOnly && (
             <button
-              className="btn btn-primary"
+              className="btn btn-primary shrink-0 px-3 sm:px-4"
               type="submit"
               disabled={saving || !title.trim()}
             >
-              {saving ? "Saving…" : "Save changes"}
+              {saving ? (
+                "Saving…"
+              ) : (
+                <>
+                  <span className="sm:hidden">Save</span>
+                  <span className="hidden sm:inline">Save changes</span>
+                </>
+              )}
             </button>
           )}
         </footer>

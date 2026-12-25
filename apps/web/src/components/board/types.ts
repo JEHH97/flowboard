@@ -8,6 +8,7 @@ export type Card = {
   labels: string[];
   dueDate?: string | null;
   assigneeId?: string | null;
+  commentCount?: number;
 };
 
 export type Column = {

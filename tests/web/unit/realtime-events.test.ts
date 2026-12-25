@@ -34,6 +34,7 @@ function baseState(): BoardEventState {
               order: 1024,
               version: 2,
               labels: ["Bug"],
+              commentCount: 2,
               dueDate: null,
               assigneeId: null,
             },
@@ -104,6 +105,7 @@ describe("applyBoardEvent", () => {
           assigneeId: null,
           dueDate: null,
           labels: ["Bug"],
+          commentCount: 2,
         },
         ordering: [
           {
@@ -137,6 +139,7 @@ describe("applyBoardEvent", () => {
           assigneeId: null,
           dueDate: null,
           labels: [],
+          commentCount: 0,
         },
       }),
       new Set([cardId]),
@@ -159,6 +162,7 @@ describe("applyBoardEvent", () => {
           assigneeId: null,
           dueDate: null,
           labels: [],
+          commentCount: 0,
         },
       }),
       new Set(),
@@ -191,5 +195,55 @@ describe("applyBoardEvent", () => {
     );
     expect(next.board?.name).toBe("Sprint 25");
     expect(next.boards[0]?.name).toBe("Sprint 25");
+  });
+
+  it("applies comment events to the card-face count only", () => {
+    const comment = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+      cardId,
+      boardId,
+      authorId: userId,
+      authorName: "Maya Chen",
+      body: "Looks good",
+      mentions: [],
+      createdAt: "2026-12-25T00:00:00.000Z",
+      updatedAt: "2026-12-25T00:00:00.000Z",
+      editedAt: null,
+    };
+    const created = applyBoardEvent(
+      baseState(),
+      event({ type: "comment.created", comment, commentCount: 3 }),
+      new Set(),
+    );
+    expect(created.board?.columns[0]?.cards[0]?.commentCount).toBe(3);
+    expect(created.board?.columns[0]?.cards[0]?.title).toBe("Card");
+
+    const deleted = applyBoardEvent(
+      created,
+      event({
+        type: "comment.deleted",
+        commentId: comment.id,
+        cardId,
+        commentCount: 2,
+      }),
+      new Set(),
+    );
+    expect(deleted.board?.columns[0]?.cards[0]?.commentCount).toBe(2);
+  });
+
+  it("never resurrects an undo-window card for a comment event", () => {
+    const state = baseState();
+    state.board!.columns[0]!.cards = [];
+    const next = applyBoardEvent(
+      state,
+      event({
+        type: "comment.deleted",
+        commentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+        cardId,
+        commentCount: 0,
+      }),
+      new Set([cardId]),
+    );
+    expect(next.board?.columns[0]?.cards).toHaveLength(0);
   });
 });

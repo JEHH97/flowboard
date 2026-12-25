@@ -1,0 +1,198 @@
+"use client";
+
+import type { ActivityEntry } from "@flowboard/shared";
+import { ActivityFeedBody, useActivityFeed } from "./activity-panel";
+import Select from "./select";
+import type { BoardLabel, BoardMember } from "./types";
+
+/**
+ * The card dialog's sections, split out of the dialog shell so each
+ * one owns its markup: Description (body + metadata), Comments
+ * (card-comments.tsx) and Activity (the per-card history).
+ */
+
+export function CardDescriptionSection({
+  description,
+  assigneeId,
+  selectedLabels,
+  dueDate,
+  members,
+  labels,
+  readOnly,
+  saving,
+  newLabel,
+  newColor,
+  creatingLabel,
+  labelError,
+  onDescriptionChange,
+  onAssigneeChange,
+  onToggleLabel,
+  onDueDateChange,
+  onNewLabelChange,
+  onNewColorChange,
+  onCreateLabel,
+}: {
+  description: string;
+  assigneeId: string;
+  selectedLabels: string[];
+  dueDate: string;
+  members: BoardMember[];
+  labels: BoardLabel[];
+  readOnly: boolean;
+  saving: boolean;
+  newLabel: string;
+  newColor: string;
+  creatingLabel: boolean;
+  labelError: string;
+  onDescriptionChange: (value: string) => void;
+  onAssigneeChange: (value: string) => void;
+  onToggleLabel: (labelName: string) => void;
+  onDueDateChange: (value: string) => void;
+  onNewLabelChange: (value: string) => void;
+  onNewColorChange: (value: string) => void;
+  onCreateLabel: () => void;
+}) {
+  return (
+    <section aria-label="Description" className="grid gap-4">
+      <h3 className="eyebrow">Description</h3>
+      <label className="field-label">
+        <span className="sr-only">Description</span>
+        <textarea
+          className="input resize-y"
+          aria-label="Card description"
+          placeholder={readOnly ? "No description." : "Add a description…"}
+          value={description}
+          onChange={(event) => onDescriptionChange(event.target.value)}
+          maxLength={4000}
+          rows={4}
+          disabled={readOnly || saving}
+        />
+      </label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="field-label">
+          Assignee
+          <Select
+            wrapperClassName="w-full"
+            aria-label="Assignee"
+            value={assigneeId}
+            onChange={(event) => onAssigneeChange(event.target.value)}
+            disabled={readOnly || saving}
+          >
+            <option value="">Unassigned</option>
+            {members.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.displayName} · {member.role}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="field-label">
+          Due date
+          <input
+            aria-label="Due date"
+            className="input"
+            type="date"
+            value={dueDate}
+            onChange={(event) => onDueDateChange(event.target.value)}
+            disabled={readOnly || saving}
+          />
+        </label>
+      </div>
+      <fieldset className="field-label" disabled={readOnly || saving}>
+        <legend>Labels</legend>
+        <div className="flex flex-wrap gap-2">
+          {labels.map((label) => (
+            <label
+              className="flex cursor-pointer items-center gap-1.5"
+              key={label.id}
+            >
+              <input
+                type="checkbox"
+                checked={selectedLabels.includes(label.name)}
+                onChange={() => onToggleLabel(label.name)}
+              />
+              <span
+                className="label-chip"
+                style={{ "--label-color": label.color } as React.CSSProperties}
+              >
+                {label.name}
+              </span>
+            </label>
+          ))}
+          {labels.length === 0 && (
+            <span className="text-sm text-muted">No labels yet</span>
+          )}
+        </div>
+        {!readOnly && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor="new-label-name">
+              New label name
+            </label>
+            <input
+              id="new-label-name"
+              className="input !w-auto min-w-40 flex-1"
+              value={newLabel}
+              onChange={(event) => onNewLabelChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  onCreateLabel();
+                }
+              }}
+              placeholder="Create a label"
+              maxLength={32}
+            />
+            <label className="sr-only" htmlFor="new-label-color">
+              New label color
+            </label>
+            <input
+              id="new-label-color"
+              type="color"
+              aria-label="New label color"
+              value={newColor}
+              onChange={(event) => onNewColorChange(event.target.value)}
+            />
+            <button
+              className="btn btn-soft"
+              type="button"
+              disabled={!newLabel.trim() || creatingLabel}
+              onClick={onCreateLabel}
+            >
+              {creatingLabel ? "Adding…" : "Create label"}
+            </button>
+          </div>
+        )}
+      </fieldset>
+      {labelError && (
+        <p
+          className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
+          role="alert"
+        >
+          {labelError}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function CardActivitySection({
+  boardId,
+  cardId,
+  liveActivity,
+  open,
+}: {
+  boardId: string | null;
+  cardId: string | undefined;
+  liveActivity: ActivityEntry[];
+  open: boolean;
+}) {
+  const feed = useActivityFeed(boardId, cardId, liveActivity, open);
+  return (
+    <section aria-label="Card activity" className="border-t border-line pt-5">
+      <h3 className="eyebrow mb-3">Activity</h3>
+      <div className="scrollbar-thin max-h-48 overflow-y-auto pr-1">
+        <ActivityFeedBody feed={feed} filtered compact />
+      </div>
+    </section>
+  );
+}
