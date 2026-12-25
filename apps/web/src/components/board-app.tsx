@@ -779,7 +779,13 @@ export default function BoardApp() {
         current && current.id === boardId
           ? {
               ...current,
-              columns: [...current.columns, { ...created, cards: [] }],
+              // The realtime echo may land before this response; the
+              // column must exist exactly once either way.
+              columns: current.columns.some(
+                (column) => column.id === created.id,
+              )
+                ? current.columns
+                : [...current.columns, { ...created, cards: [] }],
             }
           : current,
       );
@@ -899,7 +905,8 @@ export default function BoardApp() {
           ? {
               ...current,
               columns: current.columns.map((item) =>
-                item.id === column.id
+                item.id === column.id &&
+                !item.cards.some((card) => card.id === created.id)
                   ? { ...item, cards: [...item.cards, created] }
                   : item,
               ),
