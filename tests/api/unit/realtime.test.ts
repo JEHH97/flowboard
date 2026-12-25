@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
-import { RealtimeHub } from "./services/realtime.js";
+import { loadConfig } from "@api/config";
+import { RealtimeHub } from "@api/services/realtime";
 
 const silentLogger = {
   info: () => undefined,

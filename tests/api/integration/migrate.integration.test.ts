@@ -3,13 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { runMigrations } from "./migrate.js";
+import { runMigrations } from "@api/db/migrate";
 
 const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const migrationsDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../migrations",
+  "../../../apps/api/migrations",
 );
 
 function urlFor(database: string): string {

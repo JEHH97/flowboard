@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveInOrder, orderBetween, rebalance } from "./ordering.js";
+import { moveInOrder, orderBetween, rebalance } from "@shared/domain/ordering";
 
 describe("fractional ordering", () => {
   it("creates start, end, and midpoint positions", () => {

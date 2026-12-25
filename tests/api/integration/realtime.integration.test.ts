@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { buildApp } from "./app.js";
-import { loadConfig } from "./config.js";
-import { db } from "./db/index.js";
-import { memberships } from "./db/schema.js";
-import { RealtimeHub } from "./services/realtime.js";
+import { buildApp } from "@api/app";
+import { loadConfig } from "@api/config";
+import { db } from "@api/db/index";
+import { memberships } from "@api/db/schema";
+import { RealtimeHub } from "@api/services/realtime";
 
 const databaseReady = Boolean(process.env.DATABASE_URL);
 const redisUrl = process.env.REDIS_TEST_URL;

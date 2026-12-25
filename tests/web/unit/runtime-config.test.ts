@@ -3,7 +3,7 @@ import {
   getApiProxyUrl,
   getWebSocketBaseUrl,
   proxyApiRequest,
-} from "./runtime-config";
+} from "@web/lib/runtime-config";
 
 describe("runtime deployment configuration", () => {
   it("reads the WebSocket URL from runtime environment values", () => {

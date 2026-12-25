@@ -4,7 +4,7 @@ import {
   applyBoardEvent,
   decideSeq,
   type BoardEventState,
-} from "./realtime-events";
+} from "@web/components/board/realtime-events";
 
 const boardId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const columnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

@@ -55,7 +55,7 @@ scripts/in-dev npm ci
 scripts/in-dev npm run check
 ```
 
-`check` runs the restricted-content scan, lint, typecheck, unit and database integration tests with domain coverage thresholds, then production builds. To exercise browser flows while the Compose stack is running:
+`check` runs the restricted-content scan, lint, typecheck, unit and database integration tests with domain coverage thresholds, then production builds. All tests are centralised under [`tests/`](tests/README.md) (`api/unit`, `api/integration`, `web/unit`, `web/e2e`, `shared/unit`), out of the runtime code and out of the production images; `npm run test:unit` and `npm run test:integration` run each group. To exercise browser flows while the Compose stack is running:
 
 ```sh
 scripts/in-dev npx playwright install chromium

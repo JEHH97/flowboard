@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import { loadConfig } from "@api/config";
 
 const strong = "a".repeat(48);
 const strongRefresh = "b".repeat(48);

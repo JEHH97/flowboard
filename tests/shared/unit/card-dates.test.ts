@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOverdue, toDateInputValue } from "./card-dates.js";
+import { isOverdue, toDateInputValue } from "@shared/domain/card-dates";
 
 describe("card due dates", () => {
   // Local-calendar semantics: construct dates in local time so the test
