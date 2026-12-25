@@ -22,6 +22,7 @@ import {
 import {
   boardEventSchema,
   isOverdue,
+  type ActivityEntry,
   type SequencedBoardEvent,
 } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
@@ -31,6 +32,7 @@ import AuthScreen from "./board/auth-screen";
 import { CardFace } from "./board/card-item";
 import BoardColumn from "./board/column";
 import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
+import ActivityPanel from "./board/activity-panel";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
 import GhostColumn from "./board/ghost-column";
 import Toasts, { BoardSkeleton } from "./board/toasts";
@@ -115,6 +117,10 @@ export default function BoardApp() {
     null,
   );
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  // Activity entries seen on the realtime stream this session; the
+  // panel and card dialog merge them over their fetched pages.
+  const [liveActivity, setLiveActivity] = useState<ActivityEntry[]>([]);
 
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
@@ -293,6 +299,15 @@ export default function BoardApp() {
     });
   }, []);
 
+  const captureActivity = useCallback((event: SequencedBoardEvent) => {
+    if (event.type !== "activity.created") return;
+    setLiveActivity((current) =>
+      current.some((entry) => entry.id === event.activity.id)
+        ? current
+        : [event.activity, ...current].slice(0, 100),
+    );
+  }, []);
+
   const applySequencedEvent = useCallback(
     (event: SequencedBoardEvent) => {
       if (boardRef.current?.id !== event.boardId) return;
@@ -325,9 +340,10 @@ export default function BoardApp() {
         new Set(pendingDeletes.current.keys()),
       );
       lastSeqRef.current = { boardId: event.boardId, seq: event.seq };
+      captureActivity(event);
       commitEventState(next);
     },
-    [commitEventState, scheduleReload],
+    [captureActivity, commitEventState, scheduleReload],
   );
 
   const drainEventQueue = useCallback(() => {
@@ -357,9 +373,10 @@ export default function BoardApp() {
         new Set(pendingDeletes.current.keys()),
       );
       lastSeqRef.current = { boardId, seq: event.seq };
+      captureActivity(event);
       commitEventState(next);
     }
-  }, [commitEventState, scheduleReload]);
+  }, [captureActivity, commitEventState, scheduleReload]);
   drainQueueRef.current = drainEventQueue;
 
   // ---- Deferred deletions with undo --------------------------------------
@@ -708,6 +725,7 @@ export default function BoardApp() {
     setConnected(false);
     setSelectedCard(null);
     setBoardMenuOpen(false);
+    setActivityOpen(false);
     lastSeqRef.current = null;
     eventQueueRef.current = [];
     resyncingRef.current = false;
@@ -1321,6 +1339,7 @@ export default function BoardApp() {
             onSelectBoard={selectBoard}
             onNewBoard={() => setBoardDialog("create")}
             onInvite={() => setInviteOpen(true)}
+            onOpenActivity={() => setActivityOpen(true)}
             onToggleTheme={toggleTheme}
             onLogout={() => void logout()}
           />
@@ -1459,8 +1478,17 @@ export default function BoardApp() {
         </section>
       </main>
 
+      <ActivityPanel
+        boardId={board?.id ?? null}
+        boardName={board?.name ?? ""}
+        open={activityOpen && board !== null}
+        liveEntries={liveActivity}
+        onClose={() => setActivityOpen(false)}
+      />
       <CardDetailsDialog
         card={selectedCard}
+        boardId={board?.id ?? null}
+        liveActivity={liveActivity}
         members={members}
         labels={labels}
         open={selectedCard !== null}

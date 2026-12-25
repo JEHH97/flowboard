@@ -254,6 +254,10 @@ export function applyBoardEvent(
         },
       };
     }
+    case "activity.created":
+      // Board state is untouched; the activity panel merges the entry
+      // from the same sequenced stream (see board-app).
+      return state;
     case "member.joined": {
       const members = [
         ...state.members.filter((member) => member.id !== event.member.id),
