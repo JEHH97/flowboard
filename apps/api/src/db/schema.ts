@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
   jsonb,
+  boolean,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
@@ -250,5 +251,43 @@ export const commentMentions = pgTable(
   (table) => [
     primaryKey({ columns: [table.commentId, table.userId] }),
     index("comment_mentions_user_idx").on(table.userId),
+  ],
+);
+
+export const checklistItems = pgTable(
+  "checklist_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    // Denormalised from the card's column so board-scoped progress
+    // aggregates never join through columns (same as card_comments).
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    title: text("title").notNull(),
+    done: boolean("done").notNull().default(false),
+    // Who completed the item; history survives account deletion.
+    doneBy: uuid("done_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    order: doublePrecision("order").notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("checklist_items_card_order_idx").on(
+      table.cardId,
+      table.order.asc(),
+      table.id.asc(),
+    ),
+    index("checklist_items_board_idx").on(table.boardId),
   ],
 );

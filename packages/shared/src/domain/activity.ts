@@ -132,6 +132,56 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
         subject: title,
         detail: null,
       };
+    case "checklist.created":
+      return {
+        actor,
+        lead: "added checklist item",
+        subject: text(entry, "itemTitle"),
+        detail: title ? `to ${title}` : null,
+      };
+    case "checklist.completed":
+    case "checklist.reopened": {
+      const done = entry.metadata.checklistDone;
+      const total = entry.metadata.checklistTotal;
+      const progress =
+        typeof done === "number" && typeof total === "number" && total > 0
+          ? `${done}/${total}`
+          : null;
+      return {
+        actor,
+        lead:
+          entry.action === "checklist.completed"
+            ? "completed checklist item"
+            : "reopened checklist item",
+        subject: text(entry, "itemTitle"),
+        detail:
+          [title ? `on ${title}` : null, progress]
+            .filter(Boolean)
+            .join(" \u00b7 ") || null,
+      };
+    }
+    case "checklist.updated": {
+      const previous = text(entry, "previousItemTitle");
+      const itemTitle = text(entry, "itemTitle");
+      return {
+        actor,
+        lead: "renamed checklist item",
+        subject: previous ?? itemTitle,
+        detail:
+          previous && itemTitle && previous !== itemTitle
+            ? `to ${itemTitle}`
+            : title
+              ? `on ${title}`
+              : null,
+      };
+    }
+    case "checklist.deleted":
+      return {
+        actor,
+        lead: "removed checklist item",
+        subject: text(entry, "itemTitle"),
+        detail: title ? `from ${title}` : null,
+      };
     case "member.joined":
       return {
         actor: text(entry, "memberName") ?? actor,

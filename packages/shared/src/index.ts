@@ -4,3 +4,4 @@ export * from "./domain/authorization.js";
 export * from "./domain/card-dates.js";
 export * from "./domain/activity.js";
 export * from "./domain/comments.js";
+export * from "./domain/checklist.js";

@@ -108,6 +108,80 @@ export const commentRecordSchema = z.object({
 export type CommentMention = z.infer<typeof commentMentionSchema>;
 export type CommentRecord = z.infer<typeof commentRecordSchema>;
 
+/** Hard caps shared by the API, the composer and the DB check. */
+export const CHECKLIST_TITLE_MAX_LENGTH = 200;
+/**
+ * Anti-abuse ceiling for the public demo: one card can hold at most
+ * this many checklist items. Generous for real acceptance criteria,
+ * small enough that a shared demo account cannot flood a board.
+ */
+export const CHECKLIST_MAX_ITEMS = 50;
+
+const checklistTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(CHECKLIST_TITLE_MAX_LENGTH);
+export const createChecklistItemSchema = z.object({
+  title: checklistTitleSchema,
+});
+export const updateChecklistItemSchema = z
+  .object({
+    title: checklistTitleSchema.optional(),
+    done: z.boolean().optional(),
+    // Optimistic concurrency, same contract as cards: a stale dialog
+    // toggling or renaming gets a 409 instead of silently overwriting.
+    version: z.number().int().min(1),
+  })
+  .refine((value) => value.title !== undefined || value.done !== undefined, {
+    message: "Nothing to update",
+  });
+export const moveChecklistItemSchema = z
+  .object({
+    version: z.number().int().min(1),
+    beforeItemId: z.string().uuid().nullable().optional(),
+    afterItemId: z.string().uuid().nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      !value.beforeItemId ||
+      !value.afterItemId ||
+      value.beforeItemId !== value.afterItemId,
+    { message: "beforeItemId and afterItemId must differ" },
+  );
+export type CreateChecklistItem = z.infer<typeof createChecklistItemSchema>;
+export type UpdateChecklistItem = z.infer<typeof updateChecklistItemSchema>;
+export type MoveChecklistItem = z.infer<typeof moveChecklistItemSchema>;
+
+export const checklistItemRecordSchema = z.object({
+  id: z.string().uuid(),
+  cardId: z.string().uuid(),
+  boardId: z.string().uuid(),
+  title: z.string().max(CHECKLIST_TITLE_MAX_LENGTH),
+  done: z.boolean(),
+  doneBy: z.string().uuid().nullable(),
+  doneByName: z.string().max(100).nullable(),
+  doneAt: z.string().datetime().nullable(),
+  order: z.number(),
+  version: z.number().int().min(1),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type ChecklistItemRecord = z.infer<typeof checklistItemRecordSchema>;
+
+/**
+ * The whole checklist of one card plus its progress. Mutations return
+ * this (never a bare item) so clients always hold exact versions and
+ * ordering after a server rebalance.
+ */
+export const checklistStateSchema = z.object({
+  cardId: z.string().uuid(),
+  items: z.array(checklistItemRecordSchema),
+  checklistDone: z.number().int().min(0),
+  checklistTotal: z.number().int().min(0),
+});
+export type ChecklistState = z.infer<typeof checklistStateSchema>;
+
 export const inviteSchema = z.object({
   email: z.string().email().max(254),
   role: z.enum(["editor", "viewer"]),
@@ -123,6 +197,8 @@ const cardRecordSchema = z.object({
   dueDate: z.union([z.string().datetime(), z.date()]).nullable(),
   labels: z.array(z.string()),
   commentCount: z.number().int().min(0),
+  checklistDone: z.number().int().min(0),
+  checklistTotal: z.number().int().min(0),
 });
 const columnRecordSchema = z.object({
   id: z.string().uuid(),
@@ -160,6 +236,11 @@ export const activityActionSchema = z.enum([
   "comment.created",
   "comment.updated",
   "comment.deleted",
+  "checklist.created",
+  "checklist.completed",
+  "checklist.reopened",
+  "checklist.updated",
+  "checklist.deleted",
 ]);
 export const activityEntityTypeSchema = z.enum([
   "card",
@@ -168,6 +249,7 @@ export const activityEntityTypeSchema = z.enum([
   "label",
   "member",
   "comment",
+  "checklist",
 ]);
 /**
  * Metadata is a render snapshot taken at mutation time (titles, column
@@ -331,6 +413,19 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     commentId: z.string().uuid(),
     cardId: z.string().uuid(),
     commentCount: z.number().int().min(0),
+  }),
+
+  // Phase 3c (additive, still v2): every checklist mutation carries
+  // the card's full item list plus progress, so an open dialog and
+  // the card face update incrementally from the same sequenced
+  // stream — one event shape for create/toggle/rename/move/delete.
+  z.object({
+    ...sequenced,
+    type: z.literal("checklist.updated"),
+    cardId: z.string().uuid(),
+    items: z.array(checklistItemRecordSchema),
+    checklistDone: z.number().int().min(0),
+    checklistTotal: z.number().int().min(0),
   }),
   // Phase 3a (additive, still v2): every recorded mutation is followed
   // by its activity entry as the next sequenced event, so open panels

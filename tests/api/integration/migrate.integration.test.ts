@@ -47,10 +47,11 @@ suite("database migrations", () => {
         "0003_phase2_realtime.sql",
         "0004_phase3_activity.sql",
         "0005_phase3_comments.sql",
+        "0006_phase3_checklists.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(5);
+      expect(second.skipped).toHaveLength(6);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
@@ -64,6 +65,9 @@ suite("database migrations", () => {
          WHERE table_schema = 'public'`,
       );
       expect(tables.rows.map((row) => row.table_name)).toContain("card_labels");
+      expect(tables.rows.map((row) => row.table_name)).toContain(
+        "checklist_items",
+      );
     } finally {
       await pool.end();
     }
