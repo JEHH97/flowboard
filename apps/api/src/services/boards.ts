@@ -20,6 +20,8 @@ export interface LoadedBoard {
   workspaceId: string;
   name: string;
   createdAt: Date;
+  /** Board event sequence at snapshot time; clients resync on gaps. */
+  realtimeSeq: number;
   role: BoardRole;
   columns: BoardColumn[];
 }

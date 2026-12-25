@@ -17,9 +17,12 @@ import { registerCardRoutes } from "./routes/cards.js";
 import { registerColumnRoutes } from "./routes/columns.js";
 import { registerInviteRoutes } from "./routes/invites.js";
 import { registerLiveRoutes } from "./routes/live.js";
+import { RealtimeHub } from "./services/realtime.js";
 
 export interface BuildAppOptions {
   config?: ApiConfig;
+  /** Test seam: inject a hub with short presence TTLs / fixed instance id. */
+  realtimeHub?: RealtimeHub;
 }
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -106,11 +109,19 @@ export async function buildApp(
   await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
   await app.register(websocket);
 
+  // Realtime hub: in-memory single-instance by default, Redis pub/sub +
+  // presence when REDIS_URL is set. Started before routes so a
+  // REDIS_REQUIRED deployment fails fast instead of serving degraded.
+  const realtime = options.realtimeHub ?? new RealtimeHub(config, app.log);
+  await realtime.start();
+  app.addHook("onClose", async () => {
+    await realtime.close();
+  });
+
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/ready", async (_request, reply) => {
     try {
       await db.execute(sql`select 1`);
-      return { status: "ready" };
     } catch {
       return reply.code(503).send({
         error: "Database is not ready",
@@ -118,14 +129,27 @@ export async function buildApp(
         requestId: _request.id,
       });
     }
+    const status = realtime.status();
+    // Redis is optional: a degraded/disconnected optional Redis must
+    // not take the one-instance demo out of rotation, so readiness
+    // stays green and reports the mode. Only a deployment that opted
+    // into REDIS_REQUIRED drains when Redis drops mid-run.
+    if (config.redisRequired && status.redis !== "connected")
+      return reply.code(503).send({
+        error: "Realtime Redis is not connected",
+        code: "NOT_READY",
+        requestId: _request.id,
+        realtime: status,
+      });
+    return { status: "ready", realtime: status };
   });
 
   registerAuthRoutes(app, config);
-  registerBoardRoutes(app);
-  registerColumnRoutes(app);
-  registerCardRoutes(app);
-  registerInviteRoutes(app, config);
-  registerLiveRoutes(app, config);
+  registerBoardRoutes(app, realtime);
+  registerColumnRoutes(app, realtime);
+  registerCardRoutes(app, realtime);
+  registerInviteRoutes(app, config, realtime);
+  registerLiveRoutes(app, config, realtime);
 
   return app;
 }

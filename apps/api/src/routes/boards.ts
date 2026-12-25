@@ -16,9 +16,16 @@ import {
   userId,
 } from "../http/helpers.js";
 import { createBoardForUser, loadBoard } from "../services/boards.js";
-import { publish } from "../services/realtime.js";
+import {
+  allocateBoardSeq,
+  sequencedEvent,
+  type RealtimeHub,
+} from "../services/realtime.js";
 
-export function registerBoardRoutes(app: FastifyInstance) {
+export function registerBoardRoutes(
+  app: FastifyInstance,
+  realtime: RealtimeHub,
+) {
   app.post(
     "/boards/:boardId/live-ticket",
     authenticate,
@@ -101,17 +108,25 @@ export function registerBoardRoutes(app: FastifyInstance) {
       request.body,
       "Invalid label",
     );
-    await requireRole(userId(request), boardId, "create");
-    const [label] = await db
-      .insert(boardLabels)
-      .values({ boardId, ...parsed })
-      .onConflictDoUpdate({
-        target: [boardLabels.boardId, boardLabels.name],
-        set: { color: parsed.color },
-      })
-      .returning();
-    if (!label) throw new Error("Could not save label");
-    publish(boardId, { type: "label.created", label });
+    const actor = userId(request);
+    await requireRole(actor, boardId, "create");
+    const { label, seq } = await db.transaction(async (tx) => {
+      const [label] = await tx
+        .insert(boardLabels)
+        .values({ boardId, ...parsed })
+        .onConflictDoUpdate({
+          target: [boardLabels.boardId, boardLabels.name],
+          set: { color: parsed.color },
+        })
+        .returning();
+      if (!label) throw new Error("Could not save label");
+      const seq = await allocateBoardSeq(tx, boardId);
+      if (seq === null) throw notFound("Board not found");
+      return { label, seq };
+    });
+    await realtime.publish(
+      sequencedEvent(boardId, seq, actor, { type: "label.created", label }),
+    );
     return reply.code(201).send(label);
   });
 
@@ -123,15 +138,27 @@ export function registerBoardRoutes(app: FastifyInstance) {
         boardId: string;
         labelId: string;
       };
-      await requireRole(userId(request), boardId, "delete-board");
-      const [deleted] = await db
-        .delete(boardLabels)
-        .where(
-          and(eq(boardLabels.id, labelId), eq(boardLabels.boardId, boardId)),
-        )
-        .returning({ id: boardLabels.id });
-      if (!deleted) throw notFound("Label not found");
-      publish(boardId, { type: "label.deleted", labelId });
+      const actor = userId(request);
+      await requireRole(actor, boardId, "delete-board");
+      const { deleted, seq } = await db.transaction(async (tx) => {
+        const [deleted] = await tx
+          .delete(boardLabels)
+          .where(
+            and(eq(boardLabels.id, labelId), eq(boardLabels.boardId, boardId)),
+          )
+          .returning({ id: boardLabels.id, name: boardLabels.name });
+        if (!deleted) throw notFound("Label not found");
+        const seq = await allocateBoardSeq(tx, boardId);
+        if (seq === null) throw notFound("Board not found");
+        return { deleted, seq };
+      });
+      await realtime.publish(
+        sequencedEvent(boardId, seq, actor, {
+          type: "label.deleted",
+          labelId,
+          name: deleted.name,
+        }),
+      );
       return reply.code(204).send();
     },
   );
@@ -143,26 +170,47 @@ export function registerBoardRoutes(app: FastifyInstance) {
       request.body,
       "Invalid board update",
     );
-    await requireRole(userId(request), boardId, "update");
-    const [board] = await db
-      .update(boards)
-      .set(parsed)
-      .where(eq(boards.id, boardId))
-      .returning();
-    if (!board) throw notFound("Board not found");
-    publish(boardId, { type: "board.updated", board });
+    const actor = userId(request);
+    await requireRole(actor, boardId, "update");
+    const { board, seq } = await db.transaction(async (tx) => {
+      const [board] = await tx
+        .update(boards)
+        .set(parsed)
+        .where(eq(boards.id, boardId))
+        .returning();
+      if (!board) throw notFound("Board not found");
+      const seq = await allocateBoardSeq(tx, boardId);
+      if (seq === null) throw notFound("Board not found");
+      return { board, seq };
+    });
+    await realtime.publish(
+      sequencedEvent(boardId, seq, actor, {
+        type: "board.updated",
+        board: { id: board.id, name: board.name },
+      }),
+    );
     return board;
   });
 
   app.delete("/boards/:boardId", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
-    await requireRole(userId(request), boardId, "delete-board");
-    const [board] = await db
-      .delete(boards)
-      .where(eq(boards.id, boardId))
-      .returning({ id: boards.id });
-    if (!board) throw notFound("Board not found");
-    publish(boardId, { type: "board.deleted", boardId });
+    const actor = userId(request);
+    await requireRole(actor, boardId, "delete-board");
+    const seq = await db.transaction(async (tx) => {
+      // Allocate before the row disappears so the deletion event still
+      // carries the next sequence for connected clients.
+      const seq = await allocateBoardSeq(tx, boardId);
+      if (seq === null) throw notFound("Board not found");
+      const [board] = await tx
+        .delete(boards)
+        .where(eq(boards.id, boardId))
+        .returning({ id: boards.id });
+      if (!board) throw notFound("Board not found");
+      return seq;
+    });
+    await realtime.publish(
+      sequencedEvent(boardId, seq, actor, { type: "board.deleted" }),
+    );
     return reply.code(204).send();
   });
 }

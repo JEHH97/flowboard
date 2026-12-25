@@ -44,10 +44,11 @@ suite("database migrations", () => {
       expect(first.applied).toEqual([
         "0001_init.sql",
         "0002_phase0_stabilization.sql",
+        "0003_phase2_realtime.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(2);
+      expect(second.skipped).toHaveLength(3);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns

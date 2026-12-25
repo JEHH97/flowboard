@@ -13,6 +13,7 @@ import {
   users,
   workspaces,
 } from "./db/schema.js";
+import { allocateBoardSeq } from "./services/realtime.js";
 
 export const DEMO_EMAIL = "demo@flowboard.dev";
 export const DEMO_BOARD_NAME = "Sprint 24 · Plataforma";
@@ -756,6 +757,11 @@ export async function seedDemoSprint(options: {
       if (links.length)
         await tx.insert(cardLabels).values(links).onConflictDoNothing();
     }
+
+    // The seed rewrites canonical rows outside the event stream; bump
+    // the board sequence so connected clients detect the change as a
+    // gap/hello mismatch and resync instead of keeping stale dates.
+    await allocateBoardSeq(tx, boardId);
 
     // Report what is actually in the database, not the dataset constants:
     // rows skipped over stable-id conflicts must not inflate the log.

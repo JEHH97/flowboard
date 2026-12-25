@@ -5,6 +5,7 @@ import {
   uuid,
   doublePrecision,
   integer,
+  bigint,
   primaryKey,
   index,
   uniqueIndex,
@@ -33,6 +34,9 @@ export const boards = pgTable(
       .notNull(),
     name: text("name").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    realtimeSeq: bigint("realtime_seq", { mode: "number" })
+      .notNull()
+      .default(0),
   },
   (table) => [index("boards_workspace_id_idx").on(table.workspaceId)],
 );
@@ -140,4 +144,16 @@ export const refreshSessions = pgTable(
     revokedAt: timestamp("revoked_at"),
   },
   (table) => [index("refresh_sessions_user_id_idx").on(table.userId)],
+);
+
+export const consumedSocketTickets = pgTable(
+  "consumed_socket_tickets",
+  {
+    jti: uuid("jti").primaryKey(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    consumedAt: timestamp("consumed_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (table) => [index("consumed_socket_tickets_expires_idx").on(table.expiresAt)],
 );

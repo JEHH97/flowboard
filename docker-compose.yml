@@ -26,6 +26,10 @@ services:
       DEMO_PASSWORD: flowboard-demo-password
       RUN_SEED: "true"
       PORT: 4000
+      # Optional multi-instance realtime. Empty = in-memory fallback.
+      # With the redis profile: REDIS_URL=redis://redis:6379
+      REDIS_URL: ${REDIS_URL:-}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
     ports:
       - "4000:4000"
     healthcheck:
@@ -40,6 +44,54 @@ services:
       start_period: 10s
     depends_on:
       db:
+        condition: service_healthy
+  # Optional: only starts with `--profile redis`. The default stack
+  # (one API instance, like the hosted demo) never needs it.
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  # Optional second API instance for proving cross-instance realtime:
+  #   docker compose --profile redis --profile scale up --build
+  # Clients on :4000 and :4001 share boards through Redis.
+  api2:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["scale"]
+    environment:
+      DATABASE_URL: postgres://flowboard:flowboard@db:5432/flowboard
+      JWT_SECRET: local-flowboard-access-secret-change-this
+      REFRESH_TOKEN_SECRET: local-flowboard-refresh-secret-change-this
+      WEB_ORIGIN: http://localhost:3001
+      DEMO_PASSWORD: flowboard-demo-password
+      RUN_SEED: "false"
+      PORT: 4000
+      REDIS_URL: redis://redis:6379
+      REDIS_REQUIRED: "true"
+    ports:
+      - "4001:4000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'node -e "fetch(''http://127.0.0.1:4000/ready'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
   web:
     build:
