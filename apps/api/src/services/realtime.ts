@@ -86,13 +86,17 @@ function dedupePresence(users: PresenceUser[]): PresenceUser[] {
 export async function allocateBoardSeq(
   executor: Executor,
   boardId: string,
+  count = 1,
 ): Promise<number | null> {
   const [row] = await executor
     .update(boards)
-    .set({ realtimeSeq: sql`${boards.realtimeSeq} + 1` })
+    .set({ realtimeSeq: sql`${boards.realtimeSeq} + ${count}` })
     .where(eq(boards.id, boardId))
     .returning({ seq: boards.realtimeSeq });
-  return row?.seq ?? null;
+  // With count > 1 the caller owns the whole consecutive block
+  // [returned, returned + count - 1] (Phase 3a: mutation event first,
+  // its activity.created event immediately after, no gaps either way).
+  return row ? row.seq - count + 1 : null;
 }
 
 export function sequencedEvent(

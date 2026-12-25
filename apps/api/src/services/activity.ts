@@ -1,0 +1,158 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import type {
+  ActivityAction,
+  ActivityEntityType,
+  ActivityEntry,
+  ActivityMetadata,
+  ActivityPage,
+  BoardMutationEvent,
+} from "@flowboard/shared";
+import { db, type Executor } from "../db/index.js";
+import { boardActivity, users } from "../db/schema.js";
+import { badRequest } from "../errors.js";
+import { sequencedEvent, type RealtimeHub } from "./realtime.js";
+
+export interface RecordActivityInput {
+  boardId: string;
+  actorId: string | null;
+  entityType: ActivityEntityType;
+  entityId: string;
+  action: ActivityAction;
+  metadata: ActivityMetadata;
+  /** Seq reserved for the activity.created event (mutation seq + 1). */
+  seq: number;
+}
+
+type ActivityRow = typeof boardActivity.$inferSelect;
+
+export function toActivityEntry(row: ActivityRow): ActivityEntry {
+  return {
+    id: row.id,
+    boardId: row.boardId,
+    actorId: row.actorId,
+    actorName: row.actorName,
+    entityType: row.entityType as ActivityEntityType,
+    entityId: row.entityId,
+    action: row.action as ActivityAction,
+    metadata: row.metadata ?? {},
+    seq: row.seq,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Writes the activity row inside the mutation transaction. A rollback
+ * therefore leaves no phantom entry, and the row only becomes visible
+ * when the mutation itself commits. The actor's display name is
+ * snapshotted so history renders without joins and survives renames.
+ */
+export async function recordActivity(
+  executor: Executor,
+  input: RecordActivityInput,
+): Promise<ActivityEntry> {
+  let actorName: string | null = null;
+  if (input.actorId) {
+    const [actor] = await executor
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, input.actorId))
+      .limit(1);
+    actorName = actor?.displayName ?? null;
+  }
+  const [row] = await executor
+    .insert(boardActivity)
+    .values({ ...input, actorName })
+    .returning();
+  if (!row) throw new Error("Could not record activity");
+  return toActivityEntry(row);
+}
+
+/**
+ * Publishes a mutation event followed immediately by its
+ * activity.created event. Both seqs were reserved as one consecutive
+ * block inside the transaction, so clients see mutation at N and
+ * activity at N + 1 with no gap; a client that misses either resyncs
+ * from the snapshot exactly as in Phase 2.
+ */
+export async function publishMutationWithActivity(
+  realtime: RealtimeHub,
+  boardId: string,
+  seq: number,
+  actorId: string | null,
+  mutation: BoardMutationEvent,
+  activity: ActivityEntry | null,
+): Promise<void> {
+  await realtime.publish(sequencedEvent(boardId, seq, actorId, mutation));
+  if (activity)
+    await realtime.publish(
+      sequencedEvent(boardId, seq + 1, actorId, {
+        type: "activity.created",
+        activity,
+      }),
+    );
+}
+
+interface ActivityCursor {
+  createdAt: string;
+  id: string;
+}
+
+export function encodeActivityCursor(entry: ActivityEntry): string {
+  const cursor: ActivityCursor = { createdAt: entry.createdAt, id: entry.id };
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+export function decodeActivityCursor(raw: string): ActivityCursor {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    ) as Partial<ActivityCursor>;
+    if (
+      typeof parsed.createdAt !== "string" ||
+      Number.isNaN(Date.parse(parsed.createdAt)) ||
+      typeof parsed.id !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(parsed.id)
+    )
+      throw new Error("bad cursor");
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch {
+    throw badRequest("Invalid activity cursor");
+  }
+}
+
+/**
+ * Newest-first page of board activity. Ordering is (created_at, id)
+ * descending and the cursor carries both, so entries created in the
+ * same instant paginate without duplicates or skips.
+ */
+export async function listActivity(input: {
+  boardId: string;
+  limit: number;
+  cursor?: string;
+  cardId?: string;
+}): Promise<ActivityPage> {
+  const conditions = [eq(boardActivity.boardId, input.boardId)];
+  if (input.cardId) {
+    conditions.push(eq(boardActivity.entityType, "card"));
+    conditions.push(eq(boardActivity.entityId, input.cardId));
+  }
+  if (input.cursor) {
+    const cursor = decodeActivityCursor(input.cursor);
+    conditions.push(
+      sql`(${boardActivity.createdAt}, ${boardActivity.id}) < (${new Date(cursor.createdAt)}, ${cursor.id}::uuid)`,
+    );
+  }
+  const rows = await db
+    .select()
+    .from(boardActivity)
+    .where(and(...conditions))
+    .orderBy(desc(boardActivity.createdAt), desc(boardActivity.id))
+    .limit(input.limit + 1);
+  const items = rows.slice(0, input.limit).map(toActivityEntry);
+  const last = items.at(-1);
+  return {
+    items,
+    nextCursor:
+      rows.length > input.limit && last ? encodeActivityCursor(last) : null,
+  };
+}

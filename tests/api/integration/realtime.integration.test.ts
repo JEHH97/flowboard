@@ -192,6 +192,16 @@ suite("realtime fallback without Redis (two instances)", () => {
       (message) => message.type === "column.created",
     );
     expect(event).toMatchObject({ v: 2, boardId, seq: 1 });
+    // Phase 3a: the activity entry follows as the next sequenced event.
+    const activityEvent = await socketB.waitFor(
+      (message) => message.type === "activity.created",
+    );
+    expect(activityEvent).toMatchObject({
+      v: 2,
+      boardId,
+      seq: 2,
+      activity: { action: "column.created", seq: 2 },
+    });
     socketB.socket.close();
     await socketB.closed;
 
@@ -209,7 +219,7 @@ suite("realtime fallback without Redis (two instances)", () => {
       url: `/boards/${boardId}`,
       headers: { cookie: owner.cookie },
     });
-    expect(after.json()).toMatchObject({ realtimeSeq: 1 });
+    expect(after.json()).toMatchObject({ realtimeSeq: 2 });
   }, 30000);
 });
 
@@ -264,6 +274,10 @@ redisSuite("realtime with Redis (two instances)", () => {
       (message) => message.type === "column.created",
     );
     expect(event).toMatchObject({ v: 2, boardId, seq: 1, actorId: guest.id });
+    const crossActivity = await ownerSocket.waitFor(
+      (message) => message.type === "activity.created",
+    );
+    expect(crossActivity).toMatchObject({ seq: 2 });
 
     // And the reverse direction: mutation through A reaches B.
     const card = await a.app.inject({
@@ -280,7 +294,7 @@ redisSuite("realtime with Redis (two instances)", () => {
     const cardEvent = await guestSocket.waitFor(
       (message) => message.type === "card.created",
     );
-    expect(cardEvent).toMatchObject({ v: 2, boardId, seq: 2 });
+    expect(cardEvent).toMatchObject({ v: 2, boardId, seq: 3 });
 
     // Ticket consumed on B cannot replay on A.
     guestSocket.socket.close();

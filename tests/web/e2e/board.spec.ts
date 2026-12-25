@@ -367,3 +367,80 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
 
   await second.close();
 });
+
+test("activity panel updates live across contexts and filters per card", async ({
+  browser,
+  page,
+}) => {
+  const second = await browser.newPage();
+  const probeTitle = `Activity probe ${Date.now()}`;
+  await enterDemo(page);
+  await enterDemo(second);
+  await expect(page.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Seeded sprint history is visible in the panel.
+  await page.getByRole("button", { name: "Open board activity" }).click();
+  const panel = page.getByRole("dialog", {
+    name: `Activity on ${DEMO_BOARD}`,
+  });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("Updates live")).toBeVisible();
+  await expect(panel.getByText(/moved card/).first()).toBeVisible({
+    timeout: 15000,
+  });
+
+  // A card created in the second context appears in the open panel
+  // without a reload (activity.created over the sequenced stream).
+  await second.getByRole("button", { name: "Add card to Backlog" }).click();
+  await second.getByLabel("New card title in Backlog").fill(probeTitle);
+  await second.keyboard.press("Enter");
+  await expect(second.getByText(probeTitle)).toBeVisible({ timeout: 15000 });
+  await expect(panel.getByText(probeTitle)).toBeVisible({ timeout: 15000 });
+  await expect(panel.getByText(/created card/).first()).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+
+  // The card dialog shows only that card's history.
+  await page.getByRole("button", { name: `Open card: ${probeTitle}` }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit card" });
+  await expect(dialog).toBeVisible();
+  const cardActivity = dialog.getByLabel("Card activity");
+  await expect(cardActivity.getByText(/created card/)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(cardActivity.getByText(probeTitle)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // Clean up the probe card through the API; its activity entry stays
+  // as history, which is the point of the log.
+  const cookies = await page.context().cookies("http://localhost:3001");
+  const cookieHeader = cookies
+    .map(({ name, value }) => `${name}=${value}`)
+    .join("; ");
+  const boards = (await (
+    await page.request.get("http://localhost:3001/api/boards", {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as Array<{ id: string; name: string }>;
+  const demoBoard = boards.find((board) => board.name === DEMO_BOARD);
+  if (!demoBoard) throw new Error("Seed board was not available");
+  const boardData = (await (
+    await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as {
+    columns: Array<{ cards: Array<{ id: string; title: string }> }>;
+  };
+  for (const column of boardData.columns)
+    for (const card of column.cards)
+      if (card.title === probeTitle)
+        await page.request.delete(
+          `http://localhost:3001/api/boards/${demoBoard.id}/cards/${card.id}`,
+          { headers: { cookie: cookieHeader } },
+        );
+  await second.close();
+});

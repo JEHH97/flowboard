@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   orderBetween,
+  type ActivityEntry,
   type MoveCard,
   type MoveColumn,
 } from "@flowboard/shared";
@@ -13,6 +14,7 @@ import {
   columns,
 } from "../db/schema.js";
 import { badRequest, conflict, notFound } from "../errors.js";
+import { recordActivity } from "./activity.js";
 import { allocateBoardSeq } from "./realtime.js";
 
 export type CardRow = typeof cards.$inferSelect;
@@ -145,16 +147,18 @@ export interface MoveCardResult {
     version: number;
   }>;
   seq: number;
+  activity: ActivityEntry;
 }
 
 export async function moveCard(
   boardId: string,
   cardId: string,
   input: MoveCard,
+  actorId: string,
 ): Promise<MoveCardResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ columnId: cards.columnId })
+      .select({ columnId: cards.columnId, title: cards.title })
       .from(cards)
       .innerJoin(columns, eq(cards.columnId, columns.id))
       .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
@@ -165,7 +169,7 @@ export async function moveCard(
     // and avoid deadlocks between opposite-direction moves.
     const columnIds = [...new Set([existing.columnId, input.columnId])].sort();
     const locked = await tx
-      .select({ id: columns.id })
+      .select({ id: columns.id, name: columns.name })
       .from(columns)
       .where(and(eq(columns.boardId, boardId), inArray(columns.id, columnIds)))
       .orderBy(asc(columns.id))
@@ -247,9 +251,27 @@ export async function moveCard(
         .where(eq(cards.columnId, input.columnId))
         .orderBy(asc(cards.order), asc(cards.id))
     ).map((row) => ({ ...row }));
-    const seq = await allocateBoardSeq(tx, boardId);
+    const seq = await allocateBoardSeq(tx, boardId, 2);
     if (seq === null) throw notFound("Board not found");
-    return { card: movedCard, ordering, seq };
+    const activity = await recordActivity(tx, {
+      boardId,
+      actorId,
+      entityType: "card",
+      entityId: movedCard.id,
+      action: "card.moved",
+      metadata: {
+        title: movedCard.title,
+        fromColumnId: existing.columnId,
+        fromColumnName:
+          locked.find((column) => column.id === existing.columnId)?.name ??
+          null,
+        toColumnId: input.columnId,
+        toColumnName:
+          locked.find((column) => column.id === input.columnId)?.name ?? null,
+      },
+      seq: seq + 1,
+    });
+    return { card: movedCard, ordering, seq, activity };
   });
 }
 
@@ -257,12 +279,14 @@ export interface MoveColumnResult {
   column: ColumnRow;
   ordering: Array<{ columnId: string; order: number; version: number }>;
   seq: number;
+  activity: ActivityEntry;
 }
 
 export async function moveColumn(
   boardId: string,
   columnId: string,
   input: MoveColumn,
+  actorId: string,
 ): Promise<MoveColumnResult> {
   return db.transaction(async (tx) => {
     const [board] = await tx
@@ -334,8 +358,17 @@ export async function moveColumn(
         .where(eq(columns.boardId, boardId))
         .orderBy(asc(columns.order), asc(columns.id))
     ).map((row) => ({ ...row }));
-    const seq = await allocateBoardSeq(tx, boardId);
+    const seq = await allocateBoardSeq(tx, boardId, 2);
     if (seq === null) throw notFound("Board not found");
-    return { column: updated, ordering, seq };
+    const activity = await recordActivity(tx, {
+      boardId,
+      actorId,
+      entityType: "column",
+      entityId: updated.id,
+      action: "column.moved",
+      metadata: { name: updated.name },
+      seq: seq + 1,
+    });
+    return { column: updated, ordering, seq, activity };
   });
 }

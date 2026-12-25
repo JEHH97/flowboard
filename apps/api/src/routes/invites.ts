@@ -14,10 +14,10 @@ import {
 } from "../http/helpers.js";
 import { sha256 } from "../services/tokens.js";
 import {
-  allocateBoardSeq,
-  sequencedEvent,
-  type RealtimeHub,
-} from "../services/realtime.js";
+  publishMutationWithActivity,
+  recordActivity,
+} from "../services/activity.js";
+import { allocateBoardSeq, type RealtimeHub } from "../services/realtime.js";
 
 export function registerInviteRoutes(
   app: FastifyInstance,
@@ -105,12 +105,30 @@ export function registerInviteRoutes(
           set: { role },
         });
       await tx.delete(invitations).where(eq(invitations.id, invite.id));
-      const seq = await allocateBoardSeq(tx, invite.boardId);
+      // Re-accepting as an existing member is not a new join: no
+      // activity entry, and only the member.joined seq is reserved.
+      const seq = await allocateBoardSeq(tx, invite.boardId, existing ? 1 : 2);
+      const activity =
+        seq !== null && !existing
+          ? await recordActivity(tx, {
+              boardId: invite.boardId,
+              actorId: user,
+              entityType: "member",
+              entityId: user,
+              action: "member.joined",
+              metadata: {
+                memberName: account.displayName,
+                role,
+              },
+              seq: seq + 1,
+            })
+          : null;
       return {
         accepted: true,
         boardId: invite.boardId,
         role,
         seq,
+        activity,
         member: {
           id: account.id,
           email: account.email,
@@ -120,11 +138,13 @@ export function registerInviteRoutes(
       };
     });
     if (result.seq !== null)
-      await realtime.publish(
-        sequencedEvent(result.boardId, result.seq, user, {
-          type: "member.joined",
-          member: result.member,
-        }),
+      await publishMutationWithActivity(
+        realtime,
+        result.boardId,
+        result.seq,
+        user,
+        { type: "member.joined", member: result.member },
+        result.activity,
       );
     return {
       accepted: result.accepted,

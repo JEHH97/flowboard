@@ -4,6 +4,7 @@ import type React from "react";
 
 import {
   CalendarClock,
+  History,
   LayoutDashboard,
   ListFilter,
   LogOut,
@@ -113,6 +114,7 @@ export function TopBar({
   onSelectBoard,
   onNewBoard,
   onInvite,
+  onOpenActivity,
   onToggleTheme,
   onLogout,
 }: {
@@ -124,6 +126,7 @@ export function TopBar({
   onSelectBoard: (id: string) => void;
   onNewBoard: () => void;
   onInvite: () => void;
+  onOpenActivity: () => void;
   onToggleTheme: () => void;
   onLogout: () => void;
 }) {
@@ -210,6 +213,17 @@ export function TopBar({
           </span>
         )}
       </div>
+      {board && (
+        <button
+          type="button"
+          className="btn btn-soft shrink-0 !px-3.5"
+          aria-label="Open board activity"
+          onClick={onOpenActivity}
+        >
+          <History size={14} aria-hidden="true" />{" "}
+          <span className="hidden sm:inline">Activity</span>
+        </button>
+      )}
       {board?.role === "owner" && (
         <button
           type="button"

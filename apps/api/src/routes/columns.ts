@@ -16,10 +16,10 @@ import {
 } from "../http/helpers.js";
 import { moveColumn, nextColumnOrder } from "../services/cards.js";
 import {
-  allocateBoardSeq,
-  sequencedEvent,
-  type RealtimeHub,
-} from "../services/realtime.js";
+  publishMutationWithActivity,
+  recordActivity,
+} from "../services/activity.js";
+import { allocateBoardSeq, type RealtimeHub } from "../services/realtime.js";
 
 export function registerColumnRoutes(
   app: FastifyInstance,
@@ -34,7 +34,7 @@ export function registerColumnRoutes(
     );
     const actor = userId(request);
     await requireRole(actor, boardId, "create");
-    const { column, seq } = await db.transaction(async (tx) => {
+    const { column, seq, activity } = await db.transaction(async (tx) => {
       await tx
         .select({ id: boards.id })
         .from(boards)
@@ -50,15 +50,26 @@ export function registerColumnRoutes(
         })
         .returning();
       if (!created) throw new Error("Could not create column");
-      const seq = await allocateBoardSeq(tx, boardId);
+      const seq = await allocateBoardSeq(tx, boardId, 2);
       if (seq === null) throw notFound("Board not found");
-      return { column: created, seq };
+      const activity = await recordActivity(tx, {
+        boardId,
+        actorId: actor,
+        entityType: "column",
+        entityId: created.id,
+        action: "column.created",
+        metadata: { name: created.name },
+        seq: seq + 1,
+      });
+      return { column: created, seq, activity };
     });
-    await realtime.publish(
-      sequencedEvent(boardId, seq, actor, {
-        type: "column.created",
-        column,
-      }),
+    await publishMutationWithActivity(
+      realtime,
+      boardId,
+      seq,
+      actor,
+      { type: "column.created", column },
+      activity,
     );
     return reply.code(201).send(column);
   });
@@ -79,7 +90,12 @@ export function registerColumnRoutes(
       const actor = userId(request);
       await requireRole(actor, boardId, "update");
       const { version, ...patch } = parsed;
-      const { updated, seq } = await db.transaction(async (tx) => {
+      const { updated, seq, activity } = await db.transaction(async (tx) => {
+        const [previous] = await tx
+          .select({ name: columns.name })
+          .from(columns)
+          .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
+          .limit(1);
         const [updated] = await tx
           .update(columns)
           .set({ ...patch, version: sql`${columns.version} + 1` })
@@ -101,15 +117,29 @@ export function registerColumnRoutes(
             throw conflict("Column changed elsewhere. Board refreshed.");
           throw notFound("Column not found");
         }
-        const seq = await allocateBoardSeq(tx, boardId);
+        const seq = await allocateBoardSeq(tx, boardId, 2);
         if (seq === null) throw notFound("Board not found");
-        return { updated, seq };
+        const activity = await recordActivity(tx, {
+          boardId,
+          actorId: actor,
+          entityType: "column",
+          entityId: updated.id,
+          action: "column.updated",
+          metadata: {
+            name: updated.name,
+            previousName: previous?.name ?? null,
+          },
+          seq: seq + 1,
+        });
+        return { updated, seq, activity };
       });
-      await realtime.publish(
-        sequencedEvent(boardId, seq, actor, {
-          type: "column.updated",
-          column: updated,
-        }),
+      await publishMutationWithActivity(
+        realtime,
+        boardId,
+        seq,
+        actor,
+        { type: "column.updated", column: updated },
+        activity,
       );
       return updated;
     },
@@ -130,17 +160,19 @@ export function registerColumnRoutes(
       );
       const actor = userId(request);
       await requireRole(actor, boardId, "update");
-      const { column, ordering, seq } = await moveColumn(
+      const { column, ordering, seq, activity } = await moveColumn(
         boardId,
         columnId,
         parsed,
+        actor,
       );
-      await realtime.publish(
-        sequencedEvent(boardId, seq, actor, {
-          type: "column.moved",
-          column,
-          ordering,
-        }),
+      await publishMutationWithActivity(
+        realtime,
+        boardId,
+        seq,
+        actor,
+        { type: "column.moved", column, ordering },
+        activity,
       );
       return column;
     },
@@ -156,21 +188,32 @@ export function registerColumnRoutes(
       };
       const actor = userId(request);
       await requireRole(actor, boardId, "delete");
-      const seq = await db.transaction(async (tx) => {
+      const { seq, activity } = await db.transaction(async (tx) => {
         const [removed] = await tx
           .delete(columns)
           .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
-          .returning({ id: columns.id });
+          .returning({ id: columns.id, name: columns.name });
         if (!removed) throw notFound("Column not found");
-        const seq = await allocateBoardSeq(tx, boardId);
+        const seq = await allocateBoardSeq(tx, boardId, 2);
         if (seq === null) throw notFound("Board not found");
-        return seq;
+        const activity = await recordActivity(tx, {
+          boardId,
+          actorId: actor,
+          entityType: "column",
+          entityId: removed.id,
+          action: "column.deleted",
+          metadata: { name: removed.name },
+          seq: seq + 1,
+        });
+        return { seq, activity };
       });
-      await realtime.publish(
-        sequencedEvent(boardId, seq, actor, {
-          type: "column.deleted",
-          columnId,
-        }),
+      await publishMutationWithActivity(
+        realtime,
+        boardId,
+        seq,
+        actor,
+        { type: "column.deleted", columnId },
+        activity,
       );
       return reply.code(204).send();
     },

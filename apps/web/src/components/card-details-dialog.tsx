@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
-import { toDateInputValue } from "@flowboard/shared";
+import { toDateInputValue, type ActivityEntry } from "@flowboard/shared";
+import { ActivityFeedBody, useActivityFeed } from "./board/activity-panel";
 import Select from "./board/select";
 
 export type BoardMember = {
@@ -38,6 +39,8 @@ type CardChanges = {
 
 export default function CardDetailsDialog({
   card,
+  boardId,
+  liveActivity,
   members,
   labels,
   open,
@@ -50,6 +53,8 @@ export default function CardDetailsDialog({
   onDelete,
 }: {
   card: EditableCard | null;
+  boardId: string | null;
+  liveActivity: ActivityEntry[];
   members: BoardMember[];
   labels: BoardLabel[];
   open: boolean;
@@ -85,6 +90,7 @@ export default function CardDetailsDialog({
   }, [open]);
 
   const cardId = card?.id;
+  const activityFeed = useActivityFeed(boardId, cardId, liveActivity, open);
   useEffect(() => {
     setDirty(false);
   }, [cardId]);
@@ -359,7 +365,16 @@ export default function CardDetailsDialog({
             {error}
           </p>
         )}
-        <footer className="flex items-center gap-2 pt-1">
+        <section
+          aria-label="Card activity"
+          className="border-t border-line pt-4"
+        >
+          <h3 className="eyebrow mb-3">Activity</h3>
+          <div className="scrollbar-thin max-h-40 overflow-y-auto pr-1">
+            <ActivityFeedBody feed={activityFeed} filtered compact />
+          </div>
+        </section>
+        <footer className="sticky bottom-0 -mx-6 flex items-center gap-2 border-t border-line bg-raised px-6 py-3">
           {!readOnly && onDelete && (
             <button
               className="btn mr-auto text-danger hover:bg-danger-soft"

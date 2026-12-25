@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { describeActivity, formatRelativeTime } from "@shared/domain/activity";
+import { activityQuerySchema, type ActivityEntry } from "@shared/schemas";
+
+const entry = (overrides: Partial<ActivityEntry>): ActivityEntry => ({
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  boardId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  actorId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  actorName: "Maya Chen",
+  entityType: "card",
+  entityId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  action: "card.created",
+  metadata: { title: "Ship it", columnName: "Ready" },
+  seq: 2,
+  createdAt: "2026-12-25T12:00:00.000Z",
+  ...overrides,
+});
+
+describe("describeActivity", () => {
+  it("renders card creation with its column snapshot", () => {
+    expect(describeActivity(entry({}))).toEqual({
+      actor: "Maya Chen",
+      lead: "created card",
+      subject: "Ship it",
+      detail: "in Ready",
+    });
+  });
+
+  it("renders moves between columns and within a column", () => {
+    expect(
+      describeActivity(
+        entry({
+          action: "card.moved",
+          metadata: {
+            title: "Ship it",
+            fromColumnName: "Ready",
+            toColumnName: "QA",
+          },
+        }),
+      ).detail,
+    ).toBe("from Ready to QA");
+    expect(
+      describeActivity(
+        entry({
+          action: "card.moved",
+          metadata: {
+            title: "Ship it",
+            fromColumnName: "QA",
+            toColumnName: "QA",
+          },
+        }),
+      ).detail,
+    ).toBe("within QA");
+  });
+
+  it("renders edits with changed fields and assignment", () => {
+    expect(
+      describeActivity(
+        entry({
+          action: "card.updated",
+          metadata: {
+            title: "Ship it",
+            changedFields: ["dueDate", "assignee"],
+            assigneeName: "Ana Torres",
+          },
+        }),
+      ).detail,
+    ).toBe("due date, assignee · assigned to Ana Torres");
+  });
+
+  it("renders renames, deletions and joins from snapshots", () => {
+    expect(
+      describeActivity(
+        entry({
+          entityType: "column",
+          action: "column.updated",
+          metadata: { name: "Doing", previousName: "In progress" },
+        }),
+      ),
+    ).toMatchObject({
+      lead: "renamed column",
+      subject: "In progress",
+      detail: "to Doing",
+    });
+    expect(
+      describeActivity(
+        entry({
+          action: "card.deleted",
+          metadata: { title: "Gone", columnName: "Done" },
+        }),
+      ),
+    ).toMatchObject({
+      lead: "deleted card",
+      subject: "Gone",
+      detail: "from Done",
+    });
+    expect(
+      describeActivity(
+        entry({
+          entityType: "member",
+          action: "member.joined",
+          actorName: "Noah Kim",
+          metadata: { memberName: "Noah Kim", role: "viewer" },
+        }),
+      ),
+    ).toMatchObject({
+      actor: "Noah Kim",
+      lead: "joined the board",
+      detail: "as viewer",
+    });
+  });
+
+  it("falls back gracefully without an actor name", () => {
+    expect(describeActivity(entry({ actorName: null })).actor).toBe("Someone");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  const now = new Date("2026-12-25T12:00:00.000Z");
+  it("formats minutes, hours and days", () => {
+    expect(formatRelativeTime("2026-12-25T11:59:40.000Z", now)).toBe(
+      "just now",
+    );
+    expect(formatRelativeTime("2026-12-25T11:42:00.000Z", now)).toBe("18m ago");
+    expect(formatRelativeTime("2026-12-25T07:00:00.000Z", now)).toBe("5h ago");
+    expect(formatRelativeTime("2026-12-22T12:00:00.000Z", now)).toBe("3d ago");
+  });
+  it("falls back to a date after a week and handles garbage", () => {
+    expect(formatRelativeTime("2026-12-01T12:00:00.000Z", now)).toMatch(/Dec/);
+    expect(formatRelativeTime("not-a-date", now)).toBe("");
+  });
+});
+
+describe("activityQuerySchema", () => {
+  it("defaults and bounds the limit", () => {
+    expect(activityQuerySchema.parse({}).limit).toBe(30);
+    expect(activityQuerySchema.parse({ limit: "100" }).limit).toBe(100);
+    expect(activityQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
+    expect(activityQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(activityQuerySchema.safeParse({ cardId: "nope" }).success).toBe(
+      false,
+    );
+  });
+});

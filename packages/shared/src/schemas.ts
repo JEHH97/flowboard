@@ -108,6 +108,66 @@ const memberRecordSchema = z.object({
   role: z.enum(["owner", "editor", "viewer"]),
 });
 
+export const activityActionSchema = z.enum([
+  "card.created",
+  "card.updated",
+  "card.moved",
+  "card.deleted",
+  "column.created",
+  "column.updated",
+  "column.moved",
+  "column.deleted",
+  "board.updated",
+  "label.created",
+  "label.deleted",
+  "member.joined",
+]);
+export const activityEntityTypeSchema = z.enum([
+  "card",
+  "column",
+  "board",
+  "label",
+  "member",
+]);
+/**
+ * Metadata is a render snapshot taken at mutation time (titles, column
+ * names as they were then), so an entry stays readable after the entity
+ * is renamed or deleted. Values stay flat scalars / string lists.
+ */
+export const activityMetadataSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())]),
+);
+export const activityEntrySchema = z.object({
+  id: z.string().uuid(),
+  boardId: z.string().uuid(),
+  actorId: z.string().uuid().nullable(),
+  actorName: z.string().nullable(),
+  entityType: activityEntityTypeSchema,
+  entityId: z.string().uuid(),
+  action: activityActionSchema,
+  metadata: activityMetadataSchema,
+  /** Seq of the activity.created event; null for seeded history. */
+  seq: z.number().int().min(1).nullable(),
+  createdAt: z.string().datetime(),
+});
+export type ActivityAction = z.infer<typeof activityActionSchema>;
+export type ActivityEntityType = z.infer<typeof activityEntityTypeSchema>;
+export type ActivityMetadata = z.infer<typeof activityMetadataSchema>;
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
+
+export const activityQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  cursor: z.string().min(1).max(512).optional(),
+  cardId: z.string().uuid().optional(),
+});
+export type ActivityQuery = z.infer<typeof activityQuerySchema>;
+export const activityPageSchema = z.object({
+  items: z.array(activityEntrySchema),
+  nextCursor: z.string().nullable(),
+});
+export type ActivityPage = z.infer<typeof activityPageSchema>;
+
 /**
  * Realtime contract v2 (Phase 2).
  *
@@ -209,6 +269,14 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     ...sequenced,
     type: z.literal("member.joined"),
     member: memberRecordSchema,
+  }),
+  // Phase 3a (additive, still v2): every recorded mutation is followed
+  // by its activity entry as the next sequenced event, so open panels
+  // update live without a separate channel or sequence.
+  z.object({
+    ...sequenced,
+    type: z.literal("activity.created"),
+    activity: activityEntrySchema,
   }),
   z.object({
     v: z.literal(2),
