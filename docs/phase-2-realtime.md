@@ -5,6 +5,36 @@ scales to many API instances when Redis is provided. The hosted demo
 runs a single instance, so Redis is **optional by design** and never
 becomes a required service for that deployment.
 
+## Why Redis is optional
+
+Redis is a small, very fast companion service that keeps temporary
+data in memory and lets several servers pass messages to each other.
+Think of it as a radio channel between offices: whoever transmits,
+everyone tuned in hears it immediately. It does not replace
+PostgreSQL, which remains the source of truth for boards, cards and
+users; Redis only carries live notifications.
+
+That channel matters only when more than one API instance is running,
+which is how an app grows once a single server is no longer enough.
+Without something shared between instances, realtime breaks quietly:
+if you are connected to instance A and a teammate to instance B, a
+card you move is announced by A to its own connected browsers, but B
+never hears about it, so your teammate sees nothing until they
+reload. Presence — who is online on the board — has the same
+problem: each instance would only see its own people. With Redis,
+instance A publishes the change, instance B hears it and notifies its
+browsers, and presence is shared the same way.
+
+The hosted demo is meant to be genuinely usable — people can sign
+in, work on the board and collaborate in real time — and it runs a
+single API instance, where the instance itself can notify everyone
+connected to it. Making Redis mandatory would force that deployment
+to run and maintain an extra service for no benefit today. So Redis
+is optional by design: the demo stays simple now, and the path to
+scale later is already built and tested. The modes below describe
+exactly what happens with no Redis, with Redis, when Redis is
+required, and how degradation and `/ready` behave in each case.
+
 ## Modes
 
 | Mode                | When                                       | Behaviour                                                                                                                                       |
@@ -135,3 +165,5 @@ instance must share `DATABASE_URL`, `JWT_SECRET`,
 - Degraded startup does not auto-upgrade when Redis returns; restart
   the API to enter Redis mode.
 - Presence display names are capped at 100 characters, as before.
+- A full refresh of the repository documentation is planned for the
+  final phase; this file documents Phase 2 as implemented.

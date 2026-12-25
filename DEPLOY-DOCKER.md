@@ -133,8 +133,15 @@ will connect using `wss://`).
 ## Optional Redis and scaling the API
 
 The default deployment runs one API instance with in-memory realtime
-and needs no Redis. To run more than one API instance, start the
-optional Redis profile and point every instance at it:
+and needs no Redis: a single instance can notify every connected
+browser itself, which is all the functional, collaborative demo
+needs. Redis becomes necessary only when scaling to more than one API
+instance, because otherwise a change announced by one instance never
+reaches browsers connected to another, and presence would be split
+per instance. PostgreSQL remains the source of truth either way;
+Redis only carries the live notifications between instances. To run
+more than one API instance, start the optional Redis profile and
+point every instance at it:
 
 ```sh
 # deploy/.env: REDIS_URL=redis://redis:6379
