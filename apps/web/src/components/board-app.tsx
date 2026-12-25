@@ -19,7 +19,11 @@ import {
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
-import { boardEventSchema, isOverdue } from "@flowboard/shared";
+import {
+  boardEventSchema,
+  isOverdue,
+  type SequencedBoardEvent,
+} from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
 import CardDetailsDialog from "./card-details-dialog";
 import { ApiError, request } from "./board/api";
@@ -30,6 +34,11 @@ import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
 import GhostColumn from "./board/ghost-column";
 import Toasts, { BoardSkeleton } from "./board/toasts";
+import {
+  applyBoardEvent,
+  decideSeq,
+  type BoardEventState,
+} from "./board/realtime-events";
 import type {
   Board,
   BoardLabel,
@@ -119,6 +128,20 @@ export default function BoardApp() {
   const reloadQueuedFor = useRef<string | null>(null);
   const boardScrollRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
+  // Phase 2 incremental realtime: last applied board sequence, events
+  // queued while dragging/resyncing, and a mirror of event-applied
+  // state so queued events can drain against the freshest snapshot.
+  const lastSeqRef = useRef<{ boardId: string; seq: number } | null>(null);
+  const eventQueueRef = useRef<SequencedBoardEvent[]>([]);
+  const resyncingRef = useRef(false);
+  const eventStateRef = useRef<BoardEventState>({
+    board: null,
+    labels: [],
+    members: [],
+    boards: [],
+  });
+  eventStateRef.current = { board, labels, members, boards };
+  const drainQueueRef = useRef<() => void>(() => undefined);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -206,6 +229,21 @@ export default function BoardApp() {
       setBoard(visible);
       setMembers(boardMembers);
       setLabels(boardLabels);
+      // Snapshot sequence anchors incremental events; anything queued
+      // at or below it is a duplicate, the next seq applies, and a
+      // further gap triggers another resync instead of guessing.
+      eventStateRef.current = {
+        board: visible,
+        labels: boardLabels,
+        members: boardMembers,
+        boards: available,
+      };
+      lastSeqRef.current =
+        typeof selected.realtimeSeq === "number"
+          ? { boardId, seq: selected.realtimeSeq }
+          : null;
+      resyncingRef.current = false;
+      drainQueueRef.current();
       // Keep an open card dialog in sync with the freshest copy; if the
       // card vanished elsewhere, close instead of editing a ghost.
       setSelectedCard((current) => {
@@ -230,13 +268,99 @@ export default function BoardApp() {
       if (reloadTimer.current) clearTimeout(reloadTimer.current);
       reloadTimer.current = setTimeout(() => {
         reloadTimer.current = null;
-        void loadBoard(boardId, { realtime: true, refreshList }).catch(
-          () => undefined,
-        );
+        void loadBoard(boardId, { realtime: true, refreshList }).catch(() => {
+          resyncingRef.current = false;
+        });
       }, 200);
     },
     [loadBoard],
   );
+
+  // ---- Incremental realtime events (Phase 2) -----------------------------
+  const commitEventState = useCallback((next: BoardEventState) => {
+    eventStateRef.current = next;
+    setBoard(next.board);
+    setLabels(next.labels);
+    setMembers(next.members);
+    setBoards(next.boards);
+    setSelectedCard((current) => {
+      if (!current || !next.board) return current;
+      return (
+        next.board.columns
+          .flatMap((column) => column.cards)
+          .find((card) => card.id === current.id) ?? null
+      );
+    });
+  }, []);
+
+  const applySequencedEvent = useCallback(
+    (event: SequencedBoardEvent) => {
+      if (boardRef.current?.id !== event.boardId) return;
+      if (draggingRef.current || resyncingRef.current) {
+        // Never swap the board under an active drag, and never apply
+        // out of order while a snapshot resync is in flight.
+        if (
+          !eventQueueRef.current.some(
+            (queued) => queued.eventId === event.eventId,
+          )
+        )
+          eventQueueRef.current.push(event);
+        return;
+      }
+      const lastSeq =
+        lastSeqRef.current?.boardId === event.boardId
+          ? lastSeqRef.current.seq
+          : null;
+      const decision = decideSeq(lastSeq, event.seq);
+      if (decision === "duplicate") return;
+      if (decision === "gap") {
+        eventQueueRef.current.push(event);
+        resyncingRef.current = true;
+        scheduleReload(event.boardId);
+        return;
+      }
+      const next = applyBoardEvent(
+        eventStateRef.current,
+        event,
+        new Set(pendingDeletes.current.keys()),
+      );
+      lastSeqRef.current = { boardId: event.boardId, seq: event.seq };
+      commitEventState(next);
+    },
+    [commitEventState, scheduleReload],
+  );
+
+  const drainEventQueue = useCallback(() => {
+    if (draggingRef.current || resyncingRef.current) return;
+    const boardId = boardRef.current?.id;
+    if (!boardId) return;
+    const queued = eventQueueRef.current
+      .filter((event) => event.boardId === boardId)
+      .sort((a, b) => a.seq - b.seq);
+    eventQueueRef.current = eventQueueRef.current.filter(
+      (event) => event.boardId !== boardId,
+    );
+    for (const event of queued) {
+      const lastSeq =
+        lastSeqRef.current?.boardId === boardId ? lastSeqRef.current.seq : null;
+      const decision = decideSeq(lastSeq, event.seq);
+      if (decision === "duplicate") continue;
+      if (decision === "gap") {
+        eventQueueRef.current.push(event);
+        resyncingRef.current = true;
+        scheduleReload(boardId);
+        return;
+      }
+      const next = applyBoardEvent(
+        eventStateRef.current,
+        event,
+        new Set(pendingDeletes.current.keys()),
+      );
+      lastSeqRef.current = { boardId, seq: event.seq };
+      commitEventState(next);
+    }
+  }, [commitEventState, scheduleReload]);
+  drainQueueRef.current = drainEventQueue;
 
   // ---- Deferred deletions with undo --------------------------------------
   const flushPendingDelete = useCallback(
@@ -406,15 +530,16 @@ export default function BoardApp() {
     };
   }, [loadBoard, pushToast]);
 
-  // Realtime presence + board events (in-memory until Phase 2), with
-  // reconnect backoff so a server restart or network blip self-heals.
+  // Realtime presence + incremental board events, with reconnect
+  // backoff so a server restart or network blip self-heals. Missed
+  // events are detected by sequence (sync.hello / gaps) and resynced
+  // from a snapshot; the common path applies events in place.
   useEffect(() => {
     if (!board?.id) return;
     const boardId = board.id;
     let socket: WebSocket | undefined;
     let cancelled = false;
     let attempt = 0;
-    let connectedOnce = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
@@ -443,9 +568,8 @@ export default function BoardApp() {
           connection.onopen = () => {
             attempt = 0;
             setConnected(true);
-            // Events missed while disconnected are not replayed; resync.
-            if (connectedOnce) scheduleReload(boardId);
-            connectedOnce = true;
+            // No blind reload on reconnect: sync.hello carries the
+            // board sequence and only a mismatch triggers a resync.
           };
           connection.onclose = () => {
             if (cancelled) return;
@@ -456,19 +580,51 @@ export default function BoardApp() {
             reconnectTimer = setTimeout(connect, delay);
           };
           connection.onmessage = (event) => {
-            const parsed = boardEventSchema.safeParse(JSON.parse(event.data));
-            if (!parsed.success) return;
-            if (parsed.data.type === "presence.snapshot") {
-              setViewers(parsed.data.users);
+            let raw: unknown;
+            try {
+              raw = JSON.parse(event.data);
+            } catch {
               return;
             }
-            if (parsed.data.type === "board.deleted") {
+            const parsed = boardEventSchema.safeParse(raw);
+            if (!parsed.success) return;
+            const message = parsed.data;
+            if (message.boardId !== boardId) return;
+            if (message.type === "presence.snapshot") {
+              setViewers(message.users);
+              return;
+            }
+            if (message.type === "sync.hello") {
+              const lastSeq =
+                lastSeqRef.current?.boardId === boardId
+                  ? lastSeqRef.current.seq
+                  : null;
+              if (lastSeq === null || message.seq !== lastSeq) {
+                // Missed events while disconnected (or no snapshot
+                // anchor yet): resync once from a snapshot.
+                if (!draggingRef.current) {
+                  resyncingRef.current = true;
+                  scheduleReload(boardId);
+                } else {
+                  reloadQueuedFor.current = boardId;
+                }
+              }
+              return;
+            }
+            if (message.type === "board.deleted") {
+              const lastSeq =
+                lastSeqRef.current?.boardId === boardId
+                  ? lastSeqRef.current.seq
+                  : null;
+              if (decideSeq(lastSeq, message.seq) === "duplicate") return;
               pushToast("This board was deleted by its owner.");
               setFilters(EMPTY_FILTERS);
+              lastSeqRef.current = null;
+              eventQueueRef.current = [];
               void loadBoard().catch(() => undefined);
               return;
             }
-            scheduleReload(boardId, parsed.data.type === "board.updated");
+            applySequencedEvent(message);
           };
         })
         .catch(() => {
@@ -485,7 +641,7 @@ export default function BoardApp() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [board?.id, scheduleReload, pushToast]);
+  }, [board?.id, scheduleReload, pushToast, applySequencedEvent, loadBoard]);
 
   const readOnly = board?.role === "viewer";
   const filtersActive =
@@ -552,6 +708,9 @@ export default function BoardApp() {
     setConnected(false);
     setSelectedCard(null);
     setBoardMenuOpen(false);
+    lastSeqRef.current = null;
+    eventQueueRef.current = [];
+    resyncingRef.current = false;
     void loadBoard(id).catch((error: unknown) =>
       pushToast(
         error instanceof Error ? error.message : "Could not load that board",
@@ -585,6 +744,9 @@ export default function BoardApp() {
     setSelectedCard(null);
     setToasts([]);
     setBoardDialog(null);
+    lastSeqRef.current = null;
+    eventQueueRef.current = [];
+    resyncingRef.current = false;
     setInviteOpen(false);
     setDeleteColumnTarget(null);
     setBoardMenuOpen(false);
@@ -617,7 +779,13 @@ export default function BoardApp() {
         current && current.id === boardId
           ? {
               ...current,
-              columns: [...current.columns, { ...created, cards: [] }],
+              // The realtime echo may land before this response; the
+              // column must exist exactly once either way.
+              columns: current.columns.some(
+                (column) => column.id === created.id,
+              )
+                ? current.columns
+                : [...current.columns, { ...created, cards: [] }],
             }
           : current,
       );
@@ -737,7 +905,8 @@ export default function BoardApp() {
           ? {
               ...current,
               columns: current.columns.map((item) =>
-                item.id === column.id
+                item.id === column.id &&
+                !item.cards.some((card) => card.id === created.id)
                   ? { ...item, cards: [...item.cards, created] }
                   : item,
               ),
@@ -911,7 +1080,13 @@ export default function BoardApp() {
     const queuedReload = reloadQueuedFor.current;
     reloadQueuedFor.current = null;
     const finish = () => {
-      if (queuedReload) scheduleReload(queuedReload);
+      if (queuedReload) {
+        resyncingRef.current = true;
+        scheduleReload(queuedReload);
+      } else {
+        // Apply events that arrived mid-drag, in sequence order.
+        drainEventQueue();
+      }
     };
     if (!current || !over) {
       if (snapshot) setBoard(snapshot);

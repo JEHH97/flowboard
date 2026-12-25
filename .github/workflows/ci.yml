@@ -23,11 +23,21 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DATABASE_URL: postgres://flowboard:flowboard@localhost:5432/flowboard_test
       JWT_SECRET: ci-access-secret-that-is-only-for-tests
       REFRESH_TOKEN_SECRET: ci-refresh-secret-that-is-only-for-tests
       WEB_ORIGIN: http://localhost:3000
+      REDIS_TEST_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0 (Node 24)
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0 (Node 24)

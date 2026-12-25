@@ -21,7 +21,11 @@ import {
   setCardLabels,
   withLabels,
 } from "../services/cards.js";
-import { publish } from "../services/realtime.js";
+import {
+  allocateBoardSeq,
+  sequencedEvent,
+  type RealtimeHub,
+} from "../services/realtime.js";
 
 async function assertAssignee(
   executor: Executor,
@@ -39,12 +43,16 @@ async function assertAssignee(
   if (!member) throw notFound("Assignee not found");
 }
 
-export function registerCardRoutes(app: FastifyInstance) {
+export function registerCardRoutes(
+  app: FastifyInstance,
+  realtime: RealtimeHub,
+) {
   app.post("/boards/:boardId/cards", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(createCardSchema, request.body, "Invalid card");
-    await requireRole(userId(request), boardId, "create");
-    const card = await db.transaction(async (tx) => {
+    const actor = userId(request);
+    await requireRole(actor, boardId, "create");
+    const { card, seq } = await db.transaction(async (tx) => {
       const [column] = await tx
         .select({ id: columns.id })
         .from(columns)
@@ -69,9 +77,14 @@ export function registerCardRoutes(app: FastifyInstance) {
         .returning();
       if (!created) throw new Error("Could not create card");
       await setCardLabels(tx, created.id, labelIds);
-      return withLabels(tx, created);
+      const card = await withLabels(tx, created);
+      const seq = await allocateBoardSeq(tx, boardId);
+      if (seq === null) throw notFound("Board not found");
+      return { card, seq };
     });
-    publish(boardId, { type: "card.created", card });
+    await realtime.publish(
+      sequencedEvent(boardId, seq, actor, { type: "card.created", card }),
+    );
     return reply.code(201).send(card);
   });
 
@@ -85,8 +98,9 @@ export function registerCardRoutes(app: FastifyInstance) {
       request.body,
       "Invalid card update",
     );
-    await requireRole(userId(request), boardId, "update");
-    const updated = await db.transaction(async (tx) => {
+    const actor = userId(request);
+    await requireRole(actor, boardId, "update");
+    const { updated, seq } = await db.transaction(async (tx) => {
       const [existing] = await tx
         .select({ id: cards.id, version: cards.version })
         .from(cards)
@@ -119,9 +133,18 @@ export function registerCardRoutes(app: FastifyInstance) {
         .returning();
       if (!row) throw notFound("Card not found");
       if (labelIds !== undefined) await setCardLabels(tx, cardId, labelIds);
-      return withLabels(tx, row);
+      const updated = await withLabels(tx, row);
+      const seq = await allocateBoardSeq(tx, boardId);
+      if (seq === null) throw notFound("Board not found");
+      return { updated, seq };
     });
-    publish(boardId, { type: "card.updated", cardId, patch: parsed });
+    // Full card, not a patch: clients apply it incrementally as-is.
+    await realtime.publish(
+      sequencedEvent(boardId, seq, actor, {
+        type: "card.updated",
+        card: updated,
+      }),
+    );
     return updated;
   });
 
@@ -133,16 +156,25 @@ export function registerCardRoutes(app: FastifyInstance) {
         boardId: string;
         cardId: string;
       };
-      await requireRole(userId(request), boardId, "delete");
-      const [existing] = await db
-        .select({ id: cards.id })
-        .from(cards)
-        .innerJoin(columns, eq(cards.columnId, columns.id))
-        .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
-        .limit(1);
-      if (!existing) throw notFound("Card not found");
-      await db.delete(cards).where(eq(cards.id, cardId));
-      publish(boardId, { type: "card.deleted", cardId });
+      const actor = userId(request);
+      await requireRole(actor, boardId, "delete");
+      const seq = await db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: cards.id })
+          .from(cards)
+          .innerJoin(columns, eq(cards.columnId, columns.id))
+          .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
+          .limit(1)
+          .for("update");
+        if (!existing) throw notFound("Card not found");
+        await tx.delete(cards).where(eq(cards.id, cardId));
+        const seq = await allocateBoardSeq(tx, boardId);
+        if (seq === null) throw notFound("Board not found");
+        return seq;
+      });
+      await realtime.publish(
+        sequencedEvent(boardId, seq, actor, { type: "card.deleted", cardId }),
+      );
       return reply.code(204).send();
     },
   );
@@ -160,16 +192,17 @@ export function registerCardRoutes(app: FastifyInstance) {
         request.body,
         "Invalid position",
       );
-      await requireRole(userId(request), boardId, "update");
-      const updated = await moveCard(boardId, cardId, parsed);
-      publish(boardId, {
-        type: "card.moved",
-        cardId,
-        columnId: updated.columnId,
-        order: updated.order,
-        version: updated.version,
-      });
-      return updated;
+      const actor = userId(request);
+      await requireRole(actor, boardId, "update");
+      const { card, ordering, seq } = await moveCard(boardId, cardId, parsed);
+      await realtime.publish(
+        sequencedEvent(boardId, seq, actor, {
+          type: "card.moved",
+          card,
+          ordering,
+        }),
+      );
+      return card;
     },
   );
 }

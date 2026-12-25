@@ -23,7 +23,10 @@
     "db:migrate": "npm run db:migrate --workspace @flowboard/api",
     "db:seed": "npm run db:seed --workspace @flowboard/api",
     "e2e": "playwright test",
-    "prepare": "husky"
+    "prepare": "husky",
+    "typecheck:prod": "tsc -b packages/shared apps/api apps/web",
+    "test:unit": "vitest run tests/api/unit tests/web/unit tests/shared/unit",
+    "test:integration": "vitest run tests/api/integration"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

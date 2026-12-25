@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertCan, can } from "./authorization.js";
+import { assertCan, can } from "@shared/domain/authorization";
 
 describe("board permissions", () => {
   it("grants owner, editor, and viewer capabilities by role", () => {

@@ -43,6 +43,10 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN in deploy/.env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in deploy/.env}
       RUN_SEED: ${RUN_SEED:-true}
+      # Optional multi-instance realtime; empty keeps the supported
+      # single-instance in-memory mode. See DEPLOY-DOCKER.md.
+      REDIS_URL: ${REDIS_URL:-}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000"
     read_only: true
@@ -72,6 +76,31 @@ services:
     networks:
       - flowboard
       - host-access
+
+  # Optional Redis for running more than one API instance. Only starts
+  # with `--profile redis`; the one-instance demo never needs it.
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - flowboard
 
   web:
     image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v1.0.1}

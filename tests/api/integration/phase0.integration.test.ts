@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { buildApp } from "./app.js";
-import { db } from "./db/index.js";
-import { cardLabels, cards } from "./db/schema.js";
+import { buildApp } from "@api/app";
+import { db } from "@api/db/index";
+import { cardLabels, cards } from "@api/db/schema";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 

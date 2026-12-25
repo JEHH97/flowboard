@@ -1,9 +1,18 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/shared" },
-    { "path": "./apps/api" },
-    { "path": "./apps/web" }
+    {
+      "path": "./packages/shared"
+    },
+    {
+      "path": "./apps/api"
+    },
+    {
+      "path": "./apps/web"
+    },
+    {
+      "path": "./tests"
+    }
   ],
   "compilerOptions": {
     "strict": true,

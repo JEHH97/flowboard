@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import type { SequencedBoardEvent } from "@flowboard/shared";
+import {
+  applyBoardEvent,
+  decideSeq,
+  type BoardEventState,
+} from "@web/components/board/realtime-events";
+
+const boardId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const columnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const otherColumnId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const cardId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const userId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+function baseState(): BoardEventState {
+  return {
+    board: {
+      id: boardId,
+      name: "Sprint",
+      role: "owner",
+      realtimeSeq: 4,
+      columns: [
+        {
+          id: columnId,
+          name: "Backlog",
+          order: 1024,
+          version: 1,
+          cards: [
+            {
+              id: cardId,
+              columnId,
+              title: "Card",
+              description: null,
+              order: 1024,
+              version: 2,
+              labels: ["Bug"],
+              dueDate: null,
+              assigneeId: null,
+            },
+          ],
+        },
+        {
+          id: otherColumnId,
+          name: "Done",
+          order: 2048,
+          version: 1,
+          cards: [],
+        },
+      ],
+    },
+    labels: [
+      {
+        id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        name: "Bug",
+        color: "#ff0000",
+      },
+    ],
+    members: [],
+    boards: [{ id: boardId, name: "Sprint" }],
+  };
+}
+
+function event(
+  partial: Partial<SequencedBoardEvent> & { type: SequencedBoardEvent["type"] },
+): SequencedBoardEvent {
+  return {
+    v: 2,
+    boardId,
+    seq: 5,
+    eventId: "abababab-abab-4aba-8aba-abababababab",
+    occurredAt: "2026-12-25T00:00:00.000Z",
+    actorId: userId,
+    ...partial,
+  } as SequencedBoardEvent;
+}
+
+describe("decideSeq", () => {
+  it("applies exactly the next sequence", () => {
+    expect(decideSeq(4, 5)).toBe("apply");
+  });
+  it("ignores duplicates and stale echoes", () => {
+    expect(decideSeq(4, 4)).toBe("duplicate");
+    expect(decideSeq(4, 2)).toBe("duplicate");
+  });
+  it("resyncs on gaps and without a snapshot anchor", () => {
+    expect(decideSeq(4, 7)).toBe("gap");
+    expect(decideSeq(null, 1)).toBe("gap");
+  });
+});
+
+describe("applyBoardEvent", () => {
+  it("moves a card incrementally with the full ordering", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "card.moved",
+        card: {
+          id: cardId,
+          columnId: otherColumnId,
+          title: "Card",
+          description: null,
+          order: 1024,
+          version: 3,
+          assigneeId: null,
+          dueDate: null,
+          labels: ["Bug"],
+        },
+        ordering: [
+          {
+            cardId,
+            columnId: otherColumnId,
+            order: 1024,
+            version: 3,
+          },
+        ],
+      }),
+      new Set(),
+    );
+    expect(next.board?.columns[0]?.cards).toHaveLength(0);
+    expect(next.board?.columns[1]?.cards[0]?.version).toBe(3);
+  });
+
+  it("never resurrects a card inside its undo window", () => {
+    const state = baseState();
+    state.board!.columns[0]!.cards = [];
+    const next = applyBoardEvent(
+      state,
+      event({
+        type: "card.updated",
+        card: {
+          id: cardId,
+          columnId,
+          title: "Card",
+          description: null,
+          order: 1024,
+          version: 3,
+          assigneeId: null,
+          dueDate: null,
+          labels: [],
+        },
+      }),
+      new Set([cardId]),
+    );
+    expect(next.board?.columns[0]?.cards).toHaveLength(0);
+  });
+
+  it("never rolls a card back to a stale version", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "card.updated",
+        card: {
+          id: cardId,
+          columnId,
+          title: "Stale title",
+          description: null,
+          order: 1024,
+          version: 1,
+          assigneeId: null,
+          dueDate: null,
+          labels: [],
+        },
+      }),
+      new Set(),
+    );
+    expect(next.board?.columns[0]?.cards[0]?.title).toBe("Card");
+  });
+
+  it("strips a deleted label from cards and the label list", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "label.deleted",
+        labelId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        name: "Bug",
+      }),
+      new Set(),
+    );
+    expect(next.labels).toHaveLength(0);
+    expect(next.board?.columns[0]?.cards[0]?.labels).toEqual([]);
+  });
+
+  it("renames the board in place and in the board list", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "board.updated",
+        board: { id: boardId, name: "Sprint 25" },
+      }),
+      new Set(),
+    );
+    expect(next.board?.name).toBe("Sprint 25");
+    expect(next.boards[0]?.name).toBe("Sprint 25");
+  });
+});

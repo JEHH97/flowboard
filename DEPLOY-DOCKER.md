@@ -64,18 +64,20 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 
 `deploy/.env.example` lists all supported settings:
 
-| Variable                                            | Purpose                                                                                                                                  |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v1.0.1`.                                                                                          |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL account and database; database data persists in a named volume.                                                               |
-| `JWT_SECRET`, `REFRESH_TOKEN_SECRET`                | Independent API signing keys.                                                                                                            |
-| `WEB_ORIGIN`                                        | Exact public web origin including scheme, with no trailing slash; used for CORS and WebSocket origin checks.                             |
-| `API_ORIGIN`                                        | Container-internal API address used by the web server-side `/api/*` proxy; normally `http://api:4000`.                                   |
-| `WS_PUBLIC_URL`                                     | Public API origin reachable by browsers for WebSockets, e.g. `https://api.example.com`; the browser upgrades HTTPS to WSS automatically. |
-| `DEMO_PASSWORD`                                     | Seeded demo account password.                                                                                                            |
-| `RUN_SEED`                                          | `true` (default) runs the demo seed; set `false` to disable it.                                                                          |
-| `BIND_ADDRESS`                                      | Host address for web and API ports; defaults to loopback `127.0.0.1` so the reverse proxy can publish them.                              |
-| `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                               |
+| Variable                                            | Purpose                                                                                                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v1.0.1`.                                                                                                          |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL account and database; database data persists in a named volume.                                                                               |
+| `JWT_SECRET`, `REFRESH_TOKEN_SECRET`                | Independent API signing keys.                                                                                                                            |
+| `WEB_ORIGIN`                                        | Exact public web origin including scheme, with no trailing slash; used for CORS and WebSocket origin checks.                                             |
+| `API_ORIGIN`                                        | Container-internal API address used by the web server-side `/api/*` proxy; normally `http://api:4000`.                                                   |
+| `WS_PUBLIC_URL`                                     | Public API origin reachable by browsers for WebSockets, e.g. `https://api.example.com`; the browser upgrades HTTPS to WSS automatically.                 |
+| `DEMO_PASSWORD`                                     | Seeded demo account password.                                                                                                                            |
+| `RUN_SEED`                                          | `true` (default) runs the demo seed; set `false` to disable it.                                                                                          |
+| `REDIS_URL`                                         | Optional multi-instance realtime. Empty (default) = in-memory, correct for one API instance. Set `redis://redis:6379` with the `redis` profile to scale. |
+| `REDIS_REQUIRED`                                    | `true` fails startup/readiness without Redis; default `false` degrades to in-memory with a loud log.                                                     |
+| `BIND_ADDRESS`                                      | Host address for web and API ports; defaults to loopback `127.0.0.1` so the reverse proxy can publish them.                                              |
+| `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                                               |
 
 `DATABASE_URL` is composed for the API from the `POSTGRES_*` settings. It is not
 necessary to configure it separately. The `web` image reads `API_ORIGIN` and
@@ -128,11 +130,36 @@ For a local HTTP-only test, set `WEB_ORIGIN=http://localhost:3000` and
 production behind TLS, use `https://` in `WS_PUBLIC_URL` (the runtime client
 will connect using `wss://`).
 
+## Optional Redis and scaling the API
+
+The default deployment runs one API instance with in-memory realtime
+and needs no Redis: a single instance can notify every connected
+browser itself, which is all the functional, collaborative demo
+needs. Redis becomes necessary only when scaling to more than one API
+instance, because otherwise a change announced by one instance never
+reaches browsers connected to another, and presence would be split
+per instance. PostgreSQL remains the source of truth either way;
+Redis only carries the live notifications between instances. To run
+more than one API instance, start the optional Redis profile and
+point every instance at it:
+
+```sh
+# deploy/.env: REDIS_URL=redis://redis:6379
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml --profile redis up -d --wait
+```
+
+Redis stays on the internal network with no published port and no
+password; if your Redis is reachable beyond that network, put
+credentials in `REDIS_URL` from your secret store. Every API instance
+must share `DATABASE_URL`, `JWT_SECRET`, `REFRESH_TOKEN_SECRET` and
+`REDIS_URL`, and a load balancer must front the API/WebSocket origin.
+See [docs/phase-2-realtime.md](docs/phase-2-realtime.md).
+
 ## Ports, health, and startup
 
 - Web: container port `3000`, published on loopback as `WEB_PORT`; its health check requests
   `/api/runtime-config`.
-- API: container port `4000`, published on loopback as `API_PORT`; liveness is `/health` and database readiness is `/ready` (used by the Compose health check).
+- API: container port `4000`, published on loopback as `API_PORT`; liveness is `/health` and database readiness is `/ready` (used by the Compose health check). `/ready` also reports the realtime mode (`memory`/`redis`); an optional Redis being down does not fail readiness, so the one-instance demo stays in rotation.
 - PostgreSQL: container port `5432`, never published to the host by this file.
 - All containers run read-only with dropped Linux capabilities and
   no-new-privileges; writable temporary paths use bounded tmpfs mounts. Memory

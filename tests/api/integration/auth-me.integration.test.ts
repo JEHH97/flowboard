@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { buildApp } from "./app.js";
+import { buildApp } from "@api/app";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 

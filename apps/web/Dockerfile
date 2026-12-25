@@ -6,7 +6,7 @@ COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
 RUN HUSKY=0 npm ci
 COPY . .
-RUN npm run typecheck && npm run build --workspace @flowboard/web
+RUN npm run typecheck:prod && npm run build --workspace @flowboard/web
 
 FROM node:24.22.3-alpine3.24 AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0

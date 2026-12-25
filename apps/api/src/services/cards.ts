@@ -13,6 +13,7 @@ import {
   columns,
 } from "../db/schema.js";
 import { badRequest, conflict, notFound } from "../errors.js";
+import { allocateBoardSeq } from "./realtime.js";
 
 export type CardRow = typeof cards.$inferSelect;
 export type ColumnRow = typeof columns.$inferSelect;
@@ -135,11 +136,22 @@ function placementOrder(
   }
 }
 
+export interface MoveCardResult {
+  card: CardWithLabels;
+  ordering: Array<{
+    cardId: string;
+    columnId: string;
+    order: number;
+    version: number;
+  }>;
+  seq: number;
+}
+
 export async function moveCard(
   boardId: string,
   cardId: string,
   input: MoveCard,
-): Promise<CardWithLabels> {
+): Promise<MoveCardResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
       .select({ columnId: cards.columnId })
@@ -220,15 +232,38 @@ export async function moveCard(
       .returning();
     if (!updated)
       throw conflict("Card was modified by someone else; reload the board");
-    return withLabels(tx, updated);
+    const movedCard = await withLabels(tx, updated);
+    // Full destination ordering: a rebalance rewrites sibling
+    // orders/versions, and clients must apply exactly that.
+    const ordering = (
+      await tx
+        .select({
+          cardId: cards.id,
+          columnId: cards.columnId,
+          order: cards.order,
+          version: cards.version,
+        })
+        .from(cards)
+        .where(eq(cards.columnId, input.columnId))
+        .orderBy(asc(cards.order), asc(cards.id))
+    ).map((row) => ({ ...row }));
+    const seq = await allocateBoardSeq(tx, boardId);
+    if (seq === null) throw notFound("Board not found");
+    return { card: movedCard, ordering, seq };
   });
+}
+
+export interface MoveColumnResult {
+  column: ColumnRow;
+  ordering: Array<{ columnId: string; order: number; version: number }>;
+  seq: number;
 }
 
 export async function moveColumn(
   boardId: string,
   columnId: string,
   input: MoveColumn,
-): Promise<ColumnRow> {
+): Promise<MoveColumnResult> {
   return db.transaction(async (tx) => {
     const [board] = await tx
       .select({ id: boards.id })
@@ -288,6 +323,19 @@ export async function moveColumn(
       .returning();
     if (!updated)
       throw conflict("Column was modified by someone else; reload the board");
-    return updated;
+    const ordering = (
+      await tx
+        .select({
+          columnId: columns.id,
+          order: columns.order,
+          version: columns.version,
+        })
+        .from(columns)
+        .where(eq(columns.boardId, boardId))
+        .orderBy(asc(columns.order), asc(columns.id))
+    ).map((row) => ({ ...row }));
+    const seq = await allocateBoardSeq(tx, boardId);
+    if (seq === null) throw notFound("Board not found");
+    return { column: updated, ordering, seq };
   });
 }

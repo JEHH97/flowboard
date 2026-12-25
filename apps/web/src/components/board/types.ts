@@ -22,6 +22,8 @@ export type Board = {
   id: string;
   name: string;
   role: string;
+  /** Board event sequence at snapshot time (Phase 2 resync). */
+  realtimeSeq?: number;
   columns: Column[];
 };
 

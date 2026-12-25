@@ -1,0 +1,21 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "baseUrl": "..",
+    "paths": {
+      "@api/*": ["apps/api/src/*"],
+      "@web/*": ["apps/web/src/*"],
+      "@shared/*": ["packages/shared/src/*"]
+    }
+  },
+  "references": [
+    { "path": "../packages/shared" },
+    { "path": "../apps/api" },
+    { "path": "../apps/web" }
+  ],
+  "include": ["**/*.ts"]
+}

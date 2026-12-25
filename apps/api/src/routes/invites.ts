@@ -13,8 +13,17 @@ import {
   userId,
 } from "../http/helpers.js";
 import { sha256 } from "../services/tokens.js";
+import {
+  allocateBoardSeq,
+  sequencedEvent,
+  type RealtimeHub,
+} from "../services/realtime.js";
 
-export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
+export function registerInviteRoutes(
+  app: FastifyInstance,
+  config: ApiConfig,
+  realtime: RealtimeHub,
+) {
   app.post("/boards/:boardId/invites", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
@@ -49,7 +58,7 @@ export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
       throw unauthorized("Authentication required");
     }
     const user = userId(request);
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [account] = await tx
         .select()
         .from(users)
@@ -96,7 +105,31 @@ export function registerInviteRoutes(app: FastifyInstance, config: ApiConfig) {
           set: { role },
         });
       await tx.delete(invitations).where(eq(invitations.id, invite.id));
-      return { accepted: true, boardId: invite.boardId, role };
+      const seq = await allocateBoardSeq(tx, invite.boardId);
+      return {
+        accepted: true,
+        boardId: invite.boardId,
+        role,
+        seq,
+        member: {
+          id: account.id,
+          email: account.email,
+          displayName: account.displayName.slice(0, 100),
+          role: role as "owner" | "editor" | "viewer",
+        },
+      };
     });
+    if (result.seq !== null)
+      await realtime.publish(
+        sequencedEvent(result.boardId, result.seq, user, {
+          type: "member.joined",
+          member: result.member,
+        }),
+      );
+    return {
+      accepted: result.accepted,
+      boardId: result.boardId,
+      role: result.role,
+    };
   });
 }

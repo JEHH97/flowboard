@@ -8,6 +8,14 @@ export interface ApiConfig {
   webOrigins: string[];
   logLevel: string;
   trustProxy: boolean;
+  /**
+   * Optional Redis for multi-instance realtime (pub/sub + presence).
+   * Unset means single-instance in-memory realtime, which is the
+   * supported default for the one-instance demo deployment.
+   */
+  redisUrl: string | undefined;
+  /** Fail startup instead of degrading when Redis is unreachable. */
+  redisRequired: boolean;
 }
 
 const DEV_JWT_SECRET = "local-only-change-me-long-secret";
@@ -69,6 +77,21 @@ export function loadConfig(
     }
   }
 
+  const redisUrl = env.REDIS_URL?.trim() || undefined;
+  if (redisUrl) {
+    let parsed: URL;
+    try {
+      parsed = new URL(redisUrl);
+    } catch {
+      throw new Error("REDIS_URL is not a valid URL");
+    }
+    if (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:")
+      throw new Error("REDIS_URL must use the redis:// or rediss:// scheme");
+  }
+  const redisRequired = env.REDIS_REQUIRED === "true";
+  if (redisRequired && !redisUrl)
+    throw new Error("REDIS_REQUIRED=true requires REDIS_URL to be set");
+
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error(`PORT is not a valid port: ${env.PORT}`);
@@ -83,5 +106,7 @@ export function loadConfig(
     webOrigins,
     logLevel: env.LOG_LEVEL ?? (isProduction ? "info" : "debug"),
     trustProxy: env.TRUST_PROXY === "true",
+    redisUrl,
+    redisRequired,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import { loadConfig } from "@api/config";
 
 const strong = "a".repeat(48);
 const strongRefresh = "b".repeat(48);
@@ -34,6 +34,18 @@ describe("loadConfig", () => {
         WEB_ORIGIN: "https://flowboard.example.com",
       }),
     ).toThrow(/must be different/);
+  });
+
+  it("keeps Redis optional and validates its URL", () => {
+    expect(loadConfig({}).redisUrl).toBeUndefined();
+    expect(loadConfig({}).redisRequired).toBe(false);
+    expect(loadConfig({ REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
+      "redis://localhost:6379",
+    );
+    expect(() => loadConfig({ REDIS_URL: "http://localhost:6379" })).toThrow(
+      /redis:\/\//,
+    );
+    expect(() => loadConfig({ REDIS_REQUIRED: "true" })).toThrow(/REDIS_URL/);
   });
 
   it("accepts a complete production configuration", () => {

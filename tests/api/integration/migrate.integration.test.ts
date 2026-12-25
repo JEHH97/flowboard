@@ -3,13 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { runMigrations } from "./migrate.js";
+import { runMigrations } from "@api/db/migrate";
 
 const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const migrationsDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../migrations",
+  "../../../apps/api/migrations",
 );
 
 function urlFor(database: string): string {
@@ -44,10 +44,11 @@ suite("database migrations", () => {
       expect(first.applied).toEqual([
         "0001_init.sql",
         "0002_phase0_stabilization.sql",
+        "0003_phase2_realtime.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(2);
+      expect(second.skipped).toHaveLength(3);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
