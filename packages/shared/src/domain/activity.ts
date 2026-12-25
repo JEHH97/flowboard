@@ -111,6 +111,27 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
       return { actor, lead: "created label", subject: name, detail: null };
     case "label.deleted":
       return { actor, lead: "deleted label", subject: name, detail: null };
+    case "comment.created":
+      return {
+        actor,
+        lead: "commented on card",
+        subject: title,
+        detail: null,
+      };
+    case "comment.updated":
+      return {
+        actor,
+        lead: "edited a comment on card",
+        subject: title,
+        detail: null,
+      };
+    case "comment.deleted":
+      return {
+        actor,
+        lead: "deleted a comment on card",
+        subject: title,
+        detail: null,
+      };
     case "member.joined":
       return {
         actor: text(entry, "memberName") ?? actor,

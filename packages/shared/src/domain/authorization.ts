@@ -1,6 +1,9 @@
 export type BoardRole = "owner" | "editor" | "viewer";
 export type BoardAction =
   | "read"
+  // Commenting is deliberately separate from "create"/"update":
+  // viewers may join the conversation without gaining card edits.
+  | "comment"
   | "create"
   | "update"
   | "delete"
@@ -11,6 +14,7 @@ export type BoardAction =
 const permissions: Record<BoardRole, readonly BoardAction[]> = {
   owner: [
     "read",
+    "comment",
     "create",
     "update",
     "delete",
@@ -18,8 +22,8 @@ const permissions: Record<BoardRole, readonly BoardAction[]> = {
     "manage-members",
     "delete-board",
   ],
-  editor: ["read", "create", "update", "delete"],
-  viewer: ["read"],
+  editor: ["read", "comment", "create", "update", "delete"],
+  viewer: ["read", "comment"],
 };
 
 export function can(

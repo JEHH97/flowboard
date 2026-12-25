@@ -113,6 +113,23 @@ describe("describeActivity", () => {
   it("falls back gracefully without an actor name", () => {
     expect(describeActivity(entry({ actorName: null })).actor).toBe("Someone");
   });
+  it("renders comment actions against the card snapshot", () => {
+    for (const [action, lead] of [
+      ["comment.created", "commented on card"],
+      ["comment.updated", "edited a comment on card"],
+      ["comment.deleted", "deleted a comment on card"],
+    ] as const) {
+      expect(
+        describeActivity(
+          entry({
+            action,
+            entityType: "comment",
+            metadata: { title: "Ship it", cardId: "x", commentId: "y" },
+          }),
+        ),
+      ).toEqual({ actor: "Maya Chen", lead, subject: "Ship it", detail: null });
+    }
+  });
 });
 
 describe("formatRelativeTime", () => {

@@ -14,6 +14,7 @@ import { loggerOptions } from "./logger.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBoardRoutes } from "./routes/boards.js";
 import { registerCardRoutes } from "./routes/cards.js";
+import { registerCommentRoutes } from "./routes/comments.js";
 import { registerColumnRoutes } from "./routes/columns.js";
 import { registerInviteRoutes } from "./routes/invites.js";
 import { registerLiveRoutes } from "./routes/live.js";
@@ -67,7 +68,7 @@ export async function buildApp(
   // Requests without an Origin header (curl, tests, server-to-server) are
   // not browser-driven and keep working.
   // Malformed ids in the path are a client error, not a Postgres 500.
-  const UUID_PARAMS = ["boardId", "cardId", "columnId", "labelId"];
+  const UUID_PARAMS = ["boardId", "cardId", "columnId", "labelId", "commentId"];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   app.addHook("preHandler", async (request) => {
@@ -148,6 +149,7 @@ export async function buildApp(
   registerBoardRoutes(app, realtime);
   registerColumnRoutes(app, realtime);
   registerCardRoutes(app, realtime);
+  registerCommentRoutes(app, realtime);
   registerInviteRoutes(app, config, realtime);
   registerLiveRoutes(app, config, realtime);
 

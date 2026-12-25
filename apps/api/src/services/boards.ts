@@ -1,9 +1,10 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { BoardRole } from "@flowboard/shared";
 import { db } from "../db/index.js";
 import {
   boardLabels,
   boards,
+  cardComments,
   cardLabels,
   cards,
   columns,
@@ -34,16 +35,29 @@ export async function loadBoard(
   boardId: string,
   role: BoardRole,
 ): Promise<LoadedBoard | null> {
+  // Comment totals come from one aggregated subquery joined once per
+  // card, so the snapshot stays a single query and label joins can
+  // never multiply the count.
+  const commentCounts = db
+    .select({
+      cardId: cardComments.cardId,
+      count: sql<number>`count(*)::int`.as("comment_count"),
+    })
+    .from(cardComments)
+    .groupBy(cardComments.cardId)
+    .as("comment_counts");
   const rows = await db
     .select({
       board: boards,
       column: columns,
       card: cards,
       labelName: boardLabels.name,
+      commentCount: sql<number>`coalesce(${commentCounts.count}, 0)`,
     })
     .from(boards)
     .leftJoin(columns, eq(columns.boardId, boards.id))
     .leftJoin(cards, eq(cards.columnId, columns.id))
+    .leftJoin(commentCounts, eq(commentCounts.cardId, cards.id))
     .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
     .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
     .where(eq(boards.id, boardId))
@@ -70,7 +84,7 @@ export async function loadBoard(
     if (!row.card) continue;
     let card = cardsById.get(row.card.id);
     if (!card) {
-      card = { ...row.card, labels: [] };
+      card = { ...row.card, labels: [], commentCount: row.commentCount };
       cardsById.set(card.id, card);
       column.cards.push(card);
     }

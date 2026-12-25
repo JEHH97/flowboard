@@ -73,6 +73,41 @@ export const moveColumnSchema = z
       value.beforeColumnId !== value.afterColumnId,
     { message: "beforeColumnId and afterColumnId must differ" },
   );
+/** Hard cap shared by the API, the composer counter and the DB check. */
+export const COMMENT_MAX_LENGTH = 2000;
+export const COMMENT_MAX_MENTIONS = 20;
+
+const commentBodySchema = z.string().trim().min(1).max(COMMENT_MAX_LENGTH);
+export const createCommentSchema = z.object({
+  body: commentBodySchema,
+  mentionedUserIds: z
+    .array(z.string().uuid())
+    .max(COMMENT_MAX_MENTIONS)
+    .default([]),
+});
+export const updateCommentSchema = createCommentSchema;
+export type CreateComment = z.infer<typeof createCommentSchema>;
+export type UpdateComment = z.infer<typeof updateCommentSchema>;
+
+export const commentMentionSchema = z.object({
+  userId: z.string().uuid(),
+  displayName: z.string().max(100),
+});
+export const commentRecordSchema = z.object({
+  id: z.string().uuid(),
+  cardId: z.string().uuid(),
+  boardId: z.string().uuid(),
+  authorId: z.string().uuid(),
+  authorName: z.string().max(100),
+  body: z.string().max(COMMENT_MAX_LENGTH),
+  mentions: z.array(commentMentionSchema),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  editedAt: z.string().datetime().nullable(),
+});
+export type CommentMention = z.infer<typeof commentMentionSchema>;
+export type CommentRecord = z.infer<typeof commentRecordSchema>;
+
 export const inviteSchema = z.object({
   email: z.string().email().max(254),
   role: z.enum(["editor", "viewer"]),
@@ -87,6 +122,7 @@ const cardRecordSchema = z.object({
   assigneeId: z.string().uuid().nullable(),
   dueDate: z.union([z.string().datetime(), z.date()]).nullable(),
   labels: z.array(z.string()),
+  commentCount: z.number().int().min(0),
 });
 const columnRecordSchema = z.object({
   id: z.string().uuid(),
@@ -121,6 +157,9 @@ export const activityActionSchema = z.enum([
   "label.created",
   "label.deleted",
   "member.joined",
+  "comment.created",
+  "comment.updated",
+  "comment.deleted",
 ]);
 export const activityEntityTypeSchema = z.enum([
   "card",
@@ -128,6 +167,7 @@ export const activityEntityTypeSchema = z.enum([
   "board",
   "label",
   "member",
+  "comment",
 ]);
 /**
  * Metadata is a render snapshot taken at mutation time (titles, column
@@ -269,6 +309,28 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     ...sequenced,
     type: z.literal("member.joined"),
     member: memberRecordSchema,
+  }),
+  // Phase 3b (additive, still v2): comment mutations carry the full
+  // comment plus the card's new total, so the open dialog and the
+  // card face update incrementally from the same sequenced stream.
+  z.object({
+    ...sequenced,
+    type: z.literal("comment.created"),
+    comment: commentRecordSchema,
+    commentCount: z.number().int().min(0),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("comment.updated"),
+    comment: commentRecordSchema,
+    commentCount: z.number().int().min(0),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("comment.deleted"),
+    commentId: z.string().uuid(),
+    cardId: z.string().uuid(),
+    commentCount: z.number().int().min(0),
   }),
   // Phase 3a (additive, still v2): every recorded mutation is followed
   // by its activity entry as the next sequenced event, so open panels

@@ -133,8 +133,14 @@ export async function listActivity(input: {
 }): Promise<ActivityPage> {
   const conditions = [eq(boardActivity.boardId, input.boardId)];
   if (input.cardId) {
-    conditions.push(eq(boardActivity.entityType, "card"));
-    conditions.push(eq(boardActivity.entityId, input.cardId));
+    // Card history includes its comments: comment entries carry the
+    // card id in metadata (their entity is the comment itself).
+    conditions.push(
+      sql`(
+        (${boardActivity.entityType} = 'card' AND ${boardActivity.entityId} = ${input.cardId}::uuid)
+        OR (${boardActivity.entityType} = 'comment' AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
+      )`,
+    );
   }
   if (input.cursor) {
     const cursor = decodeActivityCursor(input.cursor);
