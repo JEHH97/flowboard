@@ -9,6 +9,7 @@ import {
   primaryKey,
   index,
   uniqueIndex,
+  jsonb,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
@@ -156,4 +157,44 @@ export const consumedSocketTickets = pgTable(
     expiresAt: timestamp("expires_at").notNull(),
   },
   (table) => [index("consumed_socket_tickets_expires_idx").on(table.expiresAt)],
+);
+
+export const boardActivity = pgTable(
+  "board_activity",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    // Nullable: history survives account deletion, and seeded entries
+    // may have no single actor. actorName is the display snapshot.
+    actorId: uuid("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorName: text("actor_name"),
+    entityType: text("entity_type").notNull(),
+    // No FK on purpose: the entry must outlive the deleted entity.
+    entityId: uuid("entity_id").notNull(),
+    action: text("action").notNull(),
+    metadata: jsonb("metadata")
+      .$type<Record<string, string | number | boolean | null | string[]>>()
+      .notNull()
+      .default({}),
+    seq: bigint("seq", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("board_activity_board_created_idx").on(
+      table.boardId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("board_activity_entity_created_idx").on(
+      table.entityId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+  ],
 );
