@@ -61,6 +61,8 @@ function toCard(card: EventCard): Card {
       card.dueDate instanceof Date ? card.dueDate.toISOString() : card.dueDate,
     assigneeId: card.assigneeId,
     commentCount: card.commentCount,
+    checklistDone: card.checklistDone,
+    checklistTotal: card.checklistTotal,
   };
 }
 
@@ -273,6 +275,30 @@ export function applyBoardEvent(
             cards: column.cards.map((card) =>
               card.id === cardId
                 ? { ...card, commentCount: event.commentCount }
+                : card,
+            ),
+          })),
+        },
+      };
+    }
+    case "checklist.updated": {
+      // The item list itself lives in the dialog; board state only
+      // tracks the card-face progress the event carries. A card inside
+      // its undo window stays hidden — never resurrect it for a count.
+      if (pendingIds.has(event.cardId)) return state;
+      return {
+        ...state,
+        board: {
+          ...board,
+          columns: board.columns.map((column) => ({
+            ...column,
+            cards: column.cards.map((card) =>
+              card.id === event.cardId
+                ? {
+                    ...card,
+                    checklistDone: event.checklistDone,
+                    checklistTotal: event.checklistTotal,
+                  }
                 : card,
             ),
           })),

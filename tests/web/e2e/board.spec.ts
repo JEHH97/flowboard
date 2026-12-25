@@ -555,3 +555,153 @@ test("comments with mentions update live across contexts", async ({
 
   await second.close();
 });
+
+test("checklists update live across contexts with chained adds and reorder", async ({
+  browser,
+  page,
+}) => {
+  const second = await browser.newPage();
+  const stamp = Date.now();
+  const firstItem = `E2E checklist first ${stamp}`;
+  const secondItem = `E2E checklist second ${stamp}`;
+  const seededTitle = "Build realtime presence avatars with heartbeat";
+  const emptyTitle = "Fix drag preview jitter on Safari";
+
+  await enterDemo(page);
+  await enterDemo(second);
+  await expect(page.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(second.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Seeded progress is on the card face before opening anything.
+  const seededCard = page.getByRole("button", {
+    name: `Open card: ${seededTitle}`,
+  });
+  await expect(seededCard).toContainText("2/3");
+  await seededCard.click();
+  const dialog = page.getByRole("dialog", { name: "Edit card" });
+  const checklist = dialog.getByLabel("Card checklist");
+  await expect(checklist.getByText("2/3")).toBeVisible({ timeout: 15000 });
+  await expect(
+    checklist.getByRole("checkbox", {
+      name: /Second client sees the avatar/,
+    }),
+  ).toBeChecked();
+
+  await second
+    .getByRole("button", { name: `Open card: ${seededTitle}` })
+    .click();
+  const secondDialog = second.getByRole("dialog", { name: "Edit card" });
+  const secondChecklist = secondDialog.getByLabel("Card checklist");
+  await expect(secondChecklist.getByText("2/3")).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Ticking the last item completes the other dialog and face live.
+  await checklist
+    .getByRole("checkbox", {
+      name: /Mark checklist item as done: Presence never leaks/,
+    })
+    .click();
+  await expect(secondChecklist.getByText("3/3")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(secondChecklist.getByText("All done")).toBeVisible();
+  await expect(
+    secondDialog
+      .getByLabel("Card activity")
+      .getByText(/completed checklist item/)
+      .first(),
+  ).toBeVisible({ timeout: 15000 });
+  await second.keyboard.press("Escape");
+  await expect(secondDialog).toBeHidden();
+  await expect(
+    second.getByRole("button", { name: `Open card: ${seededTitle}` }),
+  ).toContainText("3/3");
+
+  // Restore the seeded state from the first dialog.
+  await checklist
+    .getByRole("checkbox", {
+      name: /Mark checklist item as not done: Presence never leaks/,
+    })
+    .click();
+  await expect(checklist.getByText("2/3")).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(seededCard).toContainText("2/3");
+
+  // Chained Enter adds on a card with an empty checklist.
+  await page.getByRole("button", { name: `Open card: ${emptyTitle}` }).click();
+  const emptyChecklist = dialog.getByLabel("Card checklist");
+  await expect(emptyChecklist.getByText("No checklist yet")).toBeVisible({
+    timeout: 15000,
+  });
+  await second
+    .getByRole("button", { name: `Open card: ${emptyTitle}` })
+    .click();
+  const secondEmptyChecklist = secondDialog.getByLabel("Card checklist");
+  await expect(secondEmptyChecklist.getByText("No checklist yet")).toBeVisible({
+    timeout: 15000,
+  });
+
+  const composer = emptyChecklist.getByLabel("Add a checklist item");
+  await composer.fill(firstItem);
+  await page.keyboard.press("Enter");
+  await expect(composer).toHaveValue("");
+  await expect(composer).toBeFocused();
+  await composer.fill(secondItem);
+  await page.keyboard.press("Enter");
+  await expect(emptyChecklist.getByText(firstItem)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(secondEmptyChecklist.getByText(firstItem)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(secondEmptyChecklist.getByText(secondItem)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(secondEmptyChecklist.getByText("0/2")).toBeVisible();
+
+  // Grip keyboard reorder is reflected in the second dialog.
+  await emptyChecklist
+    .getByRole("button", {
+      name: new RegExp(`Reorder checklist item: ${firstItem}`),
+    })
+    .focus();
+  await page.keyboard.press("ArrowDown");
+  await expect
+    .poll(
+      async () =>
+        secondEmptyChecklist
+          .getByLabel("Checklist items")
+          .locator("li")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.textContent?.trim()),
+          ),
+      { timeout: 15000 },
+    )
+    .toEqual([secondItem, firstItem]);
+
+  // Delete both items; the demo returns to its pristine empty state.
+  for (const title of [firstItem, secondItem]) {
+    await emptyChecklist
+      .getByRole("button", { name: `Delete checklist item: ${title}` })
+      .click();
+    await expect(emptyChecklist.getByText(title)).toBeHidden({
+      timeout: 15000,
+    });
+  }
+  await expect(secondEmptyChecklist.getByText("No checklist yet")).toBeVisible({
+    timeout: 15000,
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: `Open card: ${emptyTitle}` }),
+  ).not.toContainText("/2");
+
+  await second.close();
+});

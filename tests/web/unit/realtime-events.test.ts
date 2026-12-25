@@ -35,6 +35,8 @@ function baseState(): BoardEventState {
               version: 2,
               labels: ["Bug"],
               commentCount: 2,
+              checklistDone: 1,
+              checklistTotal: 3,
               dueDate: null,
               assigneeId: null,
             },
@@ -106,6 +108,8 @@ describe("applyBoardEvent", () => {
           dueDate: null,
           labels: ["Bug"],
           commentCount: 2,
+          checklistDone: 1,
+          checklistTotal: 3,
         },
         ordering: [
           {
@@ -140,6 +144,8 @@ describe("applyBoardEvent", () => {
           dueDate: null,
           labels: [],
           commentCount: 0,
+          checklistDone: 1,
+          checklistTotal: 3,
         },
       }),
       new Set([cardId]),
@@ -163,6 +169,8 @@ describe("applyBoardEvent", () => {
           dueDate: null,
           labels: [],
           commentCount: 0,
+          checklistDone: 1,
+          checklistTotal: 3,
         },
       }),
       new Set(),
@@ -245,5 +253,66 @@ describe("applyBoardEvent", () => {
       new Set([cardId]),
     );
     expect(next.board?.columns[0]?.cards).toHaveLength(0);
+  });
+
+  it("applies checklist events to the card-face progress only", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "checklist.updated",
+        cardId,
+        items: [],
+        checklistDone: 3,
+        checklistTotal: 3,
+      }),
+      new Set(),
+    );
+    expect(next.board?.columns[0]?.cards[0]?.checklistDone).toBe(3);
+    expect(next.board?.columns[0]?.cards[0]?.checklistTotal).toBe(3);
+    expect(next.board?.columns[0]?.cards[0]?.title).toBe("Card");
+    expect(next.board?.columns[0]?.cards[0]?.commentCount).toBe(2);
+  });
+
+  it("never resurrects an undo-window card for a checklist event", () => {
+    const state = baseState();
+    state.board!.columns[0]!.cards = [];
+    const next = applyBoardEvent(
+      state,
+      event({
+        type: "checklist.updated",
+        cardId,
+        items: [],
+        checklistDone: 1,
+        checklistTotal: 2,
+      }),
+      new Set([cardId]),
+    );
+    expect(next.board?.columns[0]?.cards).toHaveLength(0);
+  });
+
+  it("keeps checklist progress when a card event lands", () => {
+    const next = applyBoardEvent(
+      baseState(),
+      event({
+        type: "card.updated",
+        card: {
+          id: cardId,
+          columnId,
+          title: "Renamed",
+          description: null,
+          order: 1024,
+          version: 3,
+          assigneeId: null,
+          dueDate: null,
+          labels: ["Bug"],
+          commentCount: 2,
+          checklistDone: 2,
+          checklistTotal: 3,
+        },
+      }),
+      new Set(),
+    );
+    expect(next.board?.columns[0]?.cards[0]?.checklistDone).toBe(2);
+    expect(next.board?.columns[0]?.cards[0]?.checklistTotal).toBe(3);
   });
 });

@@ -9,6 +9,8 @@ export type Card = {
   dueDate?: string | null;
   assigneeId?: string | null;
   commentCount?: number;
+  checklistDone?: number;
+  checklistTotal?: number;
 };
 
 export type Column = {

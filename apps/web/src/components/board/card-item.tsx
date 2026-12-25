@@ -2,7 +2,14 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlignLeft, CalendarDays, MessageSquare, Pencil } from "lucide-react";
+import {
+  AlignLeft,
+  CalendarDays,
+  CheckCircle2,
+  ListChecks,
+  MessageSquare,
+  Pencil,
+} from "lucide-react";
 import Avatar from "./avatar";
 import type { BoardLabel, BoardMember, Card } from "./types";
 
@@ -47,6 +54,10 @@ export function CardFace({
   const assignee = members.find((member) => member.id === card.assigneeId);
   const due = card.dueDate ? dueState(card.dueDate) : null;
   const commentCount = card.commentCount ?? 0;
+  const checklistDone = card.checklistDone ?? 0;
+  const checklistTotal = card.checklistTotal ?? 0;
+  const checklistComplete =
+    checklistTotal > 0 && checklistDone === checklistTotal;
   return (
     <div
       className={`group/card relative rounded-xl border border-line bg-raised p-3.5 shadow-card transition duration-200 hover:-translate-y-px hover:border-line-strong hover:shadow-pop ${
@@ -75,7 +86,11 @@ export function CardFace({
       <p className="text-[0.9375rem] leading-[1.4] font-[550] tracking-[-0.01em] break-words text-ink">
         {card.title}
       </p>
-      {(card.description || due || assignee || commentCount > 0) && (
+      {(card.description ||
+        due ||
+        assignee ||
+        commentCount > 0 ||
+        checklistTotal > 0) && (
         <div className="mt-3 flex items-center gap-2">
           {card.description && (
             <span
@@ -84,6 +99,22 @@ export function CardFace({
             >
               <AlignLeft size={13} aria-hidden="true" />
               <span className="sr-only">Has a description</span>
+            </span>
+          )}
+          {checklistTotal > 0 && (
+            <span
+              className={`tnum inline-flex items-center gap-1 text-xs font-medium ${
+                checklistComplete ? "text-accent-strong" : "text-muted"
+              }`}
+              title={`Checklist: ${checklistDone} of ${checklistTotal} done`}
+            >
+              {checklistComplete ? (
+                <CheckCircle2 size={13} aria-hidden="true" />
+              ) : (
+                <ListChecks size={13} aria-hidden="true" />
+              )}
+              {checklistDone}/{checklistTotal}
+              <span className="sr-only">checklist items done</span>
             </span>
           )}
           {commentCount > 0 && (
@@ -116,6 +147,23 @@ export function CardFace({
               />
             </span>
           )}
+        </div>
+      )}
+      {checklistTotal > 0 && (
+        <div
+          className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-muted-surface"
+          role="progressbar"
+          aria-label={`Checklist progress: ${checklistDone} of ${checklistTotal} done`}
+          aria-valuemin={0}
+          aria-valuemax={checklistTotal}
+          aria-valuenow={checklistDone}
+        >
+          <div
+            className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out"
+            style={{
+              width: `${Math.round((checklistDone / checklistTotal) * 100)}%`,
+            }}
+          />
         </div>
       )}
     </div>

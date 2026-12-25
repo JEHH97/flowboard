@@ -436,6 +436,115 @@
     background: var(--line-strong);
     border-radius: 999px;
   }
+
+  /* Checklist (Phase 3c): animated checkbox, soft strike-through and
+     a progress fill that eases instead of jumping. Reduced-motion
+     users get the global transition kill-switch below. */
+  .checklist-check {
+    appearance: none;
+    -webkit-appearance: none;
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 0.4rem;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--on-accent);
+    cursor: pointer;
+    transition:
+      background-color 0.18s ease,
+      border-color 0.18s ease,
+      transform 0.12s ease;
+  }
+  .checklist-check:hover:not(:disabled):not(:checked) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .checklist-check:checked:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+  .checklist-check:active:not(:disabled) {
+    transform: scale(0.88);
+  }
+  .checklist-check:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .checklist-check:checked::after {
+    content: "";
+    width: 0.65rem;
+    height: 0.65rem;
+    background: currentColor;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+    animation: checklist-tick 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .checklist-check:disabled {
+    cursor: default;
+    opacity: 0.75;
+  }
+  .checklist-check:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  @keyframes checklist-tick {
+    from {
+      transform: scale(0.4);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+  .checklist-title {
+    position: relative;
+    transition: color 0.25s ease;
+  }
+  .checklist-title::after {
+    content: "";
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: 55%;
+    height: 1.5px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.55;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+  .checklist-title[data-done="true"] {
+    color: var(--muted);
+  }
+  .checklist-title[data-done="true"]::after {
+    transform: scaleX(1);
+  }
+  .checklist-progress-fill {
+    transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .checklist-complete-badge {
+    animation: checklist-complete 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes checklist-complete {
+    0% {
+      transform: scale(0.8);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.08);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
   .board-scroll {
     scroll-snap-type: x proximity;
   }
@@ -443,6 +552,110 @@
     scroll-snap-align: start;
   }
   @media (min-width: 768px) {
+    /* Checklist (Phase 3c): animated checkbox, soft strike-through and
+     a progress fill that eases instead of jumping. Reduced-motion
+     users get the global transition kill-switch below. */
+    .checklist-check {
+      appearance: none;
+      -webkit-appearance: none;
+      display: grid;
+      place-items: center;
+      width: 1.25rem;
+      height: 1.25rem;
+      margin: 0;
+      flex-shrink: 0;
+      border-radius: 0.4rem;
+      border: 1.5px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--on-accent);
+      cursor: pointer;
+      transition:
+        background-color 0.18s ease,
+        border-color 0.18s ease,
+        transform 0.12s ease;
+    }
+    .checklist-check:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .checklist-check:active:not(:disabled) {
+      transform: scale(0.88);
+    }
+    .checklist-check:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .checklist-check:checked::after {
+      content: "";
+      width: 0.65rem;
+      height: 0.65rem;
+      background: currentColor;
+      clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+      animation: checklist-tick 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .checklist-check:disabled {
+      cursor: default;
+      opacity: 0.75;
+    }
+    .checklist-check:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @keyframes checklist-tick {
+      from {
+        transform: scale(0.4);
+        opacity: 0;
+      }
+      to {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+    .checklist-title {
+      position: relative;
+      transition: color 0.25s ease;
+    }
+    .checklist-title::after {
+      content: "";
+      position: absolute;
+      left: -1px;
+      right: -1px;
+      top: 55%;
+      height: 1.5px;
+      border-radius: 999px;
+      background: currentColor;
+      opacity: 0.55;
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .checklist-title[data-done="true"] {
+      color: var(--muted);
+    }
+    .checklist-title[data-done="true"]::after {
+      transform: scaleX(1);
+    }
+    .checklist-progress-fill {
+      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .checklist-complete-badge {
+      animation: checklist-complete 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes checklist-complete {
+      0% {
+        transform: scale(0.8);
+        opacity: 0;
+      }
+      60% {
+        transform: scale(1.08);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
     .board-scroll {
       scroll-snap-type: none;
     }
