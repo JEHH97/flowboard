@@ -8,6 +8,12 @@ describe("board permissions", () => {
     expect(can("editor", "invite")).toBe(false);
     expect(can("viewer", "read")).toBe(true);
     expect(can("viewer", "update")).toBe(false);
+    // Phase 3b: every role comments; card edits stay editor/owner.
+    expect(can("owner", "comment")).toBe(true);
+    expect(can("editor", "comment")).toBe(true);
+    expect(can("viewer", "comment")).toBe(true);
+    expect(can("viewer", "create")).toBe(false);
+    expect(can("viewer", "delete")).toBe(false);
   });
   it("denies missing roles and throws on denied actions", () => {
     expect(can(null, "read")).toBe(false);

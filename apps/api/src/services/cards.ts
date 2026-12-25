@@ -9,6 +9,7 @@ import { db, type Executor } from "../db/index.js";
 import {
   boardLabels,
   boards,
+  cardComments,
   cardLabels,
   cards,
   columns,
@@ -19,7 +20,10 @@ import { allocateBoardSeq } from "./realtime.js";
 
 export type CardRow = typeof cards.$inferSelect;
 export type ColumnRow = typeof columns.$inferSelect;
-export type CardWithLabels = CardRow & { labels: string[] };
+export type CardWithLabels = CardRow & {
+  labels: string[];
+  commentCount: number;
+};
 
 const MIN_GAP = 1e-6;
 
@@ -71,7 +75,12 @@ export async function withLabels(
   executor: Executor,
   card: CardRow,
 ): Promise<CardWithLabels> {
-  return { ...card, labels: await getCardLabelNames(executor, card.id) };
+  const labels = await getCardLabelNames(executor, card.id);
+  const [countRow] = await executor
+    .select({ count: sql<number>`count(*)::int` })
+    .from(cardComments)
+    .where(eq(cardComments.cardId, card.id));
+  return { ...card, labels, commentCount: countRow?.count ?? 0 };
 }
 
 export async function nextCardOrder(

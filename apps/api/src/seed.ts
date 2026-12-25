@@ -20,6 +20,7 @@ try {
     `Demo sprint ready for ${DEMO_EMAIL}: board ${result.boardId} ` +
       `(${result.initialized ? "seeded" : "refreshed"}, ` +
       `${result.columns} columns, ${result.cards} cards, ` +
+      `${result.comments} comments, ` +
       `${result.labels} labels, ${result.members} members).`,
   );
 } finally {

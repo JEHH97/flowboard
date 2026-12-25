@@ -27,6 +27,7 @@ import {
 } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
 import CardDetailsDialog from "./card-details-dialog";
+import type { LiveCommentEvent } from "./board/card-comments";
 import { ApiError, request } from "./board/api";
 import AuthScreen from "./board/auth-screen";
 import { CardFace } from "./board/card-item";
@@ -121,6 +122,9 @@ export default function BoardApp() {
   // Activity entries seen on the realtime stream this session; the
   // panel and card dialog merge them over their fetched pages.
   const [liveActivity, setLiveActivity] = useState<ActivityEntry[]>([]);
+  // Comment mutations from the same stream; the open dialog merges
+  // them over its fetched conversation, deduplicated by id.
+  const [liveComments, setLiveComments] = useState<LiveCommentEvent[]>([]);
 
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
@@ -300,11 +304,65 @@ export default function BoardApp() {
   }, []);
 
   const captureActivity = useCallback((event: SequencedBoardEvent) => {
-    if (event.type !== "activity.created") return;
-    setLiveActivity((current) =>
-      current.some((entry) => entry.id === event.activity.id)
-        ? current
-        : [event.activity, ...current].slice(0, 100),
+    if (event.type === "activity.created") {
+      setLiveActivity((current) =>
+        current.some((entry) => entry.id === event.activity.id)
+          ? current
+          : [event.activity, ...current].slice(0, 100),
+      );
+      return;
+    }
+    if (event.type === "comment.created" || event.type === "comment.updated") {
+      const comment = event.comment;
+      setLiveComments((current) =>
+        [
+          ...current.filter(
+            (entry) =>
+              entry.type === "comment.deleted" ||
+              entry.comment.id !== comment.id,
+          ),
+          { type: event.type, comment, occurredAt: event.occurredAt },
+        ].slice(-100),
+      );
+    } else if (event.type === "comment.deleted") {
+      setLiveComments((current) =>
+        [
+          ...current.filter(
+            (entry) =>
+              entry.type === "comment.deleted" ||
+              entry.comment.id !== event.commentId,
+          ),
+          {
+            type: "comment.deleted" as const,
+            commentId: event.commentId,
+            cardId: event.cardId,
+            occurredAt: event.occurredAt,
+          },
+        ].slice(-100),
+      );
+    }
+  }, []);
+
+  // The open dialog reports its merged conversation length so the
+  // card face stays exact even if a realtime echo was missed.
+  const updateCommentCount = useCallback((cardId: string, count: number) => {
+    setBoard((current) => {
+      if (!current) return current;
+      let changed = false;
+      const columns = current.columns.map((column) => ({
+        ...column,
+        cards: column.cards.map((card) => {
+          if (card.id !== cardId || card.commentCount === count) return card;
+          changed = true;
+          return { ...card, commentCount: count };
+        }),
+      }));
+      return changed ? { ...current, columns } : current;
+    });
+    setSelectedCard((current) =>
+      current && current.id === cardId && current.commentCount !== count
+        ? { ...current, commentCount: count }
+        : current,
     );
   }, []);
 
@@ -1488,7 +1546,10 @@ export default function BoardApp() {
       <CardDetailsDialog
         card={selectedCard}
         boardId={board?.id ?? null}
+        boardRole={board?.role ?? "viewer"}
+        currentUser={user}
         liveActivity={liveActivity}
+        liveComments={liveComments}
         members={members}
         labels={labels}
         open={selectedCard !== null}
@@ -1499,6 +1560,7 @@ export default function BoardApp() {
         onSave={saveCard}
         onCreateLabel={createLabel}
         onDelete={selectedCard ? () => deleteCard(selectedCard) : undefined}
+        onCommentCount={updateCommentCount}
       />
       <TextDialog
         open={boardDialog === "create"}

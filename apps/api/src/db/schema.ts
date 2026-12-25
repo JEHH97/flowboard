@@ -198,3 +198,57 @@ export const boardActivity = pgTable(
     ),
   ],
 );
+
+export const cardComments = pgTable(
+  "card_comments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    // Denormalised from the card's column so board-scoped counts and
+    // permission checks never join through columns.
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    authorId: uuid("author_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("card_comments_card_created_idx").on(
+      table.cardId,
+      table.createdAt.asc(),
+      table.id.asc(),
+    ),
+    index("card_comments_board_idx").on(table.boardId),
+    index("card_comments_author_created_idx").on(
+      table.authorId,
+      table.createdAt.desc(),
+    ),
+  ],
+);
+
+export const commentMentions = pgTable(
+  "comment_mentions",
+  {
+    commentId: uuid("comment_id")
+      .references(() => cardComments.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.commentId, table.userId] }),
+    index("comment_mentions_user_idx").on(table.userId),
+  ],
+);
