@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { toDateInputValue, type ActivityEntry } from "@flowboard/shared";
+import CardChecklistSection, {
+  type LiveChecklistEvent,
+} from "./board/card-checklist";
 import CardCommentsSection, {
   type LiveCommentEvent,
 } from "./board/card-comments";
@@ -23,6 +26,8 @@ export type EditableCard = {
   labels: string[];
   dueDate?: string | null;
   commentCount?: number;
+  checklistDone?: number;
+  checklistTotal?: number;
 };
 
 type CardChanges = {
@@ -34,9 +39,10 @@ type CardChanges = {
 };
 
 /**
- * Card dialog shell: title + save footer around three sections —
- * Description, Comments and Activity. Card fields are read-only for
- * viewers, but the comment composer stays open to every member.
+ * Card dialog shell: title + save footer around four sections —
+ * Description, Checklist, Comments and Activity. Card fields and the
+ * checklist are read-only for viewers, but the comment composer
+ * stays open to every member.
  */
 export default function CardDetailsDialog({
   card,
@@ -45,6 +51,7 @@ export default function CardDetailsDialog({
   currentUser,
   liveActivity,
   liveComments,
+  liveChecklists,
   members,
   labels,
   open,
@@ -56,6 +63,7 @@ export default function CardDetailsDialog({
   onCreateLabel,
   onDelete,
   onCommentCount,
+  onChecklistProgress,
 }: {
   card: EditableCard | null;
   boardId: string | null;
@@ -63,6 +71,7 @@ export default function CardDetailsDialog({
   currentUser: { id: string; displayName: string } | null;
   liveActivity: ActivityEntry[];
   liveComments: LiveCommentEvent[];
+  liveChecklists: LiveChecklistEvent[];
   members: BoardMember[];
   labels: BoardLabel[];
   open: boolean;
@@ -74,6 +83,7 @@ export default function CardDetailsDialog({
   onCreateLabel: (name: string, color: string) => Promise<void>;
   onDelete?: () => void;
   onCommentCount: (cardId: string, count: number) => void;
+  onChecklistProgress: (cardId: string, done: number, total: number) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -218,10 +228,10 @@ export default function CardDetailsDialog({
         </button>
       </header>
       <p className="sr-only" id="card-details-description">
-        Card description, comments and activity.{" "}
+        Card description, checklist, comments and activity.{" "}
         {readOnly
-          ? "Card fields are read-only for viewers, but you can comment."
-          : "Edit the card title, description, assignee, labels, and due date, or join the comments."}
+          ? "Card fields and the checklist are read-only for viewers, but you can comment."
+          : "Edit the card title, description, checklist, assignee, labels, and due date, or join the comments."}
       </p>
       <form
         className="grid gap-5 px-5 pb-6 sm:px-6"
@@ -282,6 +292,15 @@ export default function CardDetailsDialog({
             {error}
           </p>
         )}
+        <CardChecklistSection
+          key={card.id}
+          boardId={boardId}
+          cardId={card.id}
+          readOnly={readOnly}
+          liveEvents={liveChecklists}
+          enabled={open}
+          onProgress={onChecklistProgress}
+        />
         <CardCommentsSection
           boardId={boardId}
           cardId={card.id}

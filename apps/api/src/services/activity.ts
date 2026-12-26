@@ -133,12 +133,13 @@ export async function listActivity(input: {
 }): Promise<ActivityPage> {
   const conditions = [eq(boardActivity.boardId, input.boardId)];
   if (input.cardId) {
-    // Card history includes its comments: comment entries carry the
-    // card id in metadata (their entity is the comment itself).
+    // Card history includes its comments and checklist items: those
+    // entries carry the card id in metadata (their entity is the
+    // comment / item itself).
     conditions.push(
       sql`(
         (${boardActivity.entityType} = 'card' AND ${boardActivity.entityId} = ${input.cardId}::uuid)
-        OR (${boardActivity.entityType} = 'comment' AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
+        OR (${boardActivity.entityType} IN ('comment', 'checklist') AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
       )`,
     );
   }

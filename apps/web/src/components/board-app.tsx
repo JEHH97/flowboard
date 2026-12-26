@@ -27,6 +27,7 @@ import {
 } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
 import CardDetailsDialog from "./card-details-dialog";
+import type { LiveChecklistEvent } from "./board/card-checklist";
 import type { LiveCommentEvent } from "./board/card-comments";
 import { ApiError, request } from "./board/api";
 import AuthScreen from "./board/auth-screen";
@@ -125,6 +126,11 @@ export default function BoardApp() {
   // Comment mutations from the same stream; the open dialog merges
   // them over its fetched conversation, deduplicated by id.
   const [liveComments, setLiveComments] = useState<LiveCommentEvent[]>([]);
+  // Latest checklist list per card from the same stream; the open
+  // dialog replaces its items when the seq is newer than applied.
+  const [liveChecklists, setLiveChecklists] = useState<LiveChecklistEvent[]>(
+    [],
+  );
 
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
@@ -341,6 +347,23 @@ export default function BoardApp() {
         ].slice(-100),
       );
     }
+
+    if (event.type === "checklist.updated") {
+      const checklist = event;
+      setLiveChecklists((current) =>
+        [
+          ...current.filter((entry) => entry.cardId !== checklist.cardId),
+          {
+            cardId: checklist.cardId,
+            items: checklist.items,
+            checklistDone: checklist.checklistDone,
+            checklistTotal: checklist.checklistTotal,
+            seq: checklist.seq,
+            occurredAt: checklist.occurredAt,
+          },
+        ].slice(-100),
+      );
+    }
   }, []);
 
   // The open dialog reports its merged conversation length so the
@@ -365,6 +388,38 @@ export default function BoardApp() {
         : current,
     );
   }, []);
+
+  // Same for checklist progress: the dialog's merged list keeps the
+  // card face exact even if a realtime echo was missed.
+  const updateChecklistProgress = useCallback(
+    (cardId: string, done: number, total: number) => {
+      setBoard((current) => {
+        if (!current) return current;
+        let changed = false;
+        const columns = current.columns.map((column) => ({
+          ...column,
+          cards: column.cards.map((card) => {
+            if (
+              card.id !== cardId ||
+              (card.checklistDone === done && card.checklistTotal === total)
+            )
+              return card;
+            changed = true;
+            return { ...card, checklistDone: done, checklistTotal: total };
+          }),
+        }));
+        return changed ? { ...current, columns } : current;
+      });
+      setSelectedCard((current) =>
+        current &&
+        current.id === cardId &&
+        (current.checklistDone !== done || current.checklistTotal !== total)
+          ? { ...current, checklistDone: done, checklistTotal: total }
+          : current,
+      );
+    },
+    [],
+  );
 
   const applySequencedEvent = useCallback(
     (event: SequencedBoardEvent) => {
@@ -1550,6 +1605,7 @@ export default function BoardApp() {
         currentUser={user}
         liveActivity={liveActivity}
         liveComments={liveComments}
+        liveChecklists={liveChecklists}
         members={members}
         labels={labels}
         open={selectedCard !== null}
@@ -1561,6 +1617,7 @@ export default function BoardApp() {
         onCreateLabel={createLabel}
         onDelete={selectedCard ? () => deleteCard(selectedCard) : undefined}
         onCommentCount={updateCommentCount}
+        onChecklistProgress={updateChecklistProgress}
       />
       <TextDialog
         open={boardDialog === "create"}

@@ -9,6 +9,7 @@ import {
   cardComments,
   cardLabels,
   cards,
+  checklistItems,
   columns,
   commentMentions,
   memberships,
@@ -679,6 +680,175 @@ export const DEMO_COMMENTS: DemoComment[] = [
   }),
 ];
 
+export interface DemoChecklistItem {
+  id: string;
+  /** Index into DEMO_CARDS. */
+  cardIndex: number;
+  title: string;
+  done: boolean;
+  /** Team key / "demo" who completed it; null while open. */
+  doneBy: string | null;
+  /** Minutes before the seed run; refreshed on every run. */
+  doneMinutesAgo: number | null;
+}
+
+const demoChecklistItem = (
+  index: number,
+  entry: Omit<DemoChecklistItem, "id">,
+): DemoChecklistItem => ({ id: stableId(901 + index), ...entry });
+
+/**
+ * Acceptance checklists on six cards, taken from their descriptions:
+ * Backlog/Ready untouched, In progress and QA partially done, Done
+ * fully ticked — so card-face progress tells the sprint story at a
+ * glance. Canonical rows refresh on every seed run; visitor items
+ * are never touched.
+ */
+export const DEMO_CHECKLIST: DemoChecklistItem[] = [
+  // Backlog spike (card 0): scoped, nothing started.
+  demoChecklistItem(0, {
+    cardIndex: 0,
+    title: "Written recommendation with failure modes for each option",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  demoChecklistItem(1, {
+    cardIndex: 0,
+    title: "Presence TTL and single-use socket tickets sketched",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  demoChecklistItem(2, {
+    cardIndex: 0,
+    title: "Redis stays optional, in-memory fallback intact",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  // Ready saved filters (card 4): refined, not started.
+  demoChecklistItem(3, {
+    cardIndex: 4,
+    title: "Create, rename and delete a saved view",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  demoChecklistItem(4, {
+    cardIndex: 4,
+    title: "Active view survives reload",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  demoChecklistItem(5, {
+    cardIndex: 4,
+    title: "Clearing filters returns to the full board",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  // In progress presence (card 7): heartbeat + two-tab case verified
+  // in the comments; the reconnect check is what remains.
+  demoChecklistItem(6, {
+    cardIndex: 7,
+    title: "Second client sees the avatar within a second of joining",
+    done: true,
+    doneBy: "sofia",
+    doneMinutesAgo: 60 * 30,
+  }),
+  demoChecklistItem(7, {
+    cardIndex: 7,
+    title: "Closing the tab removes the avatar without a refresh",
+    done: true,
+    doneBy: "ana",
+    doneMinutesAgo: 60 * 28,
+  }),
+  demoChecklistItem(8, {
+    cardIndex: 7,
+    title: "Presence never leaks across boards",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  // In progress activity API (card 10): transaction + pagination
+  // landed per the thread; the members-only check is the last step.
+  demoChecklistItem(9, {
+    cardIndex: 10,
+    title: "Events written in the same transaction as the mutation",
+    done: true,
+    doneBy: "sofia",
+    doneMinutesAgo: 60 * 4 + 40,
+  }),
+  demoChecklistItem(10, {
+    cardIndex: 10,
+    title: "Cursor pagination, newest first",
+    done: true,
+    doneBy: "sofia",
+    doneMinutesAgo: 60 * 4 + 20,
+  }),
+  demoChecklistItem(11, {
+    cardIndex: 10,
+    title: "Members only; viewers can read",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  // QA invitation expiry (card 16): expired links verified; the
+  // viewer socket path is being checked in the comments.
+  demoChecklistItem(12, {
+    cardIndex: 16,
+    title: "Expired invite links fail closed",
+    done: true,
+    doneBy: "ana",
+    doneMinutesAgo: 60 * 3 + 20,
+  }),
+  demoChecklistItem(13, {
+    cardIndex: 16,
+    title: "Viewer invite grants no card edits through the API",
+    done: true,
+    doneBy: "ana",
+    doneMinutesAgo: 60 * 3,
+  }),
+  demoChecklistItem(14, {
+    cardIndex: 16,
+    title: "Viewer cannot write through a stale socket",
+    done: false,
+    doneBy: null,
+    doneMinutesAgo: null,
+  }),
+  // Done demo dataset (card 21): shipped, everything ticked.
+  demoChecklistItem(15, {
+    cardIndex: 21,
+    title: "Team, labels and due dates seeded",
+    done: true,
+    doneBy: "demo",
+    doneMinutesAgo: 60 * 6,
+  }),
+  demoChecklistItem(16, {
+    cardIndex: 21,
+    title: "Work in every column, mid-sprint",
+    done: true,
+    doneBy: "demo",
+    doneMinutesAgo: 60 * 5,
+  }),
+  demoChecklistItem(17, {
+    cardIndex: 21,
+    title: "Canonical comments and activity tell one story",
+    done: true,
+    doneBy: "demo",
+    doneMinutesAgo: 60 * 2,
+  }),
+  demoChecklistItem(18, {
+    cardIndex: 21,
+    title: "Demo script rehearsed end to end",
+    done: true,
+    doneBy: "demo",
+    doneMinutesAgo: 25,
+  }),
+];
+
 /**
  * Due dates are stored at 18:00 UTC on the target calendar day: the UTC date
  * matches the offset (so overdue/today logic agrees) while the local date
@@ -705,6 +875,7 @@ export interface DemoSeedResult {
   columns: number;
   cards: number;
   comments: number;
+  checklistItems: number;
   labels: number;
   members: number;
 }
@@ -1198,6 +1369,144 @@ export async function seedDemoSprint(options: {
           );
     }
 
+    // Canonical checklist items: upsert the acceptance lists with
+    // fresh relative completion times, exactly like canonical
+    // comments. Only rows with canonical ids on this board (and
+    // card) are ever updated, so visitor items always survive and a
+    // canonical id squatted on another board is left alone. The
+    // version only bumps when canonical content actually changed, so
+    // a routine reseed does not 409 an open dialog.
+    const checklistPosition = new Map<string, number>();
+    const seenChecklistByCard = new Map<number, number>();
+    for (const entry of DEMO_CHECKLIST) {
+      const position = (seenChecklistByCard.get(entry.cardIndex) ?? 0) + 1;
+      seenChecklistByCard.set(entry.cardIndex, position);
+      checklistPosition.set(entry.id, position);
+    }
+    for (const entry of DEMO_CHECKLIST) {
+      const card = DEMO_CARDS[entry.cardIndex];
+      if (!card) continue;
+      const [cardRow] = await tx
+        .select({ id: cards.id })
+        .from(cards)
+        .innerJoin(columns, eq(columns.id, cards.columnId))
+        .where(and(eq(cards.id, card.id), eq(columns.boardId, boardId)))
+        .limit(1);
+      if (!cardRow) continue;
+      const doneBy = entry.doneBy ? resolveDemoUser(entry.doneBy) : null;
+      const doneAt =
+        entry.done && entry.doneMinutesAgo !== null
+          ? new Date(now.getTime() - entry.doneMinutesAgo * 60_000)
+          : null;
+      const order = (checklistPosition.get(entry.id) ?? 1) * 1024;
+      const values = {
+        id: entry.id,
+        cardId: card.id,
+        boardId,
+        title: entry.title,
+        done: entry.done,
+        doneBy,
+        doneAt,
+        order,
+        createdAt: new Date(now.getTime() - 60 * 24 * 3 * 60_000),
+        updatedAt: doneAt ?? now,
+      };
+      const [inserted] = await tx
+        .insert(checklistItems)
+        .values(values)
+        .onConflictDoNothing()
+        .returning({ id: checklistItems.id });
+      if (!inserted) {
+        const [existing] = await tx
+          .select()
+          .from(checklistItems)
+          .where(
+            and(
+              eq(checklistItems.id, entry.id),
+              eq(checklistItems.boardId, boardId),
+              eq(checklistItems.cardId, card.id),
+            ),
+          )
+          .limit(1);
+        if (!existing) continue;
+        const changed =
+          existing.title !== values.title ||
+          existing.done !== values.done ||
+          existing.doneBy !== values.doneBy ||
+          existing.order !== values.order;
+        await tx
+          .update(checklistItems)
+          .set({
+            title: values.title,
+            done: values.done,
+            doneBy: values.doneBy,
+            doneAt: values.doneAt,
+            order: values.order,
+            updatedAt: values.updatedAt,
+            ...(changed ? { version: sql`${checklistItems.version} + 1` } : {}),
+          })
+          .where(eq(checklistItems.id, entry.id));
+      }
+    }
+
+    // A few canonical checklist completions in the activity log, so
+    // the panel and card histories match the ticked items above.
+    const demoChecklistActivity = [
+      { itemIndex: 7, actor: "ana", done: 2, total: 3 },
+      { itemIndex: 10, actor: "sofia", done: 2, total: 3 },
+      { itemIndex: 13, actor: "ana", done: 2, total: 3 },
+      { itemIndex: 18, actor: "demo", done: 4, total: 4 },
+    ];
+    for (const [index, entry] of demoChecklistActivity.entries()) {
+      const item = DEMO_CHECKLIST[entry.itemIndex];
+      const card = item ? DEMO_CARDS[item.cardIndex] : undefined;
+      const actorId = resolveDemoUser(entry.actor);
+      if (!item || !card || !actorId || item.doneMinutesAgo === null) continue;
+      const activityValues = {
+        id: stableId(1001 + index),
+        boardId,
+        actorId,
+        actorName: demoDisplayName(entry.actor),
+        entityType: "checklist",
+        entityId: item.id,
+        action: "checklist.completed",
+        metadata: {
+          title: card.title,
+          cardId: card.id,
+          itemId: item.id,
+          itemTitle: item.title,
+          previousItemTitle: null,
+          checklistDone: entry.done,
+          checklistTotal: entry.total,
+        },
+        seq: null,
+        createdAt: new Date(now.getTime() - item.doneMinutesAgo * 60_000),
+      };
+      const [activityInserted] = await tx
+        .insert(boardActivity)
+        .values(activityValues)
+        .onConflictDoNothing()
+        .returning({ id: boardActivity.id });
+      if (!activityInserted)
+        await tx
+          .update(boardActivity)
+          .set({
+            actorId: activityValues.actorId,
+            actorName: activityValues.actorName,
+            entityType: activityValues.entityType,
+            entityId: activityValues.entityId,
+            action: activityValues.action,
+            metadata: activityValues.metadata,
+            createdAt: activityValues.createdAt,
+          })
+          .where(
+            and(
+              eq(boardActivity.id, activityValues.id),
+              eq(boardActivity.boardId, boardId),
+            ),
+          );
+    }
+
     // Canonical activity: upsert the sprint story with fresh relative
     // timestamps. Only rows with canonical ids on this board are ever
     // updated, so visitor entries (different ids) always survive, and a
@@ -1285,6 +1594,12 @@ export async function seedDemoSprint(options: {
         .from(cardComments)
         .where(eq(cardComments.boardId, boardId)),
     );
+    const checklistCount = await countRows(
+      tx
+        .select({ id: checklistItems.id })
+        .from(checklistItems)
+        .where(eq(checklistItems.boardId, boardId)),
+    );
     const labelCount = await countRows(
       tx
         .select({ id: boardLabels.id })
@@ -1303,6 +1618,7 @@ export async function seedDemoSprint(options: {
       columns: columnCount,
       cards: cardCount,
       comments: commentCount,
+      checklistItems: checklistCount,
       labels: labelCount,
       members: memberCount,
     };

@@ -12,6 +12,7 @@ import {
   cardComments,
   cardLabels,
   cards,
+  checklistItems,
   columns,
 } from "../db/schema.js";
 import { badRequest, conflict, notFound } from "../errors.js";
@@ -23,6 +24,8 @@ export type ColumnRow = typeof columns.$inferSelect;
 export type CardWithLabels = CardRow & {
   labels: string[];
   commentCount: number;
+  checklistDone: number;
+  checklistTotal: number;
 };
 
 const MIN_GAP = 1e-6;
@@ -80,7 +83,20 @@ export async function withLabels(
     .select({ count: sql<number>`count(*)::int` })
     .from(cardComments)
     .where(eq(cardComments.cardId, card.id));
-  return { ...card, labels, commentCount: countRow?.count ?? 0 };
+  const [checklistRow] = await executor
+    .select({
+      total: sql<number>`count(*)::int`,
+      done: sql<number>`count(*) filter (where ${checklistItems.done})::int`,
+    })
+    .from(checklistItems)
+    .where(eq(checklistItems.cardId, card.id));
+  return {
+    ...card,
+    labels,
+    commentCount: countRow?.count ?? 0,
+    checklistDone: checklistRow?.done ?? 0,
+    checklistTotal: checklistRow?.total ?? 0,
+  };
 }
 
 export async function nextCardOrder(
@@ -115,7 +131,7 @@ interface OrderedItem {
  * (or appended when neither is given). Returns null when the gap is
  * exhausted and the caller must rebalance first.
  */
-function placementOrder(
+export function placementOrder(
   items: OrderedItem[],
   beforeId: string | null | undefined,
   afterId: string | null | undefined,
