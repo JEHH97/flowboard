@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Trash2, X } from "lucide-react";
+import { Archive, X } from "lucide-react";
 import { toDateInputValue, type ActivityEntry } from "@flowboard/shared";
 import CardChecklistSection, {
   type LiveChecklistEvent,
@@ -61,7 +61,7 @@ export default function CardDetailsDialog({
   onClose,
   onSave,
   onCreateLabel,
-  onDelete,
+  onArchive,
   onCommentCount,
   onChecklistProgress,
 }: {
@@ -81,7 +81,7 @@ export default function CardDetailsDialog({
   onClose: () => void;
   onSave: (changes: CardChanges) => Promise<void>;
   onCreateLabel: (name: string, color: string) => Promise<void>;
-  onDelete?: () => void;
+  onArchive?: () => void;
   onCommentCount: (cardId: string, count: number) => void;
   onChecklistProgress: (cardId: string, done: number, total: number) => void;
 }) {
@@ -318,15 +318,15 @@ export default function CardDetailsDialog({
           open={open}
         />
         <footer className="sticky bottom-0 -mx-5 flex items-center gap-1.5 border-t border-line bg-raised px-5 py-3 sm:-mx-6 sm:gap-2 sm:px-6">
-          {!readOnly && onDelete && (
+          {!readOnly && onArchive && (
             <button
-              className="btn mr-auto shrink-0 px-2.5 text-danger hover:bg-danger-soft sm:px-4"
+              className="btn btn-soft mr-auto shrink-0 px-2.5 sm:px-4"
               type="button"
-              aria-label="Delete card"
-              onClick={onDelete}
+              aria-label="Archive card"
+              onClick={onArchive}
             >
-              <Trash2 size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Delete card</span>
+              <Archive size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Archive card</span>
             </button>
           )}
           <button

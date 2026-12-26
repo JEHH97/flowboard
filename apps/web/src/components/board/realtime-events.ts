@@ -91,14 +91,13 @@ function upsertCard(board: Board, incoming: Card): Board {
 
 /**
  * Applies one sequenced event incrementally. Pure and total: unknown
- * ids are no-ops, stale versions never roll state back, and items in
- * their undo window (`pendingIds`) stay hidden so a remote event can
- * never resurrect a card/column the user just deleted locally.
+ * ids are no-ops and stale versions never roll state back. Phase 3d
+ * archiving is a real server state (no deferred-delete window), so
+ * archived/restored apply exactly like every other mutation.
  */
 export function applyBoardEvent(
   state: BoardEventState,
   event: SequencedBoardEvent,
-  pendingIds: ReadonlySet<string>,
 ): BoardEventState {
   const { board } = state;
   if (!board || board.id !== event.boardId) return state;
@@ -107,8 +106,6 @@ export function applyBoardEvent(
     case "card.created":
     case "card.updated":
     case "card.moved": {
-      if (pendingIds.has(event.card.id) || pendingIds.has(event.card.columnId))
-        return state;
       let next = upsertCard(board, toCard(event.card));
       if (event.type === "card.moved") {
         const ordering = new Map(
@@ -150,8 +147,8 @@ export function applyBoardEvent(
       }
       return { ...state, board: next };
     }
+    case "card.archived":
     case "card.deleted": {
-      if (pendingIds.has(event.cardId)) return state;
       return {
         ...state,
         board: {
@@ -166,7 +163,6 @@ export function applyBoardEvent(
     case "column.created":
     case "column.updated":
     case "column.moved": {
-      if (pendingIds.has(event.column.id)) return state;
       const existing = board.columns.find(
         (column) => column.id === event.column.id,
       );
@@ -205,8 +201,8 @@ export function applyBoardEvent(
       }
       return { ...state, board: { ...board, columns: sortColumns(columns) } };
     }
+    case "column.archived":
     case "column.deleted": {
-      if (pendingIds.has(event.columnId)) return state;
       return {
         ...state,
         board: {
@@ -216,6 +212,55 @@ export function applyBoardEvent(
           ),
         },
       };
+    }
+    case "card.restored": {
+      let next = upsertCard(board, toCard(event.card));
+      const ordering = new Map(
+        event.ordering.map((entry) => [entry.cardId, entry]),
+      );
+      next = {
+        ...next,
+        columns: sortColumns(
+          next.columns.map((column) => ({
+            ...column,
+            cards: column.cards.map((card) => {
+              const entry = ordering.get(card.id);
+              return entry && entry.version >= card.version
+                ? { ...card, order: entry.order, version: entry.version }
+                : card;
+            }),
+          })),
+        ),
+      };
+      return { ...state, board: next };
+    }
+    case "column.restored": {
+      const existing = board.columns.find(
+        (column) => column.id === event.column.id,
+      );
+      if (existing && event.column.version < existing.version) return state;
+      const restored: Column = {
+        id: event.column.id,
+        name: event.column.name,
+        order: event.column.order,
+        version: event.column.version,
+        cards: event.cards.map(toCard),
+      };
+      let columns = existing
+        ? board.columns.map((column) =>
+            column.id === restored.id ? restored : column,
+          )
+        : [...board.columns, restored];
+      const ordering = new Map(
+        event.ordering.map((entry) => [entry.columnId, entry]),
+      );
+      columns = columns.map((column) => {
+        const entry = ordering.get(column.id);
+        return entry && entry.version >= column.version
+          ? { ...column, order: entry.order, version: entry.version }
+          : column;
+      });
+      return { ...state, board: { ...board, columns: sortColumns(columns) } };
     }
     case "board.updated": {
       return {
@@ -261,11 +306,9 @@ export function applyBoardEvent(
     case "comment.updated":
     case "comment.deleted": {
       // The conversation itself lives in the dialog; board state only
-      // tracks the card-face total the event carries. A card inside
-      // its undo window stays hidden — never resurrect it for a count.
+      // tracks the card-face total the event carries.
       const cardId =
         event.type === "comment.deleted" ? event.cardId : event.comment.cardId;
-      if (pendingIds.has(cardId)) return state;
       return {
         ...state,
         board: {
@@ -283,9 +326,7 @@ export function applyBoardEvent(
     }
     case "checklist.updated": {
       // The item list itself lives in the dialog; board state only
-      // tracks the card-face progress the event carries. A card inside
-      // its undo window stays hidden — never resurrect it for a count.
-      if (pendingIds.has(event.cardId)) return state;
+      // tracks the card-face progress the event carries.
       return {
         ...state,
         board: {

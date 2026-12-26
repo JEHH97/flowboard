@@ -12,7 +12,13 @@ import {
 } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { cards, checklistItems, columns, users } from "../db/schema.js";
-import { badRequest, conflict, forbidden, notFound } from "../errors.js";
+import {
+  archivedCardConflict,
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+} from "../errors.js";
 import { getRole } from "../http/helpers.js";
 import { recordActivity } from "./activity.js";
 import { placementOrder } from "./cards.js";
@@ -96,13 +102,21 @@ async function lockCard(
   cardId: string,
 ): Promise<CardContext> {
   const [card] = await executor
-    .select({ id: cards.id, title: cards.title })
+    .select({
+      id: cards.id,
+      title: cards.title,
+      archivedAt: cards.archivedAt,
+      columnArchivedAt: columns.archivedAt,
+    })
     .from(cards)
     .innerJoin(columns, eq(cards.columnId, columns.id))
     .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
     .limit(1)
     .for("update", { of: cards });
   if (!card) throw notFound("Card not found");
+  // Archived cards are read-only: progress stays readable
+  // (getChecklist) but items cannot change until restored.
+  if (card.archivedAt || card.columnArchivedAt) throw archivedCardConflict();
   return { cardId: card.id, title: card.title };
 }
 

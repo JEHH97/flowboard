@@ -16,7 +16,13 @@ import {
   memberships,
   users,
 } from "../db/schema.js";
-import { ApiError, badRequest, forbidden, notFound } from "../errors.js";
+import {
+  ApiError,
+  archivedCardConflict,
+  badRequest,
+  forbidden,
+  notFound,
+} from "../errors.js";
 import { getRole } from "../http/helpers.js";
 import { recordActivity } from "./activity.js";
 import { allocateBoardSeq } from "./realtime.js";
@@ -107,13 +113,21 @@ async function lockCard(
   cardId: string,
 ): Promise<CardContext> {
   const [card] = await executor
-    .select({ id: cards.id, title: cards.title })
+    .select({
+      id: cards.id,
+      title: cards.title,
+      archivedAt: cards.archivedAt,
+      columnArchivedAt: columns.archivedAt,
+    })
     .from(cards)
     .innerJoin(columns, eq(cards.columnId, columns.id))
     .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
     .limit(1)
     .for("update", { of: cards });
   if (!card) throw notFound("Card not found");
+  // Archived cards are read-only: the conversation stays readable
+  // (listComments) but nobody posts/edits/deletes until restored.
+  if (card.archivedAt || card.columnArchivedAt) throw archivedCardConflict();
   return { cardId: card.id, title: card.title };
 }
 

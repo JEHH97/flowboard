@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { BoardRole } from "@flowboard/shared";
 import { db } from "../db/index.js";
 import {
@@ -69,8 +69,16 @@ export async function loadBoard(
       checklistTotal: sql<number>`coalesce(${checklistCounts.total}, 0)`,
     })
     .from(boards)
-    .leftJoin(columns, eq(columns.boardId, boards.id))
-    .leftJoin(cards, eq(cards.columnId, columns.id))
+    // Phase 3d: archived columns/cards never reach the snapshot, so
+    // stats, search and filters (all snapshot-derived) exclude them.
+    .leftJoin(
+      columns,
+      and(eq(columns.boardId, boards.id), isNull(columns.archivedAt)),
+    )
+    .leftJoin(
+      cards,
+      and(eq(cards.columnId, columns.id), isNull(cards.archivedAt)),
+    )
     .leftJoin(commentCounts, eq(commentCounts.cardId, cards.id))
     .leftJoin(checklistCounts, eq(checklistCounts.cardId, cards.id))
     .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))

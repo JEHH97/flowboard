@@ -96,8 +96,22 @@ export const columns = pgTable(
     name: text("name").notNull(),
     order: doublePrecision("order").notNull(),
     version: integer("version").notNull().default(1),
+    // Phase 3d: archived columns leave the active board with their
+    // cards untouched, so restoring brings the whole column back.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
-  (table) => [index("columns_board_order_idx").on(table.boardId, table.order)],
+  (table) => [
+    index("columns_board_order_idx").on(table.boardId, table.order),
+    index("columns_board_archived_idx").on(
+      table.boardId,
+      table.archivedAt,
+      table.order,
+      table.id,
+    ),
+  ],
 );
 export const cards = pgTable(
   "cards",
@@ -113,10 +127,22 @@ export const cards = pgTable(
     assigneeId: uuid("assignee_id").references(() => users.id),
     dueDate: timestamp("due_date"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    // Phase 3d: archived cards keep order/comments/checklist/labels
+    // and restore into their original slot.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     index("cards_column_order_idx").on(table.columnId, table.order),
     index("cards_assignee_id_idx").on(table.assigneeId),
+    index("cards_column_archived_idx").on(
+      table.columnId,
+      table.archivedAt,
+      table.order,
+      table.id,
+    ),
   ],
 );
 export const cardLabels = pgTable(

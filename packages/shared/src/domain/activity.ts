@@ -77,10 +77,28 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
     case "card.deleted":
       return {
         actor,
-        lead: "deleted card",
+        lead: "permanently deleted card",
         subject: title,
         detail: text(entry, "columnName")
           ? `from ${text(entry, "columnName")}`
+          : null,
+      };
+    case "card.archived":
+      return {
+        actor,
+        lead: "archived card",
+        subject: title,
+        detail: text(entry, "columnName")
+          ? `from ${text(entry, "columnName")}`
+          : null,
+      };
+    case "card.restored":
+      return {
+        actor,
+        lead: "restored card",
+        subject: title,
+        detail: text(entry, "columnName")
+          ? `to ${text(entry, "columnName")}`
           : null,
       };
     case "column.created":
@@ -97,7 +115,36 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
     case "column.moved":
       return { actor, lead: "moved column", subject: name, detail: null };
     case "column.deleted":
-      return { actor, lead: "deleted column", subject: name, detail: null };
+      return {
+        actor,
+        lead: "permanently deleted column",
+        subject: name,
+        detail: null,
+      };
+    case "column.archived": {
+      const count = entry.metadata.cardCount;
+      return {
+        actor,
+        lead: "archived column",
+        subject: name,
+        detail:
+          typeof count === "number" && count > 0
+            ? `with ${count} card${count === 1 ? "" : "s"}`
+            : null,
+      };
+    }
+    case "column.restored": {
+      const count = entry.metadata.cardCount;
+      return {
+        actor,
+        lead: "restored column",
+        subject: name,
+        detail:
+          typeof count === "number" && count > 0
+            ? `with ${count} card${count === 1 ? "" : "s"}`
+            : null,
+      };
+    }
     case "board.updated": {
       const previous = text(entry, "previousName");
       return {

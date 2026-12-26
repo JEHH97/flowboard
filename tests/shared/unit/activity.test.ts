@@ -90,7 +90,7 @@ describe("describeActivity", () => {
         }),
       ),
     ).toMatchObject({
-      lead: "deleted card",
+      lead: "permanently deleted card",
       subject: "Gone",
       detail: "from Done",
     });

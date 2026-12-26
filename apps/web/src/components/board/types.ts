@@ -11,6 +11,7 @@ export type Card = {
   commentCount?: number;
   checklistDone?: number;
   checklistTotal?: number;
+  archivedAt?: string | null;
 };
 
 export type Column = {
@@ -18,6 +19,7 @@ export type Column = {
   name: string;
   order: number;
   version: number;
+  archivedAt?: string | null;
   cards: Card[];
 };
 

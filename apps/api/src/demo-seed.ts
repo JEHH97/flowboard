@@ -850,17 +850,111 @@ export const DEMO_CHECKLIST: DemoChecklistItem[] = [
 ];
 
 /**
+ * Phase 3d canonical trash: two individually archived cards plus one
+ * archived column from last sprint, so Archived items tells the same
+ * story as the board. The visible sprint stays exactly the 22 active
+ * DEMO_CARDS; these rows only ever appear in the trash.
+ *
+ * Refresh criterion (documented in docs/phase-3d-archive.md):
+ * canonical archived rows are restored to their archived state on
+ * every seed run (a visitor restoring one sees it back in the trash
+ * after a restart, like canonical checklist items), visitor-archived
+ * rows are never touched, and a canonical archived row a visitor
+ * deleted permanently is NOT resurrected — permanent deletion from
+ * the trash is final, detected via its card.deleted/column.deleted
+ * activity entry. Visitor edits to canonical titles are preserved.
+ */
+export const DEMO_ARCHIVED_COLUMN = {
+  id: stableId(207),
+  name: "Sprint 23",
+  archivedBy: "demo",
+  archivedMinutesAgo: 60 * 24 * 6,
+} as const;
+
+export interface DemoArchivedCard {
+  id: string;
+  /** Active column key, or "archived-column" for Sprint 23 cards. */
+  column: DemoColumnKey | "archived-column";
+  title: string;
+  description: string;
+  labels: string[];
+  assignee: string | null;
+  /** Null for cards archived with their column. */
+  archivedBy: string | null;
+  archivedMinutesAgo: number | null;
+}
+
+export const DEMO_ARCHIVED_CARDS: DemoArchivedCard[] = [
+  {
+    id: stableId(1101),
+    column: "done",
+    title: "Retire the legacy board export endpoint",
+    description:
+      "The v1 CSV endpoint is superseded by the streaming export. Removed after two sprints with zero traffic, then archived so the decision stays findable.",
+    labels: ["Backend", "Docs"],
+    assignee: "sofia",
+    archivedBy: "maya",
+    archivedMinutesAgo: 60 * 24 * 2,
+  },
+  {
+    id: stableId(1102),
+    column: "backlog",
+    title: "Spike: board templates for onboarding",
+    description:
+      "Descoped from Sprint 24: templates wait until saved filters land. Archived instead of deleted so the research links survive.",
+    labels: ["Feature", "Design"],
+    assignee: "maya",
+    archivedBy: "maya",
+    archivedMinutesAgo: 60 * 30,
+  },
+  {
+    id: stableId(1103),
+    column: "archived-column",
+    title: "Ship scalable realtime with optional Redis",
+    description:
+      "Sequenced events, presence with TTL and single-use socket tickets, with the in-memory fallback intact for the single-instance demo.",
+    labels: ["Backend", "Feature"],
+    assignee: "sofia",
+    archivedBy: null,
+    archivedMinutesAgo: null,
+  },
+  {
+    id: stableId(1104),
+    column: "archived-column",
+    title: "Backfill the activity log for legacy boards",
+    description:
+      "Boards created before Phase 3a start with an empty timeline; the backfill writes a single board-created entry instead of inventing history.",
+    labels: ["Backend"],
+    assignee: "lucas",
+    archivedBy: null,
+    archivedMinutesAgo: null,
+  },
+];
+
+/**
  * Due dates are stored at 18:00 UTC on the target calendar day: the UTC date
  * matches the offset (so overdue/today logic agrees) while the local date
  * still matches for the Americas and Europe.
  */
 export function demoDueDate(now: Date, offsetDays: number | null): Date | null {
   if (offsetDays === null) return null;
+  // "Today" is the demo's home calendar day, not the UTC day: in the
+  // evening in Mexico City UTC has already rolled over, and seeding
+  // from the UTC date would shift every due date a day late (the
+  // board would show 2 due today / 1 overdue instead of 3 / 3).
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Mexico_City",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) =>
+    Number(parts.find((entry) => entry.type === type)?.value);
   return new Date(
     Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() + offsetDays,
+      part("year"),
+      part("month") - 1,
+      part("day") + offsetDays,
       // Midday UTC keeps the viewer's local calendar date aligned with the
       // intended offset across the widest range of timezones.
       12,
@@ -876,6 +970,8 @@ export interface DemoSeedResult {
   cards: number;
   comments: number;
   checklistItems: number;
+  archivedCards: number;
+  archivedColumns: number;
   labels: number;
   members: number;
 }
@@ -1249,6 +1345,289 @@ export async function seedDemoSprint(options: {
         await tx.insert(cardLabels).values(links).onConflictDoNothing();
     }
 
+    // Canonical trash (Phase 3d): see DEMO_ARCHIVED_CARDS for the
+    // refresh criterion. Only canonical ids on this board are ever
+    // written; visitor-archived rows are untouched, and a canonical
+    // row with a permanent-deletion activity entry stays deleted.
+    const resolveSeedUser = (key: string) =>
+      key === "demo" ? demoUser.id : (teamIds.get(key) ?? null);
+    const permanentlyDeleted = async (
+      entityType: "card" | "column",
+      entityId: string,
+    ) => {
+      const [entry] = await tx
+        .select({ id: boardActivity.id })
+        .from(boardActivity)
+        .where(
+          and(
+            eq(boardActivity.boardId, boardId),
+            eq(boardActivity.entityType, entityType),
+            eq(boardActivity.entityId, entityId),
+            eq(boardActivity.action, `${entityType}.deleted`),
+          ),
+        )
+        .limit(1);
+      return Boolean(entry);
+    };
+    const archivedColumnAt = new Date(
+      now.getTime() - DEMO_ARCHIVED_COLUMN.archivedMinutesAgo * 60_000,
+    );
+    let archivedColumnId: string | null = null;
+    {
+      const [existing] = await tx
+        .select({ id: columns.id, boardId: columns.boardId })
+        .from(columns)
+        .where(eq(columns.id, DEMO_ARCHIVED_COLUMN.id))
+        .limit(1);
+      if (existing && existing.boardId === boardId) {
+        archivedColumnId = existing.id;
+        await tx
+          .update(columns)
+          .set({
+            archivedAt: archivedColumnAt,
+            archivedBy: resolveSeedUser(DEMO_ARCHIVED_COLUMN.archivedBy),
+          })
+          .where(eq(columns.id, existing.id));
+      } else if (
+        !existing &&
+        !(await permanentlyDeleted("column", DEMO_ARCHIVED_COLUMN.id))
+      ) {
+        const [inserted] = await tx
+          .insert(columns)
+          .values({
+            id: DEMO_ARCHIVED_COLUMN.id,
+            boardId,
+            name: DEMO_ARCHIVED_COLUMN.name,
+            // Parked before Backlog: restoring the column brings it
+            // back at the head of the board, where last sprint sat.
+            order: 512,
+            archivedAt: archivedColumnAt,
+            archivedBy: resolveSeedUser(DEMO_ARCHIVED_COLUMN.archivedBy),
+          })
+          .onConflictDoNothing()
+          .returning({ id: columns.id });
+        archivedColumnId = inserted?.id ?? null;
+      }
+    }
+    const archivedPosition = new Map<string, number>();
+    {
+      const seen = new Map<string, number>();
+      for (const entry of DEMO_ARCHIVED_CARDS) {
+        const position = (seen.get(entry.column) ?? 0) + 1;
+        seen.set(entry.column, position);
+        archivedPosition.set(entry.id, position);
+      }
+    }
+    for (const entry of DEMO_ARCHIVED_CARDS) {
+      const columnId =
+        entry.column === "archived-column"
+          ? archivedColumnId
+          : (columnIds.get(entry.column) ?? null);
+      if (!columnId) continue;
+      const archivedAt =
+        entry.archivedMinutesAgo === null
+          ? null
+          : new Date(now.getTime() - entry.archivedMinutesAgo * 60_000);
+      const archivedBy = entry.archivedBy
+        ? resolveSeedUser(entry.archivedBy)
+        : null;
+      const [existing] = await tx
+        .select({ id: cards.id, columnId: cards.columnId })
+        .from(cards)
+        .innerJoin(columns, eq(columns.id, cards.columnId))
+        .where(and(eq(cards.id, entry.id), eq(columns.boardId, boardId)))
+        .limit(1);
+      if (existing) {
+        // Canonical archived state wins; visitor title edits and a
+        // visitor move to another column are preserved.
+        await tx
+          .update(cards)
+          .set({ archivedAt, archivedBy, updatedAt: new Date() })
+          .where(eq(cards.id, entry.id));
+        continue;
+      }
+      if (await permanentlyDeleted("card", entry.id)) continue;
+      const [inserted] = await tx
+        .insert(cards)
+        .values({
+          id: entry.id,
+          columnId,
+          title: entry.title,
+          description: entry.description,
+          // Standalone archived cards park after the active tail of
+          // their column so a restore lands at the end, not on top
+          // of live work; Sprint 23 cards keep their own sequence.
+          order:
+            entry.column === "archived-column"
+              ? (archivedPosition.get(entry.id) ?? 1) * 1024
+              : 100_000 + (archivedPosition.get(entry.id) ?? 1) * 1024,
+          assigneeId: entry.assignee ? resolveSeedUser(entry.assignee) : null,
+          dueDate: null,
+          archivedAt,
+          archivedBy,
+        })
+        .onConflictDoNothing()
+        .returning({ id: cards.id });
+      if (!inserted) continue;
+      const links = entry.labels.flatMap((name) => {
+        const labelId = labelIds.get(name);
+        return labelId ? [{ cardId: inserted.id, labelId }] : [];
+      });
+      if (links.length)
+        await tx.insert(cardLabels).values(links).onConflictDoNothing();
+    }
+    // One canonical comment + checklist on the retired-endpoint card,
+    // so the trash shows preserved conversation/progress and the
+    // permanent-delete confirmation has real counts to name.
+    {
+      const retired = DEMO_ARCHIVED_CARDS[0];
+      const authorId = resolveSeedUser("sofia");
+      const [cardRow] = retired
+        ? await tx
+            .select({ id: cards.id })
+            .from(cards)
+            .innerJoin(columns, eq(columns.id, cards.columnId))
+            .where(and(eq(cards.id, retired.id), eq(columns.boardId, boardId)))
+            .limit(1)
+        : [];
+      if (retired && authorId && cardRow) {
+        const createdAt = new Date(now.getTime() - 60 * 24 * 2 * 60_000);
+        await tx
+          .insert(cardComments)
+          .values({
+            id: stableId(1301),
+            cardId: retired.id,
+            boardId,
+            authorId,
+            body: "Traffic has been zero for two sprints. Archiving this instead of deleting it, so the reasoning stays in the trash if anyone asks.",
+            createdAt,
+            updatedAt: createdAt,
+          })
+          .onConflictDoUpdate({
+            target: cardComments.id,
+            set: { createdAt, updatedAt: createdAt },
+          });
+        const items = [
+          "Confirm zero traffic for two sprints",
+          "Remove the v1 route and its tests",
+        ];
+        for (const [index, title] of items.entries())
+          await tx
+            .insert(checklistItems)
+            .values({
+              id: stableId(1311 + index),
+              cardId: retired.id,
+              boardId,
+              title,
+              done: true,
+              doneBy: authorId,
+              doneAt: createdAt,
+              order: (index + 1) * 1024,
+              createdAt,
+              updatedAt: createdAt,
+            })
+            .onConflictDoUpdate({
+              target: checklistItems.id,
+              set: { done: true, doneBy: authorId, doneAt: createdAt },
+            });
+      }
+    }
+    // Canonical archive activity, refreshed like the rest of the
+    // story. Skipped when the row was permanently deleted: the
+    // deletion entry is the end of that story.
+    {
+      const archiveActivity: Array<{
+        id: string;
+        actor: string;
+        entityType: "card" | "column";
+        entityId: string;
+        action: string;
+        metadata: Record<string, string | number | boolean | null>;
+        minutesAgo: number;
+      }> = [
+        {
+          id: stableId(1201),
+          actor: "demo",
+          entityType: "column",
+          entityId: DEMO_ARCHIVED_COLUMN.id,
+          action: "column.archived",
+          metadata: { name: DEMO_ARCHIVED_COLUMN.name, cardCount: 2 },
+          minutesAgo: DEMO_ARCHIVED_COLUMN.archivedMinutesAgo,
+        },
+        {
+          id: stableId(1202),
+          actor: "maya",
+          entityType: "card",
+          entityId: DEMO_ARCHIVED_CARDS[0]?.id as string,
+          action: "card.archived",
+          metadata: {
+            title: DEMO_ARCHIVED_CARDS[0]?.title as string,
+            columnName: "Done",
+          },
+          minutesAgo: 60 * 24 * 2,
+        },
+        {
+          id: stableId(1203),
+          actor: "maya",
+          entityType: "card",
+          entityId: DEMO_ARCHIVED_CARDS[1]?.id as string,
+          action: "card.archived",
+          metadata: {
+            title: DEMO_ARCHIVED_CARDS[1]?.title as string,
+            columnName: "Backlog",
+          },
+          minutesAgo: 60 * 30,
+        },
+      ];
+      for (const entry of archiveActivity) {
+        const actorId = resolveSeedUser(entry.actor);
+        if (!actorId) continue;
+        if (
+          await permanentlyDeleted(
+            entry.entityType as "card" | "column",
+            entry.entityId,
+          )
+        )
+          continue;
+        const values = {
+          id: entry.id,
+          boardId,
+          actorId,
+          actorName:
+            entry.actor === "demo"
+              ? "Flowboard Demo"
+              : (DEMO_TEAM.find((member) => member.key === entry.actor)
+                  ?.displayName ?? null),
+          entityType: entry.entityType,
+          entityId: entry.entityId,
+          action: entry.action,
+          metadata: entry.metadata,
+          seq: null,
+          createdAt: new Date(now.getTime() - entry.minutesAgo * 60_000),
+        };
+        const [inserted] = await tx
+          .insert(boardActivity)
+          .values(values)
+          .onConflictDoNothing()
+          .returning({ id: boardActivity.id });
+        if (!inserted)
+          await tx
+            .update(boardActivity)
+            .set({
+              actorId: values.actorId,
+              actorName: values.actorName,
+              metadata: values.metadata,
+              createdAt: values.createdAt,
+            })
+            .where(
+              and(
+                eq(boardActivity.id, entry.id),
+                eq(boardActivity.boardId, boardId),
+              ),
+            );
+      }
+    }
+
     // Canonical comments: upsert the sprint conversation with fresh
     // relative timestamps, exactly like canonical activity. Only rows
     // with canonical ids on this board (and card) are ever updated, so
@@ -1579,14 +1958,45 @@ export async function seedDemoSprint(options: {
       tx
         .select({ id: columns.id })
         .from(columns)
-        .where(eq(columns.boardId, boardId)),
+        .where(
+          and(eq(columns.boardId, boardId), sql`${columns.archivedAt} is null`),
+        ),
     );
     const cardCount = await countRows(
       tx
         .select({ id: cards.id })
         .from(cards)
         .innerJoin(columns, eq(columns.id, cards.columnId))
-        .where(eq(columns.boardId, boardId)),
+        .where(
+          and(
+            eq(columns.boardId, boardId),
+            sql`${columns.archivedAt} is null`,
+            sql`${cards.archivedAt} is null`,
+          ),
+        ),
+    );
+    const archivedColumnCount = await countRows(
+      tx
+        .select({ id: columns.id })
+        .from(columns)
+        .where(
+          and(
+            eq(columns.boardId, boardId),
+            sql`${columns.archivedAt} is not null`,
+          ),
+        ),
+    );
+    const archivedCardCount = await countRows(
+      tx
+        .select({ id: cards.id })
+        .from(cards)
+        .innerJoin(columns, eq(columns.id, cards.columnId))
+        .where(
+          and(
+            eq(columns.boardId, boardId),
+            sql`(${cards.archivedAt} is not null or ${columns.archivedAt} is not null)`,
+          ),
+        ),
     );
     const commentCount = await countRows(
       tx
@@ -1619,6 +2029,8 @@ export async function seedDemoSprint(options: {
       cards: cardCount,
       comments: commentCount,
       checklistItems: checklistCount,
+      archivedCards: archivedCardCount,
+      archivedColumns: archivedColumnCount,
       labels: labelCount,
       members: memberCount,
     };

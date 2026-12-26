@@ -66,6 +66,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  tone = "danger",
   onCancel,
   onConfirm,
 }: {
@@ -73,6 +74,8 @@ export function ConfirmDialog({
   title: string;
   message: string;
   confirmLabel: string;
+  /** Archiving is reversible, so its confirmation is not danger-red. */
+  tone?: "danger" | "primary";
   onCancel: () => void;
   onConfirm: () => void | Promise<void>;
 }) {
@@ -109,7 +112,7 @@ export function ConfirmDialog({
         </button>
         <button
           type="button"
-          className="btn btn-danger"
+          className={tone === "primary" ? "btn btn-primary" : "btn btn-danger"}
           disabled={busy}
           onClick={async () => {
             if (busy) return;
