@@ -124,24 +124,48 @@ The Phase 3e `automations: []` seam is filled (template definitions
 reference columns/labels by name; seeding resolves ids and creates
 ordinary editable rules in the board-creation transaction):
 
-- **Software sprint** (v2): checklist completed in In progress →
-  In review; checklist completed in QA → Done.
-- **Simple Kanban** (v2): checklist completed in Doing → Done. New
-  accounts still start on Simple Kanban, so the rule is there from
-  the first board.
-- **Bug triage** (v2): checklist completed in Fixing → Verifying.
+- **Software sprint** (v3): checklist completed in In progress →
+  In review and in QA → Done, plus the explicit way back —
+  checklist reopened in In review → In progress and in Done → QA.
+- **Simple Kanban** (v3): checklist completed in Doing → Done,
+  reopened in Done → Doing. New accounts still start on Simple
+  Kanban, so the pair is there from the first board.
+- **Bug triage** (v3): checklist completed in Fixing → Verifying,
+  reopened in Verifying → Fixing.
 - Product launch and Personal carry no rules yet.
 
-The demo board **Sprint 24 · Plataforma** seeds the two Software
+The demo board **Sprint 24 · Plataforma** seeds the four Software
 sprint rules as canonical rows with stable ids, only on the demo
 account's board. Completing the presence checklist in In progress
 (2/3 → **All done**) really moves the card to In review, with a
-toast. Refresh criterion: on every seed run the canonical rules are
+toast; unticking an item there reopens the checklist and the
+inverse rule moves it back to In progress, toast included. Refresh criterion: on every seed run the canonical rules are
 restored to their definition and switched back on, and canonical
 active cards return to their canonical column/order and leave the
 trash — so the demo restarts pristine even after an automation
 moved a card. Visitor-created rules, cards and comments are never
 touched, and visitor edits to canonical titles are preserved.
+
+## Going back is its own rule
+
+A rule is **not** a state the board maintains: "when the checklist
+is completed in In progress, move to In review" fires on the
+transition and then is done. Unticking an item afterwards does not
+undo it by itself — the card no longer satisfies the original
+condition, but nothing re-evaluates old rules against new state.
+
+The return trip is simply another rule with the opposite trigger:
+
+> When a checklist is reopened and it is in In review, move it to
+> the bottom of In progress.
+
+Templates and the demo seed ship both directions as a pair (above),
+and the panel's one-click examples create the pair together. A
+single rule you create yourself does **not** reverse on its own;
+create its inverse if you want the round trip. The pair cannot
+ping-pong: the forward rule only matches in the origin column, the
+inverse only in the destination, and each rule fires at most once
+per mutation anyway.
 
 ## Examples
 
@@ -171,7 +195,10 @@ touched, and visitor edits to canonical titles are preserved.
   execution with conditions, assign/label/archive actions, toast
   effects, activity + gapless seq, ping-pong and chain cap, broken
   destination auto-disable, transactional rollback, per-board cap,
-  template seeding, demo seed canonical/visitor/isolation/pristine.
+  template seeding with round-trip pairs (forward once, back
+  once, repeated, no ping-pong), demo seed canonical (4 rules)/
+  visitor/isolation/pristine.
 - `tests/web/e2e/board.spec.ts`: two contexts — completing a
   checklist moves the card live in the other window with a toast for
-  the triggerer, and creating a rule from the panel UI.
+  the triggerer, unticking moves it back via the inverse rule, and
+  creating a rule from the panel UI.

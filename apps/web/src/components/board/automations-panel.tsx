@@ -211,59 +211,86 @@ export default function AutomationsPanel({
     actionLabelId: labels[0]?.id ?? "",
   });
 
-  const examples: Array<{ label: string; input: AutomationInput }> = [];
+  // One-click examples come as a round-trip pair where the flow is a
+  // gate: completing moves forward, reopening moves back. Each
+  // direction is its own ordinary rule, editable afterwards.
+  const examples: Array<{ label: string; inputs: AutomationInput[] }> = [];
   if (columns.length >= 2) {
+    const pair = (from: ColumnOption, to: ColumnOption) => ({
+      label: `Checklist done in ${from.name} \u2192 ${to.name}, reopened \u2192 back`,
+      inputs: [
+        {
+          trigger: { type: "checklist.completed" as const },
+          conditions: { columnId: from.id, labelId: null },
+          action: {
+            type: "move" as const,
+            columnId: to.id,
+            position: "bottom" as const,
+          },
+          enabled: true,
+        },
+        {
+          trigger: { type: "checklist.reopened" as const },
+          conditions: { columnId: to.id, labelId: null },
+          action: {
+            type: "move" as const,
+            columnId: from.id,
+            position: "bottom" as const,
+          },
+          enabled: true,
+        },
+      ],
+    });
     const from = columns[columns.length - 2] as ColumnOption;
     const to = columns[columns.length - 1] as ColumnOption;
-    examples.push({
-      label: `Checklist done in ${from.name} → move to ${to.name}`,
-      input: {
-        trigger: { type: "checklist.completed" },
-        conditions: { columnId: from.id, labelId: null },
-        action: { type: "move", columnId: to.id, position: "bottom" },
-        enabled: true,
-      },
-    });
+    examples.push(pair(from, to));
     const first = columns[0] as ColumnOption;
     const second = columns[1] as ColumnOption;
-    if (first.id !== from.id)
-      examples.push({
-        label: `Checklist done in ${first.name} → move to ${second.name}`,
-        input: {
-          trigger: { type: "checklist.completed" },
-          conditions: { columnId: first.id, labelId: null },
-          action: { type: "move", columnId: second.id, position: "bottom" },
-          enabled: true,
-        },
-      });
+    if (first.id !== from.id) examples.push(pair(first, second));
     if (labels[0])
       examples.push({
-        label: `Card enters ${second.name} → add the ${labels[0].name} label`,
-        input: {
-          trigger: { type: "card.entered_column", columnId: second.id },
-          conditions: { columnId: null, labelId: null },
-          action: { type: "add_label", labelId: labels[0].id },
-          enabled: true,
-        },
+        label: `Card enters ${second.name} \u2192 add the ${labels[0].name} label`,
+        inputs: [
+          {
+            trigger: {
+              type: "card.entered_column" as const,
+              columnId: second.id,
+            },
+            conditions: { columnId: null, labelId: null },
+            action: { type: "add_label" as const, labelId: labels[0].id },
+            enabled: true,
+          },
+        ],
       });
   }
 
-  async function createRule(input: AutomationInput) {
+  async function createRule(inputs: AutomationInput | AutomationInput[]) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      const created = await request<AutomationRecord>(
-        `/boards/${boardId}/automations`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const list = Array.isArray(inputs) ? inputs : [inputs];
+      const created: AutomationRecord[] = [];
+      for (const input of list)
+        created.push(
+          await request<AutomationRecord>(`/boards/${boardId}/automations`, {
+            method: "POST",
+            body: JSON.stringify(input),
+          }),
+        );
       onAutomationsChange([
-        ...automations.filter((rule) => rule.id !== created.id),
-        created,
+        ...automations.filter(
+          (rule) => !created.some((entry) => entry.id === rule.id),
+        ),
+        ...created,
       ]);
       setBuilding(false);
       setDraft(null);
-      onToast("Automation rule created.");
+      onToast(
+        created.length > 1
+          ? "Automation rules created."
+          : "Automation rule created.",
+      );
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Could not create the rule",
@@ -671,7 +698,7 @@ export default function AutomationsPanel({
                       type="button"
                       className="btn btn-soft w-full justify-start !px-3.5 text-left"
                       disabled={busy}
-                      onClick={() => void createRule(example.input)}
+                      onClick={() => void createRule(example.inputs)}
                     >
                       <Zap
                         size={14}

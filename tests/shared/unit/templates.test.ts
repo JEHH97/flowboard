@@ -184,9 +184,9 @@ describe("board.created activity (phase 3e)", () => {
 });
 
 describe("template automations (phase 3f)", () => {
-  it("software sprint carries the two checklist rules", () => {
+  it("software sprint carries the checklist round-trip pairs", () => {
     const template = getBoardTemplate("software-sprint");
-    expect(template?.version).toBe(2);
+    expect(template?.version).toBe(3);
     expect(template?.automations).toEqual([
       {
         trigger: { type: "checklist.completed" },
@@ -198,12 +198,22 @@ describe("template automations (phase 3f)", () => {
         conditions: { column: "QA", label: null },
         action: { type: "move", column: "Done", position: "bottom" },
       },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "In review", label: null },
+        action: { type: "move", column: "In progress", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Done", label: null },
+        action: { type: "move", column: "QA", position: "bottom" },
+      },
     ]);
   });
 
-  it("simple kanban and bug triage carry one simple rule each", () => {
-    expect(getBoardTemplate("simple-kanban")?.automations).toHaveLength(1);
-    expect(getBoardTemplate("bug-triage")?.automations).toHaveLength(1);
+  it("simple kanban and bug triage carry a round-trip pair each", () => {
+    expect(getBoardTemplate("simple-kanban")?.automations).toHaveLength(2);
+    expect(getBoardTemplate("bug-triage")?.automations).toHaveLength(2);
     expect(getBoardTemplate("product-launch")?.automations).toEqual([]);
     expect(getBoardTemplate("personal")?.automations).toEqual([]);
   });

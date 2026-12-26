@@ -909,8 +909,9 @@ test("automations: create a rule in the panel, checklist completion moves live w
   });
 
   // Normalize the presence card first: the checklist test above
-  // completes it (which now moves it to In review via the canonical
-  // rule) and reopens it there. Put it back In progress at 2/3.
+  // completes it (moving it to In review via the canonical rule)
+  // and reopens it (the inverse rule returns it). Ensure it sits
+  // In progress at 2/3 regardless of where earlier tests left it.
   {
     const cookies = await page.context().cookies("http://localhost:3001");
     const cookieHeader = cookies
@@ -1005,6 +1006,16 @@ test("automations: create a rule in the panel, checklist completion moves live w
       "When a checklist is completed and it is in QA, move it to the bottom of Done.",
     ),
   ).toBeVisible();
+  await expect(
+    panel.getByText(
+      "When a checklist is reopened and it is in In review, move it to the bottom of In progress.",
+    ),
+  ).toBeVisible();
+  await expect(
+    panel.getByText(
+      "When a checklist is reopened and it is in Done, move it to the bottom of QA.",
+    ),
+  ).toBeVisible();
 
   // Build a rule step by step: When / If / Then, with live preview.
   await panel.getByRole("button", { name: "New rule" }).click();
@@ -1025,7 +1036,7 @@ test("automations: create a rule in the panel, checklist completion moves live w
   });
   await expect(createdRule).toBeVisible();
 
-  // Delete it again with confirmation, leaving the canonical pair.
+  // Delete it again with confirmation, leaving the canonical pairs.
   await createdRule.getByRole("button", { name: "Delete" }).click();
   await createdRule
     .getByRole("button", { name: "Delete", exact: true })
@@ -1077,58 +1088,30 @@ test("automations: create a rule in the panel, checklist completion moves live w
     }),
   ).toHaveCount(0);
 
-  // Restore the pristine demo: reopen the item, move the card back.
+  // The way back: unticking reopens the checklist and the inverse
+  // canonical rule returns the card to In progress, live in the
+  // other window, with its own toast. That also restores the demo.
   await checklist
     .getByRole("checkbox", {
       name: /Mark checklist item as not done: Presence never leaks/,
     })
     .click();
   await expect(checklist.getByText("2/3")).toBeVisible({ timeout: 15000 });
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-
-  const cookies = await page.context().cookies("http://localhost:3001");
-  const cookieHeader = cookies
-    .map(({ name, value }) => `${name}=${value}`)
-    .join("; ");
-  const boards = (await (
-    await page.request.get("http://localhost:3001/api/boards", {
-      headers: { cookie: cookieHeader },
-    })
-  ).json()) as Array<{ id: string; name: string }>;
-  const demoBoard = boards.find((board) => board.name === DEMO_BOARD);
-  if (!demoBoard) throw new Error("Seed board was not available");
-  const boardData = (await (
-    await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
-      headers: { cookie: cookieHeader },
-    })
-  ).json()) as {
-    columns: Array<{
-      id: string;
-      name: string;
-      cards: Array<{ id: string; title: string; version: number }>;
-    }>;
-  };
-  const presence = boardData.columns
-    .flatMap((column) => column.cards)
-    .find((card) => card.title === presenceTitle);
-  const homeColumn = boardData.columns.find(
-    (column) => column.name === "In progress",
-  );
-  if (!presence || !homeColumn) throw new Error("Presence card not found");
-  const movedBack = await page.request.patch(
-    `http://localhost:3001/api/boards/${demoBoard.id}/cards/${presence.id}/move`,
-    {
-      headers: { cookie: cookieHeader },
-      data: { columnId: homeColumn.id, version: presence.version },
-    },
-  );
-  expect(movedBack.ok()).toBeTruthy();
+  await expect(
+    page.getByText(/Automation moved .* to In progress\./),
+  ).toBeVisible({ timeout: 15000 });
   await expect(
     inProgress(second).getByRole("button", {
       name: `Open card: ${presenceTitle}`,
     }),
   ).toContainText("2/3", { timeout: 15000 });
+  await expect(
+    inReview(second).getByRole("button", {
+      name: `Open card: ${presenceTitle}`,
+    }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 
   await second.close();
 });

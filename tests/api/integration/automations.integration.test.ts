@@ -679,7 +679,7 @@ suite("board automations (phase 3f)", () => {
     expect(created.statusCode).toBe(201);
     const boardId = (created.json() as { id: string }).id;
     const rules = await listRules(owner, boardId);
-    expect(rules).toHaveLength(2);
+    expect(rules).toHaveLength(4);
     expect(rules.every((rule) => rule.enabled)).toBe(true);
 
     const board = await getBoard(boardId);
@@ -701,6 +701,68 @@ suite("board automations (phase 3f)", () => {
     ).toHaveLength(1);
     expect(cardColumn(await getBoard(boardId), card.id)).toBe(inReview?.id);
 
+    // The way back is its own rule: reopening in In review returns
+    // the card to In progress, exactly one effect, no ping-pong.
+    const reopened = await toggleItem(
+      boardId,
+      card.id,
+      { id: (items[0] as { id: string }).id, version: 2 },
+      false,
+    );
+    expect(
+      (reopened.json() as { automations: unknown[] }).automations,
+    ).toHaveLength(1);
+    expect(cardColumn(await getBoard(boardId), card.id)).toBe(inProgress?.id);
+
+    // Repeat the round trip: forward once, back once, never a loop.
+    const again = await toggleItem(
+      boardId,
+      card.id,
+      { id: (items[0] as { id: string }).id, version: 3 },
+      true,
+    );
+    expect(
+      (again.json() as { automations: unknown[] }).automations,
+    ).toHaveLength(1);
+    expect(cardColumn(await getBoard(boardId), card.id)).toBe(inReview?.id);
+    const backAgain = await toggleItem(
+      boardId,
+      card.id,
+      { id: (items[0] as { id: string }).id, version: 4 },
+      false,
+    );
+    expect(
+      (backAgain.json() as { automations: unknown[] }).automations,
+    ).toHaveLength(1);
+    expect(cardColumn(await getBoard(boardId), card.id)).toBe(inProgress?.id);
+
+    // QA gate round trip: completed QA -> Done, reopened Done -> QA.
+    const boardAfter = await getBoard(boardId);
+    const qa = boardAfter.columns.find((column) => column.name === "QA");
+    const done = boardAfter.columns.find((column) => column.name === "Done");
+    const qaCard = await createCard(boardId, qa?.id as string, "QA card");
+    const qaItems = await addChecklist(boardId, qaCard.id, ["Verify"]);
+    const qaDone = await toggleItem(
+      boardId,
+      qaCard.id,
+      qaItems[0] as never,
+      true,
+    );
+    expect(
+      (qaDone.json() as { automations: unknown[] }).automations,
+    ).toHaveLength(1);
+    expect(cardColumn(await getBoard(boardId), qaCard.id)).toBe(done?.id);
+    const qaBack = await toggleItem(
+      boardId,
+      qaCard.id,
+      { id: (qaItems[0] as { id: string }).id, version: 2 },
+      false,
+    );
+    expect(
+      (qaBack.json() as { automations: unknown[] }).automations,
+    ).toHaveLength(1);
+    expect(cardColumn(await getBoard(boardId), qaCard.id)).toBe(qa?.id);
+
     const kanban = await app.inject({
       method: "POST",
       url: "/boards",
@@ -708,7 +770,7 @@ suite("board automations (phase 3f)", () => {
       payload: { name: "Kanban from template", templateId: "simple-kanban" },
     });
     const kanbanId = (kanban.json() as { id: string }).id;
-    expect(await listRules(owner, kanbanId)).toHaveLength(1);
+    expect(await listRules(owner, kanbanId)).toHaveLength(2);
   });
 
   it("demo seed: canonical rules, visitor rules untouched, pristine restore", async () => {
@@ -720,12 +782,13 @@ suite("board automations (phase 3f)", () => {
       .from(boardAutomations)
       .where(eq(boardAutomations.boardId, first.boardId));
     const canonicalIds = DEMO_AUTOMATIONS.map((rule) => rule.id);
-    for (const id of canonicalIds) {
-      const rule = canonical.find((entry) => entry.id === id);
+    for (const expected of DEMO_AUTOMATIONS) {
+      const rule = canonical.find((entry) => entry.id === expected.id);
       expect(rule?.enabled).toBe(true);
-      expect(rule?.trigger).toEqual({ type: "checklist.completed" });
+      expect(rule?.trigger).toEqual({ type: expected.trigger });
     }
-    expect(first.automations).toBeGreaterThanOrEqual(2);
+    expect(canonicalIds).toHaveLength(4);
+    expect(first.automations).toBeGreaterThanOrEqual(4);
 
     // A visitor rule and a switched-off canonical rule; presence card
     // moved by its automation and its checklist completed.

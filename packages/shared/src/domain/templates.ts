@@ -142,7 +142,7 @@ const define = (template: BoardTemplate): BoardTemplate =>
 export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
   define({
     id: "software-sprint",
-    version: 2,
+    version: 3,
     name: "Software sprint",
     description:
       "A two-week delivery flow with review and QA gates before Done.",
@@ -212,11 +212,23 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         conditions: { column: "QA", label: null },
         action: { type: "move", column: "Done", position: "bottom" },
       },
+      // The way back is its own explicit rule: reopening the
+      // checklist returns the card to the gate it came from.
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "In review", label: null },
+        action: { type: "move", column: "In progress", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Done", label: null },
+        action: { type: "move", column: "QA", position: "bottom" },
+      },
     ],
   }),
   define({
     id: "simple-kanban",
-    version: 2,
+    version: 3,
     name: "Simple Kanban",
     description: "Three calm columns for any kind of work. Start here.",
     suggestedBoardName: "Kanban board",
@@ -263,11 +275,16 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         conditions: { column: "Doing", label: null },
         action: { type: "move", column: "Done", position: "bottom" },
       },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Done", label: null },
+        action: { type: "move", column: "Doing", position: "bottom" },
+      },
     ],
   }),
   define({
     id: "bug-triage",
-    version: 2,
+    version: 3,
     name: "Bug triage",
     description:
       "From first report to verified fix, with severity labels up front.",
@@ -322,6 +339,11 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         trigger: { type: "checklist.completed" },
         conditions: { column: "Fixing", label: null },
         action: { type: "move", column: "Verifying", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Verifying", label: null },
+        action: { type: "move", column: "Fixing", position: "bottom" },
       },
     ],
   }),
