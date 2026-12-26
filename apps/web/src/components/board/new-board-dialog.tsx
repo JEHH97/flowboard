@@ -172,7 +172,7 @@ export default function NewBoardDialog({
       onClose={onCancel}
     >
       <form
-        className="grid gap-5"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
         onSubmit={async (event) => {
           event.preventDefault();
           if (!name.trim() || busy) return;
@@ -199,7 +199,7 @@ export default function NewBoardDialog({
         <div
           role="radiogroup"
           aria-label="Board template"
-          className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3"
+          className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3"
           onKeyDown={onGalleryKeyDown}
         >
           <button
