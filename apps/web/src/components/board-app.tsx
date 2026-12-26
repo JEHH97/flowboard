@@ -34,6 +34,7 @@ import AuthScreen from "./board/auth-screen";
 import { CardFace } from "./board/card-item";
 import BoardColumn from "./board/column";
 import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
+import NewBoardDialog from "./board/new-board-dialog";
 import ActivityPanel from "./board/activity-panel";
 import ArchivedPanel from "./board/archived-panel";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
@@ -1741,23 +1742,20 @@ export default function BoardApp() {
         onCommentCount={updateCommentCount}
         onChecklistProgress={updateChecklistProgress}
       />
-      <TextDialog
+      <NewBoardDialog
         open={boardDialog === "create"}
-        title="Create a board"
-        label="Board name"
-        placeholder="e.g. Website relaunch"
-        submitLabel="Create board"
         onCancel={() => setBoardDialog(null)}
-        onSubmit={async (name) => {
+        onSubmit={async (input) => {
           const created = await request<BoardSummary>("/boards", {
             method: "POST",
-            body: JSON.stringify({ name }),
+            body: JSON.stringify(input),
           });
           setBoardDialog(null);
           setFilters(EMPTY_FILTERS);
           setViewers([]);
+          // Land on the board that was just created, template and all.
           await loadBoard(created.id);
-          pushToast(`Board “${name}” created.`);
+          pushToast(`Board “${input.name}” created.`);
         }}
       />
       <TextDialog

@@ -8,12 +8,15 @@ export function Dialog({
   open,
   title,
   eyebrow,
+  wide = false,
   onClose,
   children,
 }: {
   open: boolean;
   title: string;
   eyebrow?: string;
+  /** Gallery-sized dialog (New board templates); same shell, more room. */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -28,7 +31,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="dialog-shell m-auto"
+      className={`dialog-shell m-auto${wide ? " dialog-shell-wide" : ""}`}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();

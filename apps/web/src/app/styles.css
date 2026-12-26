@@ -408,6 +408,196 @@
     overflow-y: auto;
     width: 100%;
   }
+  .dialog-shell-wide {
+    max-width: min(46rem, calc(100vw - 2rem));
+  }
+
+  /* New board template gallery (Phase 3e). Cards are radio options:
+     one calm surface, the selected one lifts with the accent ring,
+     and the miniature lanes preview the exact columns and sample
+     cards that will be seeded. Tokens only, so dark mode is free. */
+  .template-card {
+    display: grid;
+    align-content: start;
+    gap: 0.55rem;
+    text-align: left;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: var(--surface);
+    color: var(--ink);
+    padding: 0.9rem;
+    transition:
+      border-color 0.18s ease,
+      background-color 0.18s ease,
+      box-shadow 0.18s ease,
+      transform 0.12s ease;
+  }
+  .template-card:hover {
+    border-color: var(--line-strong);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+  }
+  .template-card:active {
+    transform: scale(0.99);
+  }
+  .template-card[data-selected="true"] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+  .template-card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .template-icon {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    flex-shrink: 0;
+    border-radius: 0.6rem;
+    color: var(--template-accent, var(--accent));
+    background: color-mix(
+      in srgb,
+      var(--template-accent, var(--accent)) 14%,
+      var(--surface)
+    );
+    border: 1px solid
+      color-mix(
+        in srgb,
+        var(--template-accent, var(--accent)) 30%,
+        var(--surface)
+      );
+  }
+  .template-card-name {
+    font-family: var(--font-display);
+    font-size: 0.925rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .template-check {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: var(--accent);
+  }
+  .template-card-desc {
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--muted);
+    min-height: 2.25rem;
+  }
+  .template-preview {
+    display: flex;
+    gap: 0.3rem;
+    height: 4.4rem;
+  }
+  .template-lane {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    border: 1px solid var(--line);
+    border-radius: 0.55rem;
+    background: var(--surface-muted);
+    padding: 0.35rem 0.3rem;
+    overflow: hidden;
+  }
+  .template-lane-blank {
+    align-items: center;
+    justify-content: center;
+    border-style: dashed;
+    border-color: var(--line-strong);
+    background: transparent;
+    color: var(--muted);
+  }
+  .template-lane-name {
+    font-size: 0.54rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .template-sample {
+    height: 0.62rem;
+    border-radius: 0.3rem;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-card);
+    flex-shrink: 0;
+  }
+  .template-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.55rem;
+  }
+  .template-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .template-label-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .template-card-meta {
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+
+  /* Sample-cards switch: same accent language as the checklist
+     checkbox, with a knob that eases across. */
+  .switch {
+    position: relative;
+    width: 2.75rem;
+    height: 1.55rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-muted);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease;
+  }
+  .switch[data-on="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .switch:disabled {
+    opacity: 0.45;
+  }
+  .switch-knob {
+    position: absolute;
+    top: 50%;
+    left: 0.18rem;
+    width: 1.12rem;
+    height: 1.12rem;
+    border-radius: 999px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+    transform: translateY(-50%);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .switch[data-on="true"] .switch-knob {
+    transform: translate(1.22rem, -50%);
+    background: var(--on-accent);
+  }
+
   .card-dialog-shell {
     max-width: min(42rem, calc(100vw - 1rem));
   }
