@@ -6,4 +6,5 @@ export * from "./domain/activity.js";
 export * from "./domain/comments.js";
 export * from "./domain/checklist.js";
 export * from "./domain/archive.js";
+export * from "./domain/automations.js";
 export * from "./domain/templates.js";

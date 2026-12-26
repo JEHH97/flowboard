@@ -4,6 +4,8 @@ import {
   CHECKLIST_MAX_ITEMS,
   checklistProgress,
   type ActivityEntry,
+  type AutomationEffect,
+  type AutomationEvent,
   type ChecklistItemRecord,
   type ChecklistState,
   type CreateChecklistItem,
@@ -20,9 +22,13 @@ import {
   notFound,
 } from "../errors.js";
 import { getRole } from "../http/helpers.js";
-import { recordActivity } from "./activity.js";
+import {
+  finalizePendingMutations,
+  type FinalizedMutation,
+  type PendingMutation,
+} from "./activity.js";
+import { runAutomations } from "./automations.js";
 import { placementOrder } from "./cards.js";
-import { allocateBoardSeq } from "./realtime.js";
 
 /**
  * Card checklists (Phase 3c): exactly one checklist per card.
@@ -90,6 +96,7 @@ function toState(cardId: string, items: ChecklistItemRecord[]): ChecklistState {
 interface CardContext {
   cardId: string;
   title: string;
+  columnId: string;
 }
 
 /**
@@ -105,6 +112,7 @@ async function lockCard(
     .select({
       id: cards.id,
       title: cards.title,
+      columnId: cards.columnId,
       archivedAt: cards.archivedAt,
       columnArchivedAt: columns.archivedAt,
     })
@@ -117,7 +125,7 @@ async function lockCard(
   // Archived cards are read-only: progress stays readable
   // (getChecklist) but items cannot change until restored.
   if (card.archivedAt || card.columnArchivedAt) throw archivedCardConflict();
-  return { cardId: card.id, title: card.title };
+  return { cardId: card.id, title: card.title, columnId: card.columnId };
 }
 
 async function requireUpdateRole(
@@ -171,6 +179,27 @@ export interface ChecklistMutationResult {
   /** Null for a no-op update: no event, no activity. */
   seq: number | null;
   activity: ActivityEntry | null;
+  /** Every sequenced event of this mutation, automation effects included. */
+  events: FinalizedMutation[];
+  /** What automation rules did, for the triggerer's toast. */
+  automations: AutomationEffect[];
+}
+
+/**
+ * The automation trigger for a checklist transition, if any:
+ * completing fires when the list crosses incomplete -> complete,
+ * reopening on complete -> incomplete (including emptying it).
+ * Edits that do not cross the line never fire.
+ */
+function checklistTransition(
+  before: { done: boolean }[],
+  after: { done: boolean }[],
+): AutomationEvent | null {
+  const was = checklistProgress(before).complete;
+  const is = checklistProgress(after).complete;
+  if (!was && is) return { type: "checklist.completed" };
+  if (was && !is) return { type: "checklist.reopened" };
+  return null;
 }
 
 async function finishMutation(
@@ -189,37 +218,72 @@ async function finishMutation(
       | "checklist.updated"
       | "checklist.deleted"
       | null;
+    /** Checklist state before the mutation, for transition triggers. */
+    beforeItems?: { done: boolean }[];
   },
 ): Promise<ChecklistMutationResult> {
   const items = await listItems(tx, input.card.cardId);
   const state = toState(input.card.cardId, items);
   const item = items.find((entry) => entry.id === input.itemId) ?? null;
-  if (!input.action) {
-    // Reorder: sequenced event only, no activity entry (see header).
-    const seq = await allocateBoardSeq(tx, input.boardId, 1);
-    if (seq === null) throw notFound("Board not found");
-    return { state, item, seq, activity: null };
-  }
-  const seq = await allocateBoardSeq(tx, input.boardId, 2);
-  if (seq === null) throw notFound("Board not found");
-  const activity = await recordActivity(tx, {
-    boardId: input.boardId,
-    actorId: input.actorId,
-    entityType: "checklist",
-    entityId: input.itemId,
-    action: input.action,
-    metadata: {
-      title: input.card.title,
-      cardId: input.card.cardId,
-      itemId: input.itemId,
-      itemTitle: input.itemTitle,
-      previousItemTitle: input.previousItemTitle ?? null,
-      checklistDone: state.checklistDone,
-      checklistTotal: state.checklistTotal,
+  const pending: PendingMutation[] = [
+    {
+      event: {
+        type: "checklist.updated",
+        cardId: state.cardId,
+        items: state.items,
+        checklistDone: state.checklistDone,
+        checklistTotal: state.checklistTotal,
+      },
+      // Reorder records no activity (see header); every other
+      // mutation carries its entry right after the event.
+      ...(input.action
+        ? {
+            activity: {
+              boardId: input.boardId,
+              actorId: input.actorId,
+              entityType: "checklist" as const,
+              entityId: input.itemId,
+              action: input.action,
+              metadata: {
+                title: input.card.title,
+                cardId: input.card.cardId,
+                itemId: input.itemId,
+                itemTitle: input.itemTitle,
+                previousItemTitle: input.previousItemTitle ?? null,
+                checklistDone: state.checklistDone,
+                checklistTotal: state.checklistTotal,
+              },
+            },
+          }
+        : {}),
     },
-    seq: seq + 1,
-  });
-  return { state, item, seq, activity };
+  ];
+  // Phase 3f: a completion/reopening transition runs the board's
+  // rules in this same transaction; their effects follow the
+  // checklist event in one gapless sequence block.
+  const trigger = input.beforeItems
+    ? checklistTransition(input.beforeItems, items)
+    : null;
+  let automations: AutomationEffect[] = [];
+  if (trigger) {
+    const run = await runAutomations(tx, {
+      boardId: input.boardId,
+      actorId: input.actorId,
+      cardId: input.card.cardId,
+      event: trigger,
+    });
+    pending.push(...run.pending);
+    automations = run.effects;
+  }
+  const events = await finalizePendingMutations(tx, input.boardId, pending);
+  return {
+    state,
+    item,
+    seq: events[0]?.seq ?? null,
+    activity: events[0]?.activity ?? null,
+    events,
+    automations,
+  };
 }
 
 export async function createChecklistItem(
@@ -231,6 +295,7 @@ export async function createChecklistItem(
   return db.transaction(async (tx) => {
     await requireUpdateRole(tx, actorId, boardId);
     const card = await lockCard(tx, boardId, cardId);
+    const beforeItems = await listItems(tx, cardId);
     const [countRow] = await tx
       .select({
         count: sql<number>`count(*)::int`,
@@ -259,6 +324,7 @@ export async function createChecklistItem(
       itemId: row.id,
       itemTitle: row.title,
       action: "checklist.created",
+      beforeItems,
     });
   });
 }
@@ -273,6 +339,7 @@ export async function updateChecklistItem(
   return db.transaction(async (tx) => {
     await requireUpdateRole(tx, actorId, boardId);
     const card = await lockCard(tx, boardId, cardId);
+    const beforeItems = await listItems(tx, cardId);
     const existing = await lockItem(tx, boardId, cardId, itemId);
     if (existing.version !== input.version)
       throw conflict(
@@ -289,6 +356,8 @@ export async function updateChecklistItem(
         item: items.find((entry) => entry.id === itemId) ?? null,
         seq: null,
         activity: null,
+        events: [],
+        automations: [],
       };
     }
     const now = new Date();
@@ -329,6 +398,7 @@ export async function updateChecklistItem(
           ? "checklist.completed"
           : "checklist.reopened"
         : "checklist.updated",
+      beforeItems,
     });
   });
 }
@@ -342,6 +412,7 @@ export async function deleteChecklistItem(
   return db.transaction(async (tx) => {
     await requireUpdateRole(tx, actorId, boardId);
     const card = await lockCard(tx, boardId, cardId);
+    const beforeItems = await listItems(tx, cardId);
     const existing = await lockItem(tx, boardId, cardId, itemId);
     await tx.delete(checklistItems).where(eq(checklistItems.id, itemId));
     return finishMutation(tx, {
@@ -351,6 +422,7 @@ export async function deleteChecklistItem(
       itemId,
       itemTitle: existing.title,
       action: "checklist.deleted",
+      beforeItems,
     });
   });
 }

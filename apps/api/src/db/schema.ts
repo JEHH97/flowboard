@@ -1,3 +1,8 @@
+import type {
+  AutomationAction,
+  AutomationConditions,
+  AutomationTrigger,
+} from "@flowboard/shared";
 import {
   pgTable,
   text,
@@ -315,5 +320,42 @@ export const checklistItems = pgTable(
       table.id.asc(),
     ),
     index("checklist_items_board_idx").on(table.boardId),
+  ],
+);
+
+export const boardAutomations = pgTable(
+  "board_automations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    // JSONB shapes validated by the shared Zod schemas on every write;
+    // the types here are those schemas' inferred types.
+    trigger: jsonb("trigger").$type<AutomationTrigger>().notNull(),
+    conditions: jsonb("conditions").$type<AutomationConditions>().notNull(),
+    action: jsonb("action").$type<AutomationAction>().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    // Set by the engine when a referenced column/label/person
+    // disappears; shown in the panel next to the switched-off rule.
+    disabledReason: text("disabled_reason"),
+    position: doublePrecision("position").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("board_automations_board_position_idx").on(
+      table.boardId,
+      table.position.asc(),
+      table.createdAt.asc(),
+      table.id.asc(),
+    ),
   ],
 );

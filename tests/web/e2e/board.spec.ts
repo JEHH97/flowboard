@@ -887,3 +887,248 @@ test("board templates: gallery, keyboard, samples toggle, blank board", async ({
       headers: { cookie: cookieHeader },
     });
 });
+
+test("automations: create a rule in the panel, checklist completion moves live with toast", async ({
+  page,
+}) => {
+  // Same browser context: the second page shares the demo session,
+  // so the suite stays under the credential rate limit (10/5min).
+  const second = await page.context().newPage();
+  const presenceTitle = "Build realtime presence avatars with heartbeat";
+
+  await enterDemo(page);
+  await second.goto("/");
+  await expect(second.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
+  await expect(page.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(second.locator(".live-status.online")).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Normalize the presence card first: the checklist test above
+  // completes it (which now moves it to In review via the canonical
+  // rule) and reopens it there. Put it back In progress at 2/3.
+  {
+    const cookies = await page.context().cookies("http://localhost:3001");
+    const cookieHeader = cookies
+      .map(({ name, value }) => `${name}=${value}`)
+      .join("; ");
+    const boards = (await (
+      await page.request.get("http://localhost:3001/api/boards", {
+        headers: { cookie: cookieHeader },
+      })
+    ).json()) as Array<{ id: string; name: string }>;
+    const demoBoard = boards.find((board) => board.name === DEMO_BOARD);
+    if (!demoBoard) throw new Error("Seed board was not available");
+    const boardData = (await (
+      await page.request.get(
+        `http://localhost:3001/api/boards/${demoBoard.id}`,
+        { headers: { cookie: cookieHeader } },
+      )
+    ).json()) as {
+      columns: Array<{
+        id: string;
+        name: string;
+        cards: Array<{ id: string; title: string; version: number }>;
+      }>;
+    };
+    const home = boardData.columns.find(
+      (column) => column.name === "In progress",
+    );
+    const presenceColumn = boardData.columns.find((column) =>
+      column.cards.some((card) => card.title === presenceTitle),
+    );
+    const presence = presenceColumn?.cards.find(
+      (card) => card.title === presenceTitle,
+    );
+    if (!home || !presence) throw new Error("Presence card not found");
+    const checklist = (await (
+      await page.request.get(
+        `http://localhost:3001/api/boards/${demoBoard.id}/cards/${presence.id}/checklist`,
+        { headers: { cookie: cookieHeader } },
+      )
+    ).json()) as {
+      items: Array<{ id: string; done: boolean; version: number }>;
+    };
+    const lastItem = checklist.items.at(-1);
+    if (lastItem?.done)
+      await page.request.patch(
+        `http://localhost:3001/api/boards/${demoBoard.id}/cards/${presence.id}/checklist/${lastItem.id}`,
+        {
+          headers: { cookie: cookieHeader },
+          data: { done: false, version: lastItem.version },
+        },
+      );
+    if (presenceColumn?.id !== home.id) {
+      const fresh = (await (
+        await page.request.get(
+          `http://localhost:3001/api/boards/${demoBoard.id}`,
+          { headers: { cookie: cookieHeader } },
+        )
+      ).json()) as typeof boardData;
+      const freshPresence = fresh.columns
+        .flatMap((column) => column.cards)
+        .find((card) => card.title === presenceTitle);
+      await page.request.patch(
+        `http://localhost:3001/api/boards/${demoBoard.id}/cards/${presence.id}/move`,
+        {
+          headers: { cookie: cookieHeader },
+          data: { columnId: home.id, version: freshPresence?.version },
+        },
+      );
+    }
+    await page.reload();
+    await second.reload();
+    await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(second.getByRole("heading", { name: DEMO_BOARD })).toBeVisible(
+      { timeout: 30000 },
+    );
+  }
+
+  // The canonical Sprint 24 rules are listed as sentences.
+  await page.getByRole("button", { name: "Open automations" }).click();
+  const panel = page.getByRole("dialog", {
+    name: `Automations on ${DEMO_BOARD}`,
+  });
+  await expect(
+    panel.getByText(
+      "When a checklist is completed and it is in In progress, move it to the bottom of In review.",
+    ),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(
+    panel.getByText(
+      "When a checklist is completed and it is in QA, move it to the bottom of Done.",
+    ),
+  ).toBeVisible();
+
+  // Build a rule step by step: When / If / Then, with live preview.
+  await panel.getByRole("button", { name: "New rule" }).click();
+  await expect(panel.getByText("When…")).toBeVisible();
+  await panel.getByLabel("It is in column").selectOption({ label: "Ready" });
+  await panel.getByLabel("To column").selectOption({ label: "In progress" });
+  await expect(
+    panel.getByText(
+      "When a checklist is completed and it is in Ready, move it to the bottom of In progress.",
+    ),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Create rule" }).click();
+  await expect(page.getByText("Automation rule created.")).toBeVisible({
+    timeout: 15000,
+  });
+  const createdRule = panel.locator("li", {
+    hasText: "it is in Ready, move it to the bottom of In progress",
+  });
+  await expect(createdRule).toBeVisible();
+
+  // Delete it again with confirmation, leaving the canonical pair.
+  await createdRule.getByRole("button", { name: "Delete" }).click();
+  await createdRule
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(page.getByText("Automation rule deleted.")).toBeVisible({
+    timeout: 15000,
+  });
+  await panel.getByRole("button", { name: "Close automations" }).click();
+  await expect(panel).toBeHidden();
+
+  // The moment: presence sits in In progress at 2/3 in both windows.
+  const inProgress = (target: Page) =>
+    target.locator('section[aria-label="In progress"]');
+  const inReview = (target: Page) =>
+    target.locator('section[aria-label="In review"]');
+  await expect(
+    inProgress(second).getByRole("button", {
+      name: `Open card: ${presenceTitle}`,
+    }),
+  ).toContainText("2/3");
+
+  await page
+    .getByRole("button", { name: `Open card: ${presenceTitle}` })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Edit card" });
+  const checklist = dialog.getByLabel("Card checklist");
+  await expect(checklist.getByText("2/3")).toBeVisible({ timeout: 15000 });
+  await checklist
+    .getByRole("checkbox", {
+      name: /Mark checklist item as done: Presence never leaks/,
+    })
+    .click();
+  await expect(checklist.getByText("All done")).toBeVisible({
+    timeout: 15000,
+  });
+  // Never silent magic: the triggerer is told what the rule did.
+  await expect(
+    page.getByText(/Automation moved .* to In review\./),
+  ).toBeVisible({ timeout: 15000 });
+  // The other window sees the card land in In review, live.
+  await expect(
+    inReview(second).getByRole("button", {
+      name: `Open card: ${presenceTitle}`,
+    }),
+  ).toContainText("3/3", { timeout: 15000 });
+  await expect(
+    inProgress(second).getByRole("button", {
+      name: `Open card: ${presenceTitle}`,
+    }),
+  ).toHaveCount(0);
+
+  // Restore the pristine demo: reopen the item, move the card back.
+  await checklist
+    .getByRole("checkbox", {
+      name: /Mark checklist item as not done: Presence never leaks/,
+    })
+    .click();
+  await expect(checklist.getByText("2/3")).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  const cookies = await page.context().cookies("http://localhost:3001");
+  const cookieHeader = cookies
+    .map(({ name, value }) => `${name}=${value}`)
+    .join("; ");
+  const boards = (await (
+    await page.request.get("http://localhost:3001/api/boards", {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as Array<{ id: string; name: string }>;
+  const demoBoard = boards.find((board) => board.name === DEMO_BOARD);
+  if (!demoBoard) throw new Error("Seed board was not available");
+  const boardData = (await (
+    await page.request.get(`http://localhost:3001/api/boards/${demoBoard.id}`, {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as {
+    columns: Array<{
+      id: string;
+      name: string;
+      cards: Array<{ id: string; title: string; version: number }>;
+    }>;
+  };
+  const presence = boardData.columns
+    .flatMap((column) => column.cards)
+    .find((card) => card.title === presenceTitle);
+  const homeColumn = boardData.columns.find(
+    (column) => column.name === "In progress",
+  );
+  if (!presence || !homeColumn) throw new Error("Presence card not found");
+  const movedBack = await page.request.patch(
+    `http://localhost:3001/api/boards/${demoBoard.id}/cards/${presence.id}/move`,
+    {
+      headers: { cookie: cookieHeader },
+      data: { columnId: homeColumn.id, version: presence.version },
+    },
+  );
+  expect(movedBack.ok()).toBeTruthy();
+  await expect(
+    inProgress(second).getByRole("button", {
+      name: `Open card: ${presenceTitle}`,
+    }),
+  ).toContainText("2/3", { timeout: 15000 });
+
+  await second.close();
+});

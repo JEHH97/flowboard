@@ -15,6 +15,7 @@ import {
   Pencil,
   Plus,
   X,
+  Zap,
 } from "lucide-react";
 import CardItem from "./card-item";
 import type { BoardLabel, BoardMember, Card, Column } from "./types";
@@ -46,6 +47,7 @@ export default function BoardColumn({
   onCreateCard,
   onRename,
   onArchiveRequest,
+  automationCount = 0,
 }: {
   column: Column;
   index: number;
@@ -64,6 +66,8 @@ export default function BoardColumn({
   onCreateCard: (column: Column, title: string) => Promise<void>;
   onRename: (column: Column, name: string) => Promise<void>;
   onArchiveRequest: (column: Column) => void;
+  /** Enabled automation rules referencing this column (Phase 3f). */
+  automationCount?: number;
 }) {
   const {
     attributes,
@@ -193,6 +197,16 @@ export default function BoardColumn({
           >
             {column.name}
           </h2>
+        )}
+        {automationCount > 0 && (
+          <span
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-bold text-accent-strong"
+            title={`${automationCount} automation rule${automationCount === 1 ? "" : "s"} reference this column`}
+            aria-label={`${automationCount} automation rules reference this column`}
+          >
+            <Zap size={11} aria-hidden="true" />
+            <span className="tnum">{automationCount}</span>
+          </span>
         )}
         <span
           className="tnum rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line"

@@ -22,6 +22,7 @@ import {
   CHECKLIST_MAX_ITEMS,
   CHECKLIST_TITLE_MAX_LENGTH,
   checklistProgress,
+  type AutomationEffect,
   type ChecklistItemRecord,
   type ChecklistState,
 } from "@flowboard/shared";
@@ -48,6 +49,8 @@ export interface LiveChecklistEvent {
 type ChecklistResponse = ChecklistState & {
   item: ChecklistItemRecord | null;
   seq: number | null;
+  /** Phase 3f: what automation rules did, for the toast. */
+  automations?: AutomationEffect[];
 };
 
 const isTemp = (item: ChecklistItemRecord) => item.id.startsWith("temp-");
@@ -231,6 +234,7 @@ export default function CardChecklistSection({
   liveEvents,
   enabled,
   onProgress,
+  onAutomations,
 }: {
   boardId: string | null;
   cardId: string;
@@ -238,6 +242,7 @@ export default function CardChecklistSection({
   liveEvents: LiveChecklistEvent[];
   enabled: boolean;
   onProgress: (cardId: string, done: number, total: number) => void;
+  onAutomations?: (effects: AutomationEffect[]) => void;
 }) {
   const [items, setItems] = useState<ChecklistItemRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -321,6 +326,8 @@ export default function CardChecklistSection({
   }, [cardId, enabled, loaded, onProgress, progress.done, progress.total]);
 
   function applyResponse(result: ChecklistResponse) {
+    // Never silent magic: surface every automation effect as a toast.
+    if (result.automations?.length) onAutomations?.(result.automations);
     if (result.seq !== null)
       lastSeq.current = Math.max(lastSeq.current, result.seq);
     setItems((current) => [

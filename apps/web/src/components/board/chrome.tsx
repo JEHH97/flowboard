@@ -18,6 +18,7 @@ import {
   Sun,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import Avatar from "./avatar";
 import Logo, { LogoMark } from "./logo";
@@ -117,6 +118,7 @@ export function TopBar({
   onInvite,
   onOpenActivity,
   onOpenArchived,
+  onOpenAutomations,
   onToggleTheme,
   onLogout,
 }: {
@@ -130,6 +132,7 @@ export function TopBar({
   onInvite: () => void;
   onOpenActivity: () => void;
   onOpenArchived: () => void;
+  onOpenAutomations: () => void;
   onToggleTheme: () => void;
   onLogout: () => void;
 }) {
@@ -236,6 +239,17 @@ export function TopBar({
         >
           <Archive size={14} aria-hidden="true" />{" "}
           <span className="hidden sm:inline">Archived</span>
+        </button>
+      )}
+      {board && (
+        <button
+          type="button"
+          className="btn btn-soft shrink-0 !px-3.5"
+          aria-label="Open automations"
+          onClick={onOpenAutomations}
+        >
+          <Zap size={14} aria-hidden="true" />{" "}
+          <span className="hidden sm:inline">Automations</span>
         </button>
       )}
       {board?.role === "owner" && (

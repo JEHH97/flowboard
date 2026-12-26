@@ -33,12 +33,10 @@ describe("board template definitions (phase 3e)", () => {
     ]);
   });
 
-  it("every definition validates, is versioned and carries no automations yet", () => {
+  it("every definition validates and is versioned", () => {
     for (const template of BOARD_TEMPLATES) {
       expect(boardTemplateSchema.parse(template)).toEqual(template);
       expect(template.version).toBeGreaterThanOrEqual(1);
-      // Phase 3f seam: present in the shape, empty until rules exist.
-      expect(template.automations).toEqual([]);
       expect(template.columns.length).toBeLessThanOrEqual(TEMPLATE_MAX_COLUMNS);
       expect(template.labels.length).toBeLessThanOrEqual(TEMPLATE_MAX_LABELS);
       expect(template.sampleCards.length).toBeLessThanOrEqual(
@@ -98,9 +96,20 @@ describe("board template definitions (phase 3e)", () => {
       ],
     };
     expect(boardTemplateSchema.safeParse(strayLabel).success).toBe(false);
-    // Automations cannot sneak in before phase 3f defines them.
+    // Malformed automations and stray references are rejected (3f).
     const withAutomation = { ...first, automations: [{ rule: "x" }] };
     expect(boardTemplateSchema.safeParse(withAutomation).success).toBe(false);
+    const strayAutomation = {
+      ...first,
+      automations: [
+        {
+          trigger: { type: "checklist.completed" },
+          conditions: { column: "Nowhere", label: null },
+          action: { type: "archive" },
+        },
+      ],
+    };
+    expect(boardTemplateSchema.safeParse(strayAutomation).success).toBe(false);
   });
 });
 
@@ -171,5 +180,31 @@ describe("board.created activity (phase 3e)", () => {
       detail: "from the Software sprint template",
     });
     expect(describeActivity(entry({ name: "Scratch" })).detail).toBeNull();
+  });
+});
+
+describe("template automations (phase 3f)", () => {
+  it("software sprint carries the two checklist rules", () => {
+    const template = getBoardTemplate("software-sprint");
+    expect(template?.version).toBe(2);
+    expect(template?.automations).toEqual([
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "In progress", label: null },
+        action: { type: "move", column: "In review", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "QA", label: null },
+        action: { type: "move", column: "Done", position: "bottom" },
+      },
+    ]);
+  });
+
+  it("simple kanban and bug triage carry one simple rule each", () => {
+    expect(getBoardTemplate("simple-kanban")?.automations).toHaveLength(1);
+    expect(getBoardTemplate("bug-triage")?.automations).toHaveLength(1);
+    expect(getBoardTemplate("product-launch")?.automations).toEqual([]);
+    expect(getBoardTemplate("personal")?.automations).toEqual([]);
   });
 });

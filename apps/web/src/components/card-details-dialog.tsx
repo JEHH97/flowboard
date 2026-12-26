@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Archive, X } from "lucide-react";
-import { toDateInputValue, type ActivityEntry } from "@flowboard/shared";
+import {
+  toDateInputValue,
+  type ActivityEntry,
+  type AutomationEffect,
+} from "@flowboard/shared";
 import CardChecklistSection, {
   type LiveChecklistEvent,
 } from "./board/card-checklist";
@@ -64,6 +68,7 @@ export default function CardDetailsDialog({
   onArchive,
   onCommentCount,
   onChecklistProgress,
+  onAutomations,
 }: {
   card: EditableCard | null;
   boardId: string | null;
@@ -84,6 +89,7 @@ export default function CardDetailsDialog({
   onArchive?: () => void;
   onCommentCount: (cardId: string, count: number) => void;
   onChecklistProgress: (cardId: string, done: number, total: number) => void;
+  onAutomations?: (effects: AutomationEffect[]) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -300,6 +306,7 @@ export default function CardDetailsDialog({
           liveEvents={liveChecklists}
           enabled={open}
           onProgress={onChecklistProgress}
+          onAutomations={onAutomations}
         />
         <CardCommentsSection
           boardId={boardId}

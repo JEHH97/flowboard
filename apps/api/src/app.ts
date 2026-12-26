@@ -12,6 +12,7 @@ import { db } from "./db/index.js";
 import { ApiError, errorHandler, notFoundHandler } from "./errors.js";
 import { loggerOptions } from "./logger.js";
 import { registerArchiveRoutes } from "./routes/archive.js";
+import { registerAutomationRoutes } from "./routes/automations.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBoardRoutes } from "./routes/boards.js";
 import { registerCardRoutes } from "./routes/cards.js";
@@ -77,6 +78,7 @@ export async function buildApp(
     "labelId",
     "commentId",
     "itemId",
+    "automationId",
   ];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -161,6 +163,7 @@ export async function buildApp(
   registerCardRoutes(app, realtime);
   registerCommentRoutes(app, realtime);
   registerChecklistRoutes(app, realtime);
+  registerAutomationRoutes(app, realtime);
   registerInviteRoutes(app, config, realtime);
   registerLiveRoutes(app, config, realtime);
 

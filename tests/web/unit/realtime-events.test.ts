@@ -60,6 +60,7 @@ function baseState(): BoardEventState {
     ],
     members: [],
     boards: [{ id: boardId, name: "Sprint" }],
+    automations: [],
   };
 }
 
@@ -357,5 +358,46 @@ describe("applyBoardEvent", () => {
     );
     expect(next.board?.columns[0]?.cards[0]?.checklistDone).toBe(2);
     expect(next.board?.columns[0]?.cards[0]?.checklistTotal).toBe(3);
+  });
+});
+
+describe("automation events (phase 3f)", () => {
+  const rule = {
+    id: "abcdefab-cdef-4abc-8abc-abcdefabcdef",
+    boardId,
+    trigger: { type: "checklist.completed" as const },
+    conditions: { columnId, labelId: null },
+    action: {
+      type: "move" as const,
+      columnId: otherColumnId,
+      position: "bottom" as const,
+    },
+    enabled: true,
+    disabledReason: null,
+    position: 1024,
+    createdBy: userId,
+    createdAt: "2026-12-25T00:00:00.000Z",
+    updatedAt: "2026-12-25T00:00:00.000Z",
+  };
+
+  it("creates, updates and deletes rules incrementally", () => {
+    const created = applyBoardEvent(
+      baseState(),
+      event({ type: "automation.created", automation: rule }),
+    );
+    expect(created.automations).toEqual([rule]);
+    const updated = applyBoardEvent(
+      created,
+      event({
+        type: "automation.updated",
+        automation: { ...rule, enabled: false },
+      }),
+    );
+    expect(updated.automations[0]?.enabled).toBe(false);
+    const deleted = applyBoardEvent(
+      updated,
+      event({ type: "automation.deleted", automationId: rule.id }),
+    );
+    expect(deleted.automations).toEqual([]);
   });
 });

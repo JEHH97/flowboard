@@ -10,7 +10,11 @@ import type {
 import { db, type Executor } from "../db/index.js";
 import { boardActivity, users } from "../db/schema.js";
 import { badRequest } from "../errors.js";
-import { sequencedEvent, type RealtimeHub } from "./realtime.js";
+import {
+  allocateBoardSeq,
+  sequencedEvent,
+  type RealtimeHub,
+} from "./realtime.js";
 
 export interface RecordActivityInput {
   boardId: string;
@@ -92,6 +96,71 @@ export async function publishMutationWithActivity(
     );
 }
 
+/**
+ * A mutation event plus its optional activity entry, before sequence
+ * allocation. Phase 3f automations produce a variable number of
+ * effects inside one transaction, so callers collect pending
+ * mutations first and finalise them as one consecutive seq block:
+ * clients still see every event with no gaps, in execution order.
+ */
+export interface PendingMutation {
+  event: BoardMutationEvent;
+  activity?: Omit<RecordActivityInput, "seq">;
+}
+
+export interface FinalizedMutation {
+  seq: number;
+  event: BoardMutationEvent;
+  activity: ActivityEntry | null;
+}
+
+export async function finalizePendingMutations(
+  executor: Executor,
+  boardId: string,
+  pending: PendingMutation[],
+): Promise<FinalizedMutation[]> {
+  if (pending.length === 0) return [];
+  const total = pending.reduce(
+    (sum, entry) => sum + 1 + (entry.activity ? 1 : 0),
+    0,
+  );
+  let seq = await allocateBoardSeq(executor, boardId, total);
+  if (seq === null) throw badRequest("Board not found");
+  const finalized: FinalizedMutation[] = [];
+  for (const entry of pending) {
+    const mutationSeq = seq;
+    seq += 1;
+    let activity: ActivityEntry | null = null;
+    if (entry.activity) {
+      activity = await recordActivity(executor, {
+        ...entry.activity,
+        seq,
+      });
+      seq += 1;
+    }
+    finalized.push({ seq: mutationSeq, event: entry.event, activity });
+  }
+  return finalized;
+}
+
+/** Publishes finalized mutations in order, activity right after each. */
+export async function publishFinalizedMutations(
+  realtime: RealtimeHub,
+  boardId: string,
+  actorId: string | null,
+  finalized: FinalizedMutation[],
+): Promise<void> {
+  for (const entry of finalized)
+    await publishMutationWithActivity(
+      realtime,
+      boardId,
+      entry.seq,
+      actorId,
+      entry.event,
+      entry.activity,
+    );
+}
+
 interface ActivityCursor {
   createdAt: string;
   id: string;
@@ -139,7 +208,7 @@ export async function listActivity(input: {
     conditions.push(
       sql`(
         (${boardActivity.entityType} = 'card' AND ${boardActivity.entityId} = ${input.cardId}::uuid)
-        OR (${boardActivity.entityType} IN ('comment', 'checklist') AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
+        OR (${boardActivity.entityType} IN ('comment', 'checklist', 'automation') AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
       )`,
     );
   }

@@ -10,7 +10,7 @@ import {
   requireRole,
   userId,
 } from "../http/helpers.js";
-import { publishMutationWithActivity } from "../services/activity.js";
+import { publishFinalizedMutations } from "../services/activity.js";
 import {
   createChecklistItem,
   deleteChecklistItem,
@@ -43,21 +43,9 @@ export function registerChecklistRoutes(
     actor: string,
     result: ChecklistMutationResult,
   ) {
-    if (result.seq === null) return;
-    await publishMutationWithActivity(
-      realtime,
-      boardId,
-      result.seq,
-      actor,
-      {
-        type: "checklist.updated",
-        cardId: result.state.cardId,
-        items: result.state.items,
-        checklistDone: result.state.checklistDone,
-        checklistTotal: result.state.checklistTotal,
-      },
-      result.activity,
-    );
+    // Checklist event, its activity, then any automation effects —
+    // one gapless sequence block, published in execution order.
+    await publishFinalizedMutations(realtime, boardId, actor, result.events);
   }
 
   app.get(
@@ -84,9 +72,12 @@ export function registerChecklistRoutes(
       await requireRole(actor, boardId, "update");
       const result = await createChecklistItem(boardId, cardId, actor, parsed);
       await publish(boardId, actor, result);
-      return reply
-        .code(201)
-        .send({ ...result.state, item: result.item, seq: result.seq });
+      return reply.code(201).send({
+        ...result.state,
+        item: result.item,
+        seq: result.seq,
+        automations: result.automations,
+      });
     },
   );
 
@@ -111,7 +102,12 @@ export function registerChecklistRoutes(
         parsed,
       );
       await publish(boardId, actor, result);
-      return { ...result.state, item: result.item, seq: result.seq };
+      return {
+        ...result.state,
+        item: result.item,
+        seq: result.seq,
+        automations: result.automations,
+      };
     },
   );
 
@@ -136,7 +132,12 @@ export function registerChecklistRoutes(
         parsed,
       );
       await publish(boardId, actor, result);
-      return { ...result.state, item: result.item, seq: result.seq };
+      return {
+        ...result.state,
+        item: result.item,
+        seq: result.seq,
+        automations: result.automations,
+      };
     },
   );
 
@@ -150,7 +151,12 @@ export function registerChecklistRoutes(
       await requireRole(actor, boardId, "update");
       const result = await deleteChecklistItem(boardId, cardId, itemId, actor);
       await publish(boardId, actor, result);
-      return { ...result.state, item: null, seq: result.seq };
+      return {
+        ...result.state,
+        item: null,
+        seq: result.seq,
+        automations: result.automations,
+      };
     },
   );
 }

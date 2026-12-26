@@ -1,4 +1,4 @@
-import type { SequencedBoardEvent } from "@flowboard/shared";
+import type { AutomationRecord, SequencedBoardEvent } from "@flowboard/shared";
 import type {
   Board,
   BoardLabel,
@@ -13,6 +13,7 @@ export interface BoardEventState {
   labels: BoardLabel[];
   members: BoardMember[];
   boards: BoardSummary[];
+  automations: AutomationRecord[];
 }
 
 export type SeqDecision = "apply" | "duplicate" | "gap";
@@ -346,6 +347,26 @@ export function applyBoardEvent(
         },
       };
     }
+    case "automation.created":
+    case "automation.updated": {
+      const automations = [
+        ...state.automations.filter((rule) => rule.id !== event.automation.id),
+        event.automation,
+      ].sort(
+        (a, b) =>
+          a.position - b.position ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      );
+      return { ...state, automations };
+    }
+    case "automation.deleted":
+      return {
+        ...state,
+        automations: state.automations.filter(
+          (rule) => rule.id !== event.automationId,
+        ),
+      };
     case "activity.created":
       // Board state is untouched; the activity panel merges the entry
       // from the same sequenced stream (see board-app).

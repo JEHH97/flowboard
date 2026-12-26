@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Executor } from "./db/index.js";
 import {
   boardActivity,
+  boardAutomations,
   boardLabels,
   boards,
   cardComments,
@@ -932,6 +933,34 @@ export const DEMO_ARCHIVED_CARDS: DemoArchivedCard[] = [
 ];
 
 /**
+ * Phase 3f canonical automations: the Software sprint template rules,
+ * live on Sprint 24 so completing the presence checklist in
+ * In progress really moves the card to In review (and QA -> Done).
+ *
+ * Refresh criterion (documented in docs/phase-3f-automations.md):
+ * canonical rules are restored to their canonical definition and
+ * switched back on at every seed run, exactly like canonical
+ * checklist items; visitor-created rules are never touched, and a
+ * canonical rule a visitor deleted is recreated. Canonical active
+ * cards likewise return to their canonical column/order and leave
+ * the trash on reseed, so the demo always restarts pristine even
+ * after an automation moved a card; visitor cards, comments, rules
+ * and edits to canonical titles are preserved.
+ */
+export const DEMO_AUTOMATIONS = [
+  {
+    id: stableId(1401),
+    conditionColumn: "in-progress" as DemoColumnKey,
+    actionColumn: "in-review" as DemoColumnKey,
+  },
+  {
+    id: stableId(1402),
+    conditionColumn: "qa" as DemoColumnKey,
+    actionColumn: "done" as DemoColumnKey,
+  },
+] as const;
+
+/**
  * Due dates are stored at 18:00 UTC on the target calendar day: the UTC date
  * matches the offset (so overdue/today logic agrees) while the local date
  * still matches for the Americas and Europe.
@@ -972,6 +1001,7 @@ export interface DemoSeedResult {
   checklistItems: number;
   archivedCards: number;
   archivedColumns: number;
+  automations: number;
   labels: number;
   members: number;
 }
@@ -1283,8 +1313,11 @@ export async function seedDemoSprint(options: {
       if (fallback) columnIds.set(column.key, fallback.id);
     }
 
-    // Cards: existing canonical cards only get their due date refreshed so
-    // the sprint always looks current; missing ones are restored in full.
+    // Cards: existing canonical cards get fresh due dates and return
+    // to their canonical column/order (Phase 3f: an automation may
+    // have moved one; the demo restarts pristine), while visitor
+    // edits to titles/descriptions and all visitor cards are kept.
+    // Missing canonical cards are restored in full.
     const existingCards = await tx
       .select({ id: cards.id })
       .from(cards)
@@ -1304,10 +1337,19 @@ export async function seedDemoSprint(options: {
     for (const demoCard of DEMO_CARDS) {
       const dueDate = demoDueDate(now, demoCard.dueOffsetDays);
       if (existingCardIds.has(demoCard.id)) {
+        const canonicalColumnId = columnIds.get(demoCard.column);
         await tx
           .update(cards)
           .set({
             dueDate,
+            ...(canonicalColumnId
+              ? {
+                  columnId: canonicalColumnId,
+                  order: (canonicalPosition.get(demoCard.id) ?? 1) * 1024,
+                  archivedAt: null,
+                  archivedBy: null,
+                }
+              : {}),
             version: sql`${cards.version} + 1`,
             updatedAt: new Date(),
           })
@@ -1943,6 +1985,45 @@ export async function seedDemoSprint(options: {
           );
     }
 
+    // Canonical automations (Phase 3f): restore the two sprint
+    // rules; visitor rules on this board are never touched, and a
+    // canonical id squatted on another board is left alone.
+    for (const [index, rule] of DEMO_AUTOMATIONS.entries()) {
+      const conditionColumnId = columnIds.get(rule.conditionColumn);
+      const actionColumnId = columnIds.get(rule.actionColumn);
+      if (!conditionColumnId || !actionColumnId) continue;
+      const values = {
+        boardId,
+        trigger: { type: "checklist.completed" as const },
+        conditions: { columnId: conditionColumnId, labelId: null },
+        action: {
+          type: "move" as const,
+          columnId: actionColumnId,
+          position: "bottom" as const,
+        },
+        enabled: true,
+        disabledReason: null,
+        position: (index + 1) * 1024,
+        createdBy: demoUser.id,
+        updatedAt: now,
+      };
+      const [inserted] = await tx
+        .insert(boardAutomations)
+        .values({ id: rule.id, ...values })
+        .onConflictDoNothing()
+        .returning({ id: boardAutomations.id });
+      if (!inserted)
+        await tx
+          .update(boardAutomations)
+          .set(values)
+          .where(
+            and(
+              eq(boardAutomations.id, rule.id),
+              eq(boardAutomations.boardId, boardId),
+            ),
+          );
+    }
+
     // The seed rewrites canonical rows outside the event stream; bump
     // the board sequence so connected clients detect the change as a
     // gap/hello mismatch and resync instead of keeping stale dates.
@@ -2016,6 +2097,12 @@ export async function seedDemoSprint(options: {
         .from(boardLabels)
         .where(eq(boardLabels.boardId, boardId)),
     );
+    const automationCount = await countRows(
+      tx
+        .select({ id: boardAutomations.id })
+        .from(boardAutomations)
+        .where(eq(boardAutomations.boardId, boardId)),
+    );
     const memberCount = await countRows(
       tx
         .select({ id: memberships.userId })
@@ -2031,6 +2118,7 @@ export async function seedDemoSprint(options: {
       checklistItems: checklistCount,
       archivedCards: archivedCardCount,
       archivedColumns: archivedColumnCount,
+      automations: automationCount,
       labels: labelCount,
       members: memberCount,
     };

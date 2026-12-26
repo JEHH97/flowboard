@@ -27,9 +27,13 @@ import {
   withLabels,
 } from "../services/cards.js";
 import {
+  finalizePendingMutations,
+  publishFinalizedMutations,
   publishMutationWithActivity,
   recordActivity,
+  type PendingMutation,
 } from "../services/activity.js";
+import { runAutomations } from "../services/automations.js";
 import { deleteCardPermanently } from "../services/archive.js";
 import { allocateBoardSeq, type RealtimeHub } from "../services/realtime.js";
 
@@ -71,7 +75,7 @@ export function registerCardRoutes(
     const parsed = parseBody(createCardSchema, request.body, "Invalid card");
     const actor = userId(request);
     await requireRole(actor, boardId, "create");
-    const { card, seq, activity } = await db.transaction(async (tx) => {
+    const { card, events, automations } = await db.transaction(async (tx) => {
       const [column] = await tx
         .select({
           id: columns.id,
@@ -102,33 +106,42 @@ export function registerCardRoutes(
       if (!created) throw new Error("Could not create card");
       await setCardLabels(tx, created.id, labelIds);
       const card = await withLabels(tx, created);
-      const seq = await allocateBoardSeq(tx, boardId, 2);
-      if (seq === null) throw notFound("Board not found");
-      const activity = await recordActivity(tx, {
+      const pending: PendingMutation[] = [
+        {
+          event: { type: "card.created", card },
+          activity: {
+            boardId,
+            actorId: actor,
+            entityType: "card",
+            entityId: card.id,
+            action: "card.created",
+            metadata: {
+              title: card.title,
+              columnId: column.id,
+              columnName: column.name,
+              assigneeName: await assigneeName(tx, card.assigneeId),
+            },
+          },
+        },
+      ];
+      // Phase 3f: a new card enters its column, so entered-column
+      // rules run in this same transaction.
+      const run = await runAutomations(tx, {
         boardId,
         actorId: actor,
-        entityType: "card",
-        entityId: card.id,
-        action: "card.created",
-        metadata: {
-          title: card.title,
-          columnId: column.id,
-          columnName: column.name,
-          assigneeName: await assigneeName(tx, card.assigneeId),
-        },
-        seq: seq + 1,
+        cardId: card.id,
+        event: { type: "card.entered_column", columnId: column.id },
       });
-      return { card, seq, activity };
+      pending.push(...run.pending);
+      const events = await finalizePendingMutations(tx, boardId, pending);
+      return {
+        card: run.card ?? card,
+        events,
+        automations: run.effects,
+      };
     });
-    await publishMutationWithActivity(
-      realtime,
-      boardId,
-      seq,
-      actor,
-      { type: "card.created", card },
-      activity,
-    );
-    return reply.code(201).send(card);
+    await publishFinalizedMutations(realtime, boardId, actor, events);
+    return reply.code(201).send({ ...card, automations });
   });
 
   app.patch("/boards/:boardId/cards/:cardId", authenticate, async (request) => {
@@ -289,21 +302,14 @@ export function registerCardRoutes(
       );
       const actor = userId(request);
       await requireRole(actor, boardId, "update");
-      const { card, ordering, seq, activity } = await moveCard(
+      const { card, events, automations } = await moveCard(
         boardId,
         cardId,
         parsed,
         actor,
       );
-      await publishMutationWithActivity(
-        realtime,
-        boardId,
-        seq,
-        actor,
-        { type: "card.moved", card, ordering },
-        activity,
-      );
-      return card;
+      await publishFinalizedMutations(realtime, boardId, actor, events);
+      return { ...card, automations };
     },
   );
 }
