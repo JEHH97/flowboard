@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { describeActivity } from "@shared/domain/activity";
+import {
+  BOARD_TEMPLATES,
+  TEMPLATE_MAX_COLUMNS,
+  TEMPLATE_MAX_LABELS,
+  TEMPLATE_MAX_SAMPLE_CARDS,
+  boardTemplateSchema,
+  getBoardTemplate,
+} from "@shared/domain/templates";
+import {
+  activityActionSchema,
+  createBoardSchema,
+  updateBoardSchema,
+  type ActivityEntry,
+} from "@shared/schemas";
+
+describe("board template definitions (phase 3e)", () => {
+  it("ships the five approved templates in gallery order", () => {
+    expect(BOARD_TEMPLATES.map((template) => template.id)).toEqual([
+      "software-sprint",
+      "simple-kanban",
+      "bug-triage",
+      "product-launch",
+      "personal",
+    ]);
+    expect(BOARD_TEMPLATES.map((template) => template.name)).toEqual([
+      "Software sprint",
+      "Simple Kanban",
+      "Bug triage",
+      "Product launch",
+      "Personal",
+    ]);
+  });
+
+  it("every definition validates, is versioned and carries no automations yet", () => {
+    for (const template of BOARD_TEMPLATES) {
+      expect(boardTemplateSchema.parse(template)).toEqual(template);
+      expect(template.version).toBeGreaterThanOrEqual(1);
+      // Phase 3f seam: present in the shape, empty until rules exist.
+      expect(template.automations).toEqual([]);
+      expect(template.columns.length).toBeLessThanOrEqual(TEMPLATE_MAX_COLUMNS);
+      expect(template.labels.length).toBeLessThanOrEqual(TEMPLATE_MAX_LABELS);
+      expect(template.sampleCards.length).toBeLessThanOrEqual(
+        TEMPLATE_MAX_SAMPLE_CARDS,
+      );
+      expect(template.sampleCards.length).toBeGreaterThan(0);
+      expect(template.suggestedBoardName.length).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("columns and labels are unique and samples only reference real ones", () => {
+    for (const template of BOARD_TEMPLATES) {
+      expect(new Set(template.columns).size).toBe(template.columns.length);
+      const labelNames = template.labels.map((label) => label.name);
+      expect(new Set(labelNames).size).toBe(labelNames.length);
+      for (const card of template.sampleCards) {
+        expect(template.columns).toContain(card.column);
+        for (const label of card.labels) expect(labelNames).toContain(label);
+      }
+    }
+  });
+
+  it("simple kanban is the three-column starter used at registration", () => {
+    const template = getBoardTemplate("simple-kanban");
+    expect(template?.columns).toEqual(["To do", "Doing", "Done"]);
+  });
+
+  it("unknown ids resolve to null, never a fallback template", () => {
+    expect(getBoardTemplate("nope")).toBeNull();
+    expect(getBoardTemplate("")).toBeNull();
+    expect(getBoardTemplate("SOFTWARE-SPRINT")).toBeNull();
+  });
+
+  it("rejects malformed definitions", () => {
+    const [first] = BOARD_TEMPLATES;
+    if (!first) throw new Error("templates missing");
+    const duplicateColumns = {
+      ...first,
+      columns: [...first.columns, first.columns[0]],
+    };
+    expect(boardTemplateSchema.safeParse(duplicateColumns).success).toBe(false);
+    const straySample = {
+      ...first,
+      sampleCards: [
+        { column: "Nowhere", title: "Lost", labels: [] as string[] },
+      ],
+    };
+    expect(boardTemplateSchema.safeParse(straySample).success).toBe(false);
+    const strayLabel = {
+      ...first,
+      sampleCards: [
+        {
+          column: first.columns[0],
+          title: "Lost",
+          labels: ["Not a label"],
+        },
+      ],
+    };
+    expect(boardTemplateSchema.safeParse(strayLabel).success).toBe(false);
+    // Automations cannot sneak in before phase 3f defines them.
+    const withAutomation = { ...first, automations: [{ rule: "x" }] };
+    expect(boardTemplateSchema.safeParse(withAutomation).success).toBe(false);
+  });
+});
+
+describe("create board schema (phase 3e)", () => {
+  it("blank creation is unchanged and template fields are optional", () => {
+    expect(createBoardSchema.parse({ name: "  Board  " })).toEqual({
+      name: "Board",
+    });
+    expect(
+      createBoardSchema.parse({
+        name: "Board",
+        templateId: "bug-triage",
+        includeSampleCards: false,
+      }),
+    ).toEqual({
+      name: "Board",
+      templateId: "bug-triage",
+      includeSampleCards: false,
+    });
+  });
+
+  it("rejects oversized template ids and non-boolean sample flags", () => {
+    expect(
+      createBoardSchema.safeParse({ name: "B", templateId: "x".repeat(65) })
+        .success,
+    ).toBe(false);
+    expect(
+      createBoardSchema.safeParse({ name: "B", includeSampleCards: "yes" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("renaming cannot carry a template", () => {
+    expect(updateBoardSchema.safeParse({ name: "Renamed" }).success).toBe(true);
+    expect(
+      updateBoardSchema.safeParse({ templateId: "personal" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("board.created activity (phase 3e)", () => {
+  const entry = (metadata: ActivityEntry["metadata"]): ActivityEntry => ({
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    boardId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    actorId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    actorName: "Maya Chen",
+    entityType: "board",
+    entityId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    action: "board.created",
+    metadata,
+    seq: 1,
+    createdAt: "2026-12-25T12:00:00.000Z",
+  });
+
+  it("is a known activity action", () => {
+    expect(activityActionSchema.parse("board.created")).toBe("board.created");
+  });
+
+  it("renders template provenance when present", () => {
+    expect(
+      describeActivity(
+        entry({ name: "Sprint board", templateName: "Software sprint" }),
+      ),
+    ).toEqual({
+      actor: "Maya Chen",
+      lead: "created the board",
+      subject: "Sprint board",
+      detail: "from the Software sprint template",
+    });
+    expect(describeActivity(entry({ name: "Scratch" })).detail).toBeNull();
+  });
+});

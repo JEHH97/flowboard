@@ -786,3 +786,104 @@ test("checklists update live across contexts with chained adds and reorder", asy
 
   await second.close();
 });
+
+test("board templates: gallery, keyboard, samples toggle, blank board", async ({
+  page,
+}) => {
+  const stamp = Date.now();
+  const triageName = `E2E triage ${stamp}`;
+  const blankName = `E2E blank ${stamp}`;
+
+  // A fresh account lands on a Simple Kanban first board with samples.
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Create account" }).click();
+  await page.getByLabel("Your name").fill("Template Tester");
+  await page.getByLabel("Email").fill(`e2e-templates-${stamp}@flowboard.dev`);
+  await page.getByLabel("Password").fill("template-e2e-password");
+  await page.getByRole("button", { name: /Create my workspace/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "My first board" }),
+  ).toBeVisible({ timeout: 30000 });
+  for (const column of ["To do", "Doing", "Done"])
+    await expect(page.getByRole("heading", { name: column })).toBeVisible();
+  await expect(page.getByText("Add your first card")).toBeVisible();
+
+  // Gallery: blank is default, arrow keys move the radio selection and
+  // the suggested name follows until a name is typed by hand.
+  await page.getByRole("button", { name: "New board" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Create a board" });
+  await expect(dialog).toBeVisible();
+  const blank = dialog.getByRole("radio", { name: /Blank board/ });
+  await expect(blank).toHaveAttribute("aria-checked", "true");
+  await blank.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(
+    dialog.getByRole("radio", { name: /Software sprint/ }),
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByLabel("Board name")).toHaveValue("Sprint board");
+
+  // Bug triage without sample cards: columns and labels only.
+  await dialog.getByRole("radio", { name: /Bug triage/ }).click();
+  await expect(dialog.getByLabel("Board name")).toHaveValue("Bug triage");
+  const samplesSwitch = dialog.getByRole("switch", {
+    name: "Include sample cards",
+  });
+  await expect(samplesSwitch).toHaveAttribute("aria-checked", "true");
+  await samplesSwitch.click();
+  await expect(samplesSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(dialog.getByText(/no sample cards/)).toBeVisible();
+  await dialog.getByLabel("Board name").fill(triageName);
+  await dialog.getByRole("button", { name: "Create board" }).click();
+  await expect(page.getByRole("heading", { name: triageName })).toBeVisible({
+    timeout: 30000,
+  });
+  for (const column of [
+    "New",
+    "Triaging",
+    "Confirmed",
+    "Fixing",
+    "Verifying",
+    "Closed",
+  ])
+    await expect(page.getByRole("heading", { name: column })).toBeVisible();
+  await expect(
+    page.getByText("Example: checkout button unresponsive on Safari"),
+  ).toBeHidden();
+  await expect(page.getByText("0 cards", { exact: true })).toBeVisible();
+
+  // Personal with samples, keeping the suggested name.
+  await page.getByRole("button", { name: "New board" }).first().click();
+  await dialog.getByRole("radio", { name: /Personal/ }).click();
+  await expect(dialog.getByLabel("Board name")).toHaveValue("Personal");
+  await dialog.getByRole("button", { name: "Create board" }).click();
+  await expect(page.getByRole("heading", { name: "Personal" })).toBeVisible({
+    timeout: 30000,
+  });
+  for (const column of ["Inbox", "Today", "This week", "Waiting", "Done"])
+    await expect(page.getByRole("heading", { name: column })).toBeVisible();
+  await expect(page.getByText("Capture everything here first")).toBeVisible();
+
+  // Blank still creates the empty board it always did.
+  await page.getByRole("button", { name: "New board" }).first().click();
+  await dialog.getByLabel("Board name").fill(blankName);
+  await dialog.getByRole("button", { name: "Create board" }).click();
+  await expect(page.getByRole("heading", { name: blankName })).toBeVisible({
+    timeout: 30000,
+  });
+  await expect(page.getByText(/This board has no columns yet/)).toBeVisible();
+
+  // Clean up every board this account created.
+  const cookies = await page.context().cookies("http://localhost:3001");
+  const cookieHeader = cookies
+    .map(({ name, value }) => `${name}=${value}`)
+    .join("; ");
+  const boards = (await (
+    await page.request.get("http://localhost:3001/api/boards", {
+      headers: { cookie: cookieHeader },
+    })
+  ).json()) as Array<{ id: string }>;
+  for (const board of boards)
+    await page.request.delete(`http://localhost:3001/api/boards/${board.id}`, {
+      headers: { cookie: cookieHeader },
+    });
+});

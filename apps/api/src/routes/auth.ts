@@ -2,7 +2,7 @@ import argon2 from "argon2";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { credentialsSchema } from "@flowboard/shared";
+import { credentialsSchema, getBoardTemplate } from "@flowboard/shared";
 import type { ApiConfig } from "../config.js";
 import { db } from "../db/index.js";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../db/schema.js";
 import { conflict, unauthorized } from "../errors.js";
 import { parseBody, userId } from "../http/helpers.js";
+import { applyBoardTemplate, recordBoardCreated } from "../services/boards.js";
 import {
   createAuthTokens,
   insertRefreshSession,
@@ -79,6 +80,24 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         await tx
           .insert(memberships)
           .values({ userId: user.id, boardId: board.id, role: "owner" });
+        // Phase 3e decision: a new account's first board starts as
+        // Simple Kanban with its sample cards instead of an empty
+        // board, so the first screen already shows how Flowboard
+        // flows (columns, labels, cards to drag and open). The name
+        // stays "My first board"; renaming or archiving the samples
+        // takes seconds, and blank boards remain one choice away in
+        // the New board gallery. Seeded in this same transaction, so
+        // registration never leaves a half-made first board.
+        const template = getBoardTemplate("simple-kanban");
+        if (!template) throw new Error("Simple Kanban template missing");
+        await applyBoardTemplate(tx, board.id, template, true);
+        await recordBoardCreated(tx, {
+          boardId: board.id,
+          actorId: user.id,
+          name: board.name,
+          template,
+          includeSampleCards: true,
+        });
         const tokens = createAuthTokens(app, config, user.id);
         await insertRefreshSession(tx, user.id, tokens);
         return { user, tokens };

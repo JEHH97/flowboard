@@ -80,8 +80,15 @@ suite("board activity (phase 3a)", () => {
       payload: { name: "Activity board" },
     });
     const boardId = (boardResponse.json() as { id: string }).id;
-    // Board creation itself is account-level: no entries yet.
-    expect((await activity(owner.cookie, boardId)).items).toEqual([]);
+    // Phase 3e: creation itself starts the history with board.created.
+    const initial = await activity(owner.cookie, boardId);
+    expect(initial.items).toHaveLength(1);
+    expect(initial.items[0]).toMatchObject({
+      action: "board.created",
+      entityType: "board",
+      seq: 1,
+      metadata: { name: "Activity board" },
+    });
 
     const column = await app.inject({
       method: "POST",
@@ -211,6 +218,7 @@ suite("board activity (phase 3a)", () => {
       "label.created",
       "column.created",
       "column.created",
+      "board.created",
     ]);
     // Snapshots survive deletion/rename of the entity they describe.
     const deletedCard = page.items.find(
@@ -284,8 +292,9 @@ suite("board activity (phase 3a)", () => {
       seen.push(...page.items.map((item) => item.id));
       cursor = page.nextCursor;
     } while (cursor);
-    expect(seen).toHaveLength(7);
-    expect(new Set(seen).size).toBe(7);
+    // Seven column entries plus the board.created entry (3e).
+    expect(seen).toHaveLength(8);
+    expect(new Set(seen).size).toBe(8);
 
     const tooBig = await app.inject({
       method: "GET",
@@ -338,7 +347,8 @@ suite("board activity (phase 3a)", () => {
     expect(accepted.statusCode).toBe(200);
 
     const page = await activity(viewer.cookie, boardId);
-    expect(page.items).toHaveLength(1);
+    // member.joined on top of the board.created entry (3e).
+    expect(page.items).toHaveLength(2);
     expect(page.items[0]).toMatchObject({
       action: "member.joined",
       entityType: "member",

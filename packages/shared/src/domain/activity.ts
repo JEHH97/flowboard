@@ -145,6 +145,15 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
             : null,
       };
     }
+    case "board.created": {
+      const template = text(entry, "templateName");
+      return {
+        actor,
+        lead: "created the board",
+        subject: name,
+        detail: template ? `from the ${template} template` : null,
+      };
+    }
     case "board.updated": {
       const previous = text(entry, "previousName");
       return {

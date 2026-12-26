@@ -68,9 +68,9 @@ export function registerBoardRoutes(
     const parsed = parseBody(
       createBoardSchema,
       request.body,
-      "Invalid board name",
+      "Invalid board details",
     );
-    const board = await createBoardForUser(userId(request), parsed.name);
+    const board = await createBoardForUser(userId(request), parsed);
     return reply.code(201).send(board);
   });
 
