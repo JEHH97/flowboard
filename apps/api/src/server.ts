@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { closeDatabase } from "./db/index.js";
+import { seedDemoSprint } from "./demo-seed.js";
 
 const config = loadConfig();
 const app = await buildApp({ config });
@@ -29,3 +30,27 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
 await app.listen({ port: config.port, host: "0.0.0.0" });
+
+// Demo freshness without restarts: the seed's relative due dates
+// (overdue / due today) used to age until the API restarted. When
+// seeding is enabled, refresh the demo workspace every six hours;
+// the seed is advisory-locked and only ever touches the demo
+// account, preserving visitor edits and extra content.
+if (process.env.RUN_SEED === "true") {
+  const demoPassword = process.env.DEMO_PASSWORD;
+  if (demoPassword) {
+    const refresh = setInterval(
+      () => {
+        seedDemoSprint({ demoPassword }).catch((error: unknown) =>
+          app.log.error({ err: error }, "Periodic demo seed refresh failed"),
+        );
+      },
+      6 * 60 * 60 * 1000,
+    );
+    refresh.unref();
+  } else {
+    app.log.warn(
+      "RUN_SEED=true without DEMO_PASSWORD: periodic demo refresh disabled",
+    );
+  }
+}

@@ -15,6 +15,7 @@ import {
   formatRelativeTime,
   parseCommentBody,
   resolveMentionIds,
+  type CommentPage,
   type CommentRecord,
 } from "@flowboard/shared";
 import { MessageSquare, Pencil, SendHorizontal, Trash2 } from "lucide-react";
@@ -334,6 +335,9 @@ export default function CardCommentsSection({
   onCommentCount: (cardId: string, count: number) => void;
 }) {
   const [fetched, setFetched] = useState<CommentRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState("");
@@ -364,11 +368,13 @@ export default function CardCommentsSection({
     setLoading(true);
     setLoadError("");
     try {
-      const comments = await request<CommentRecord[]>(
+      const page = await request<CommentPage>(
         `/boards/${boardId}/cards/${cardId}/comments`,
       );
       if (seq !== requestSeq.current) return;
-      setFetched(comments);
+      setFetched(page.items);
+      setNextCursor(page.nextCursor);
+      setTotal(page.total);
     } catch {
       if (seq !== requestSeq.current) return;
       setLoadError("Could not load comments. Check your connection and retry.");
@@ -380,6 +386,8 @@ export default function CardCommentsSection({
   useEffect(() => {
     if (!enabled) return;
     setFetched([]);
+    setNextCursor(null);
+    setTotal(null);
     setDraft("");
     setPickedIds(new Set());
     setSendError("");
@@ -394,12 +402,36 @@ export default function CardCommentsSection({
     [fetched, liveEvents, cardId],
   );
 
-  // The merged list is the whole conversation, so its length is the
-  // authoritative card-face count even if the socket missed an echo.
+  // The page total is the authoritative card-face count (the loaded
+  // window may be only the newest page). Realtime comment events
+  // carry their own exact count, so this only fires on fetch and on
+  // local send/delete adjustments below.
   useEffect(() => {
-    if (!loading && !loadError && enabled)
-      onCommentCount(cardId, comments.length);
-  }, [cardId, comments.length, enabled, loadError, loading, onCommentCount]);
+    if (enabled && total !== null) onCommentCount(cardId, total);
+  }, [cardId, total, enabled, onCommentCount]);
+
+  async function loadEarlier() {
+    if (!boardId || !nextCursor || loadingEarlier) return;
+    setLoadingEarlier(true);
+    try {
+      const page = await request<CommentPage>(
+        `/boards/${boardId}/cards/${cardId}/comments?cursor=${encodeURIComponent(nextCursor)}`,
+      );
+      setFetched((current) => {
+        const known = new Set(current.map((comment) => comment.id));
+        return [
+          ...page.items.filter((comment) => !known.has(comment.id)),
+          ...current,
+        ];
+      });
+      setNextCursor(page.nextCursor);
+      setTotal(page.total);
+    } catch {
+      setLoadError("Could not load earlier comments. Retry in a moment.");
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   async function send() {
     const body = draft.trim();
@@ -422,6 +454,7 @@ export default function CardCommentsSection({
         ...current.filter((comment) => comment.id !== created.id),
         created,
       ]);
+      setTotal((current) => (current === null ? current : current + 1));
       setDraft("");
       setPickedIds(new Set());
       requestAnimationFrame(() => {
@@ -494,6 +527,9 @@ export default function CardCommentsSection({
       setFetched((current) =>
         current.filter((entry) => entry.id !== comment.id),
       );
+      setTotal((current) =>
+        current === null ? current : Math.max(0, current - 1),
+      );
       setConfirmDeleteId(null);
       if (editingId === comment.id) setEditingId(null);
     } catch (error) {
@@ -509,10 +545,8 @@ export default function CardCommentsSection({
     <section aria-label="Card comments" className="border-t border-line pt-5">
       <div className="mb-4 flex items-baseline gap-2">
         <h3 className="eyebrow">Comments</h3>
-        {!loading && !loadError && (
-          <span className="tnum text-xs font-semibold text-muted">
-            {comments.length}
-          </span>
+        {!loading && !loadError && total !== null && (
+          <span className="tnum text-xs font-semibold text-muted">{total}</span>
         )}
       </div>
 
@@ -554,160 +588,174 @@ export default function CardCommentsSection({
           </p>
         </div>
       ) : (
-        <ol className="grid gap-4" aria-label="Comments">
-          {comments.map((comment) => {
-            const isAuthor = currentUser?.id === comment.authorId;
-            const canDelete = isAuthor || boardRole === "owner";
-            const editing = editingId === comment.id;
-            const confirming = confirmDeleteId === comment.id;
-            return (
-              <li key={comment.id} className="animate-pop-in flex gap-3">
-                <span aria-hidden="true">
-                  <Avatar
-                    name={comment.authorName}
-                    seed={comment.authorId}
-                    size="md"
-                  />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                    <strong className="font-bold text-ink">
-                      {comment.authorName}
-                    </strong>
-                    <span
-                      className="tnum text-xs text-muted"
-                      title={new Date(comment.createdAt).toLocaleString()}
-                    >
-                      {formatRelativeTime(comment.createdAt)}
-                    </span>
-                    {comment.editedAt && (
+        <>
+          {nextCursor && (
+            <button
+              type="button"
+              className="btn btn-soft mb-4 w-full"
+              disabled={loadingEarlier}
+              onClick={() => void loadEarlier()}
+            >
+              {loadingEarlier
+                ? "Loading earlier comments…"
+                : "Load earlier comments"}
+            </button>
+          )}
+          <ol className="grid gap-4" aria-label="Comments">
+            {comments.map((comment) => {
+              const isAuthor = currentUser?.id === comment.authorId;
+              const canDelete = isAuthor || boardRole === "owner";
+              const editing = editingId === comment.id;
+              const confirming = confirmDeleteId === comment.id;
+              return (
+                <li key={comment.id} className="animate-pop-in flex gap-3">
+                  <span aria-hidden="true">
+                    <Avatar
+                      name={comment.authorName}
+                      seed={comment.authorId}
+                      size="md"
+                    />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                      <strong className="font-bold text-ink">
+                        {comment.authorName}
+                      </strong>
                       <span
-                        className="text-xs text-muted italic"
-                        title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}
+                        className="tnum text-xs text-muted"
+                        title={new Date(comment.createdAt).toLocaleString()}
                       >
-                        edited
+                        {formatRelativeTime(comment.createdAt)}
                       </span>
-                    )}
-                  </p>
-                  {editing ? (
-                    <div className="mt-2 grid gap-2">
-                      <MentionTextarea
-                        value={editDraft}
-                        onChange={setEditDraft}
-                        onPickMention={(member) =>
-                          setEditPickedIds(
-                            (current) => new Set([...current, member.id]),
-                          )
-                        }
-                        onSubmitShortcut={() => void saveEdit(comment)}
-                        members={members}
-                        ariaLabel="Edit comment"
-                        placeholder="Edit your comment…"
-                        rows={3}
-                        autoFocus
-                        disabled={editSaving}
-                      />
-                      {editError && (
-                        <p
-                          className="text-sm font-medium text-danger"
-                          role="alert"
+                      {comment.editedAt && (
+                        <span
+                          className="text-xs text-muted italic"
+                          title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}
                         >
-                          {editError}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CharacterHint value={editDraft} />
-                        <span className="ml-auto flex gap-2">
-                          <button
-                            type="button"
-                            className="btn btn-soft"
-                            disabled={editSaving}
-                            onClick={() => setEditingId(null)}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={
-                              editSaving ||
-                              !editDraft.trim() ||
-                              editDraft.trim().length > COMMENT_MAX_LENGTH
-                            }
-                            onClick={() => void saveEdit(comment)}
-                          >
-                            {editSaving ? "Saving…" : "Save comment"}
-                          </button>
+                          edited
                         </span>
+                      )}
+                    </p>
+                    {editing ? (
+                      <div className="mt-2 grid gap-2">
+                        <MentionTextarea
+                          value={editDraft}
+                          onChange={setEditDraft}
+                          onPickMention={(member) =>
+                            setEditPickedIds(
+                              (current) => new Set([...current, member.id]),
+                            )
+                          }
+                          onSubmitShortcut={() => void saveEdit(comment)}
+                          members={members}
+                          ariaLabel="Edit comment"
+                          placeholder="Edit your comment…"
+                          rows={3}
+                          autoFocus
+                          disabled={editSaving}
+                        />
+                        {editError && (
+                          <p
+                            className="text-sm font-medium text-danger"
+                            role="alert"
+                          >
+                            {editError}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CharacterHint value={editDraft} />
+                          <span className="ml-auto flex gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-soft"
+                              disabled={editSaving}
+                              onClick={() => setEditingId(null)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={
+                                editSaving ||
+                                !editDraft.trim() ||
+                                editDraft.trim().length > COMMENT_MAX_LENGTH
+                              }
+                              onClick={() => void saveEdit(comment)}
+                            >
+                              {editSaving ? "Saving…" : "Save comment"}
+                            </button>
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="mt-1.5 rounded-2xl rounded-tl-md border border-line bg-muted-surface px-3.5 py-2.5">
-                        <CommentBody comment={comment} />
-                      </div>
-                      {(isAuthor || canDelete) &&
-                        (confirming ? (
-                          <div className="animate-pop-in mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-danger-soft px-3 py-2">
-                            <p className="text-sm font-medium text-danger">
-                              Delete this comment?
-                            </p>
-                            <span className="ml-auto flex gap-2">
-                              <button
-                                type="button"
-                                className="btn btn-soft"
-                                disabled={deletingId === comment.id}
-                                onClick={() => setConfirmDeleteId(null)}
-                              >
-                                Keep it
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger"
-                                autoFocus
-                                disabled={deletingId === comment.id}
-                                onClick={() => void remove(comment)}
-                              >
-                                {deletingId === comment.id
-                                  ? "Deleting…"
-                                  : "Delete comment"}
-                              </button>
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-1.5 flex gap-1">
-                            {isAuthor && (
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-hover hover:text-ink"
-                                aria-label={`Edit comment by ${comment.authorName}`}
-                                onClick={() => startEdit(comment)}
-                              >
-                                <Pencil size={12} aria-hidden="true" /> Edit
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-danger-soft hover:text-danger"
-                                aria-label={`Delete comment by ${comment.authorName}`}
-                                onClick={() => {
-                                  setDeleteError("");
-                                  setConfirmDeleteId(comment.id);
-                                }}
-                              >
-                                <Trash2 size={12} aria-hidden="true" /> Delete
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+                    ) : (
+                      <>
+                        <div className="mt-1.5 rounded-2xl rounded-tl-md border border-line bg-muted-surface px-3.5 py-2.5">
+                          <CommentBody comment={comment} />
+                        </div>
+                        {(isAuthor || canDelete) &&
+                          (confirming ? (
+                            <div className="animate-pop-in mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-danger-soft px-3 py-2">
+                              <p className="text-sm font-medium text-danger">
+                                Delete this comment?
+                              </p>
+                              <span className="ml-auto flex gap-2">
+                                <button
+                                  type="button"
+                                  className="btn btn-soft"
+                                  disabled={deletingId === comment.id}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Keep it
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger"
+                                  autoFocus
+                                  disabled={deletingId === comment.id}
+                                  onClick={() => void remove(comment)}
+                                >
+                                  {deletingId === comment.id
+                                    ? "Deleting…"
+                                    : "Delete comment"}
+                                </button>
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 flex gap-1">
+                              {isAuthor && (
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-hover hover:text-ink"
+                                  aria-label={`Edit comment by ${comment.authorName}`}
+                                  onClick={() => startEdit(comment)}
+                                >
+                                  <Pencil size={12} aria-hidden="true" /> Edit
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-danger-soft hover:text-danger"
+                                  aria-label={`Delete comment by ${comment.authorName}`}
+                                  onClick={() => {
+                                    setDeleteError("");
+                                    setConfirmDeleteId(comment.id);
+                                  }}
+                                >
+                                  <Trash2 size={12} aria-hidden="true" /> Delete
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </>
       )}
       <div ref={listEndRef} />
       {deleteError && (

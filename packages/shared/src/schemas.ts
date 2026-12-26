@@ -123,6 +123,19 @@ export const commentRecordSchema = z.object({
 export type CommentMention = z.infer<typeof commentMentionSchema>;
 export type CommentRecord = z.infer<typeof commentRecordSchema>;
 
+/**
+ * One page of a card conversation: the newest `limit` comments in
+ * reading (oldest-first) order, a cursor for the next older page,
+ * and the conversation's total so counts stay exact without
+ * fetching every comment ever written.
+ */
+export const commentPageSchema = z.object({
+  items: z.array(commentRecordSchema),
+  nextCursor: z.string().nullable(),
+  total: z.number().int().min(0),
+});
+export type CommentPage = z.infer<typeof commentPageSchema>;
+
 /** Hard caps shared by the API, the composer and the DB check. */
 export const CHECKLIST_TITLE_MAX_LENGTH = 200;
 /**
