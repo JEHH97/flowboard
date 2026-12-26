@@ -16,7 +16,8 @@ upgrades. No secrets are included in image layers, build
 arguments, or the published image configuration; credentials are supplied only
 when the containers start.
 
-PostgreSQL is built locally from the pinned `postgres:17.12-alpine3.24` base.
+PostgreSQL is built locally from the pinned `postgres:17.12-alpine3.24` base
+(digest-pinned, like the Node and Redis images).
 The small derivative applies available Alpine security patches and omits the
 unused `gosu` binary (the service runs as the `postgres` UID).
 
@@ -50,7 +51,9 @@ demo board are preserved, other boards and real users' data are never touched,
 and the seeded teammates have random unknown passwords (they exist only as
 assignees). **The demo seed is available only to the Flowboard demo account**
 (`demo@flowboard.dev`): it is never seeded into newly registered or other
-users' accounts, and other users cannot see or open the demo board. Deleting every seeded column resets the dataset on the next start. Database migrations
+users' accounts, and other users cannot see or open the demo board. Deleting every seeded column resets the dataset on the next start. While the
+API runs with `RUN_SEED=true`, the seed also refreshes every six hours so
+relative due dates stay current without restarts. Database migrations
 still run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
 
 If the GHCR packages are private, authenticate before pulling. Create a GitHub
@@ -77,6 +80,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 | `REDIS_URL`                                         | Optional multi-instance realtime. Empty (default) = in-memory, correct for one API instance. Set `redis://redis:6379` with the `redis` profile to scale. |
 | `REDIS_REQUIRED`                                    | `true` fails startup/readiness without Redis; default `false` degrades to in-memory with a loud log.                                                     |
 | `BIND_ADDRESS`                                      | Host address for web and API ports; defaults to loopback `127.0.0.1` so the reverse proxy can publish them.                                              |
+| `TRUST_PROXY`                                       | `true` only behind a trusted reverse proxy, so rate limiting keys on the real client IP. Default `false`.                                                |
+| `LOG_LEVEL`                                         | API log verbosity (`trace`…`fatal`); default `info`. Container logs rotate at 10 MB × 3 files.                                                           |
 | `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                                               |
 
 `DATABASE_URL` is composed for the API from the `POSTGRES_*` settings. It is not
@@ -185,7 +190,38 @@ and confirm that the live indicator connects. A successful `/api/health`
 request verifies the same-origin API proxy and the API health request verifies
 the API service itself.
 
-To upgrade, change `FLOWBOARD_VERSION` to a published tag, then run `pull api
-web` and `up -d --build --wait`. For rollback, select the previous version and
-repeat those commands.
-Container logs are available with `docker compose ... logs -f web api`.
+## Backup, upgrade, and rollback
+
+Migrations run automatically on API startup and are one-way: the Phase 0
+migration drops the legacy `cards.labels` JSON column, so **pinning the
+previous image tag is not a rollback** — the old code would run against a
+schema it does not understand. Always back up before upgrading:
+
+```sh
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
+  exec -T postgres pg_dump -U flowboard -d flowboard -Fc \
+  > flowboard-backup-$(date +%F-%H%M).dump
+```
+
+To upgrade, set `FLOWBOARD_VERSION` to the exact published tag (never a
+floating tag), then `pull api web`, `build postgres` and `up -d --wait`.
+Verify `/health`, `/ready`, the demo sign-in and live presence afterwards;
+the full host checklist is in [docs/RELEASE.md](docs/RELEASE.md).
+
+To roll back, restore the pre-upgrade backup and only then pin the previous
+tag:
+
+```sh
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml down
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d postgres
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
+  exec -T postgres pg_restore -U flowboard -d flowboard --clean --if-exists \
+  < flowboard-backup-YYYY-MM-DD-HHMM.dump
+# deploy/.env: FLOWBOARD_VERSION=<previous tag>
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api web
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --wait
+```
+
+Data created after the backup is lost in a restore. Container logs are
+available with `docker compose ... logs -f web api` and rotate automatically
+(10 MB, 3 files per service).

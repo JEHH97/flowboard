@@ -1,103 +1,209 @@
 # Flowboard
 
-Flowboard is a real-time collaborative Kanban app built to help small teams keep project work visible without adding process overhead. It is an open-source recruiter showcase focused on practical product engineering: secure sessions, role-aware APIs, persistent ordering, database migrations, realtime updates, and a polished responsive board.
+Flowboard is a real-time collaborative Kanban app for small teams: boards,
+columns and cards that update live for everyone looking at them, with
+comments, checklists, an activity trail and per-board automations — no
+process overhead, no setup ceremony.
 
 Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
-
-## Architecture
-
-```mermaid
-flowchart LR
-  Member[Team member] -->|HTTPS + cookie| Web[Next.js App Router]
-  Web -->|REST + WebSocket| API[Fastify API]
-  API --> Shared[Shared Zod contracts]
-  Web --> Shared
-  API --> ORM[Drizzle ORM]
-  ORM --> DB[(PostgreSQL / Neon)]
-  API --> Auth[Argon2 + JWT sessions]
-  API --> Rooms[Board rooms + presence]
-  API -.->|optional pub/sub| Redis[(Redis)]
-```
-
-## Stack
-
-- **Web:** Next.js App Router, React, TypeScript strict mode, Tailwind CSS, dnd-kit.
-- **API:** Fastify, REST, WebSockets, Zod validation, rate limiting, Argon2, JWT cookies.
-- **Data:** PostgreSQL, Drizzle ORM, checked-in SQL migration, refresh-token rotation.
-- **Quality:** npm workspaces, ESLint, TypeScript project checks, Vitest with V8 coverage, Playwright.
-
-## Technical decisions
-
-- Board roles are checked by the API on every board read, mutation, invitation, and socket join; role checks are also isolated as pure domain logic.
-- Fractional numeric order lets a card move without rewriting every sibling position. A rebalance helper is available when a gap is exhausted.
-- Short-lived access cookies and hashed, revocable refresh sessions keep tokens out of browser storage. Cookies are HttpOnly and production cookies require TLS.
-- In a hosted deployment, browser REST calls use the same-origin `/api/*` server proxy. Its target is read from `API_ORIGIN` at request time, and the API's HttpOnly cookies stay first-party on the web origin. WebSockets connect to the configured public API origin using a runtime-config endpoint and a single-use ticket issued through the authenticated REST proxy; the ticket is bound to the user and board and expires after 60 seconds.
-- REST requests and realtime messages share the same board identifier. The server verifies membership before attaching a socket to a room and broadcasts mutations to peers. Realtime events are sequenced per board and applied incrementally by clients, with snapshot resync on sequence gaps; presence has a TTL and socket tickets are single-use across instances. Redis is optional: without `REDIS_URL` realtime is in-memory for the single-instance deployment, with it events and presence fan out across API instances. See [docs/phase-2-realtime.md](docs/phase-2-realtime.md).
-- The showcase seed upserts the demo account on every run, including synchronizing its password to `DEMO_PASSWORD`, and maintains the **Sprint 24 · Plataforma** demo board: six process columns (Backlog → Done), 22 realistic engineering cards, nine labels and a seven-person team, with due dates relative to the seed run so overdue/due-today stats always look current. The public demo password is deliberately `flowboard-demo-password`; anyone can sign in and change cards, so the hosted board is shared and may be modified by visitors. On later runs the seed only refreshes canonical due dates and restores deleted canonical rows — visitor edits and extra cards/columns are preserved, and no other user's data is touched. Teammate accounts use random, unknown passwords and cannot be signed into. **The demo seed belongs exclusively to the demo account** (`demo@flowboard.dev`): it is never seeded into newly registered or other users' accounts, and other users cannot see or open the demo board unless they sign in as the demo account.
-- Zod schemas live in a shared workspace, so browser and server use the same request contract.
-
-## Local run
-
-Prerequisites: Docker Compose and Node.js 24 or newer. Copy `.env.example` to `.env` only if you want to customize the local defaults. One command starts PostgreSQL, applies migrations, seeds the demo workspace, and starts the web and API services:
-
-```sh
-docker compose up --build
-```
-
-Open [http://localhost:3001](http://localhost:3001) and use **Try the live demo** to land on the seeded sprint board. The demo account is `demo@flowboard.dev` with password `flowboard-demo-password` (local showcase credential only; replace it for any shared environment). The API health check is at [http://localhost:4000/health](http://localhost:4000/health) and database readiness at [http://localhost:4000/ready](http://localhost:4000/ready). See [docs/phase-0-backend.md](docs/phase-0-backend.md) for the backend stabilization notes (migrations, server-side ordering, transactions) and [docs/phase-2-realtime.md](docs/phase-2-realtime.md) for scalable realtime. To prove cross-instance sync locally: `REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up --build` (second API on :4001).
-
-Stop and remove local services and database data with `docker compose down -v`.
-
-## Tests and checks
-
-```sh
-scripts/in-dev npm ci
-scripts/in-dev npm run check
-```
-
-`check` runs the restricted-content scan, lint, typecheck, unit and database integration tests with domain coverage thresholds, then production builds. All tests are centralised under [`tests/`](tests/README.md) (`api/unit`, `api/integration`, `web/unit`, `web/e2e`, `shared/unit`), out of the runtime code and out of the production images; `npm run test:unit` and `npm run test:integration` run each group. To exercise browser flows while the Compose stack is running:
-
-```sh
-scripts/in-dev npx playwright install chromium
-scripts/in-dev npm run e2e
-```
-
-With Compose running, copy `.env.example` to `.env`, then load it before `scripts/in-dev npm run check` to include the Postgres-backed integration suite:
-
-```sh
-cp .env.example .env
-set -a && . ./.env && set +a
-scripts/in-dev npm run check
-```
-
-CI supplies its own Postgres service container. The E2E flow signs in in two browser contexts, creates a card, checks that the other client receives the update, and saves light/dark board screenshots in `docs/`.
-
-## Screenshots
+· License: [MIT](LICENSE)
 
 ![Flowboard board in light theme](docs/board-light.png)
 
 ![Flowboard board in dark theme](docs/board-dark.png)
 
-![Flowboard card details drawer](docs/card-details.png)
+## Features
+
+- **Boards that flow** — drag cards and columns with mouse, touch
+  (long-press) or keyboard (Space picks up, arrows move, Space drops);
+  fractional ordering with optimistic-concurrency versions, so two people
+  moving things at once get a clean conflict instead of a lost update.
+- **Realtime collaboration** — sequenced board events applied
+  incrementally, presence avatars, snapshot resync on gaps, reconnect
+  with backoff. One API instance needs no extra services; Redis is
+  optional and only fans events out across multiple API instances.
+- **Card conversations** — comments with @mentions (highlighted in
+  place), editing, owner moderation, cursor pagination and an anti-spam
+  rate limit. Viewers can join the conversation without gaining edits.
+- **Checklists** — one acceptance-criteria list per card, drag to
+  reorder, live progress on the card face (`2/3`) in every open client.
+- **Activity log** — every mutation recorded in the same transaction,
+  readable per board and per card, paginated and live. Nothing happens
+  silently: automation effects are explained in toasts and in the log.
+- **Archive with trash** — archiving is the primary, reversible action
+  for cards and columns, with undo toasts and a searchable trash to
+  restore or permanently delete.
+- **Board templates** — predefined starting points (Simple Kanban,
+  Sprint, Bug triage, Content pipeline, Personal) with or without sample
+  cards; a new account's first board starts from Simple Kanban.
+- **Automations, both ways** — per-board "when X, do Y" rules: checklist
+  completed/reopened, card moved into a column, due date approaching →
+  move, assign, label or archive. Rules run on the server inside the
+  triggering transaction, never chain into each other, and every effect
+  is toasted and logged. The canonical pair (checklist done → In
+  review, reopened → back to In progress) works in both directions.
+- **Roles and invites** — owner / editor / viewer per board, checked by
+  the API on every read, mutation and socket join; email-bound invite
+  links that never downgrade an existing membership.
+- **Filters and search** — accent-insensitive text search plus label,
+  assignee and overdue filters, with honest empty states.
+- **Polished everywhere** — light/dark themes, responsive mobile layout,
+  focus-trapped drawers, native dialogs, reduced-motion respect.
+
+![Flowboard card details dialog](docs/card-details.png)
 
 ![Flowboard board on mobile](docs/board-mobile.png)
 
-## Demo
+## Quickstart (local)
 
-Demo: _coming soon_. The project is configured for a Vercel web deployment, a Render API service, and a Neon PostgreSQL database; see [DEPLOY.md](DEPLOY.md). Once deployed, the public login is `demo@flowboard.dev` / `flowboard-demo-password`; visitors share and can change the seeded sprint board, whose relative due dates are refreshed whenever the API restarts with the seed enabled.
+Prerequisites: Docker Compose. One command starts PostgreSQL, applies
+migrations, seeds the demo workspace and starts web + API:
 
-For deployment from prebuilt GHCR images with Docker Compose, see [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). Images use runtime environment variables and contain no deployment secrets.
+```sh
+docker compose up --build
+```
 
-Render's free web service sleeps after 15 minutes without activity and may take about 50 seconds to start on the next visit.
+Open [http://localhost:3001](http://localhost:3001) and use **Try the
+live demo** to land on the seeded **Sprint 24 · Plataforma** board
+(22 active cards, six columns, labels, a seven-person team, comments,
+checklists, archived Sprint 23 trash and four automation rules). The
+demo account is `demo@flowboard.dev` / `flowboard-demo-password` — a
+deliberately public showcase credential; replace `DEMO_PASSWORD` for
+any shared environment. API health: [http://localhost:4000/health](http://localhost:4000/health),
+readiness: [http://localhost:4000/ready](http://localhost:4000/ready).
+
+The demo seed belongs **exclusively to the demo account**: it is never
+seeded into registered or other users' accounts, other users cannot see
+the demo board, and reruns only refresh canonical due dates and restore
+deleted canonical rows — visitor edits and extra content are preserved.
+While the API runs with `RUN_SEED=true` the seed also refreshes every
+six hours, so overdue/due-today stats stay current without restarts.
+
+Stop and remove local services and data with `docker compose down -v`.
+
+To prove cross-instance realtime locally (second API on :4001):
+
+```sh
+REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up --build
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Member[Team member] -->|HTTPS + HttpOnly cookies| Web[Next.js App Router]
+  Web -->|same-origin /api proxy| API[Fastify API]
+  Web -->|WebSocket + single-use ticket| API
+  API --> Shared[Shared Zod contracts]
+  Web --> Shared
+  API --> ORM[Drizzle ORM]
+  ORM --> DB[(PostgreSQL)]
+  API --> Auth[Argon2 + rotating refresh sessions]
+  API --> Rooms[Board rooms + presence]
+  API -.->|optional pub/sub| Redis[(Redis)]
+```
+
+- **Web:** Next.js App Router, React, TypeScript strict, Tailwind CSS,
+  dnd-kit. Browser REST calls use the same-origin `/api/*` server proxy
+  (`API_ORIGIN` read at request time), so auth cookies stay first-party;
+  WebSockets use a runtime-config endpoint plus a single-use,
+  board-bound ticket (60 s) issued through the authenticated proxy.
+- **API:** Fastify REST + WebSockets, Zod validation shared with the
+  browser, rate limiting, Argon2 password hashing, 15-minute access
+  cookies bound to revocable, rotating refresh sessions (logout and
+  rotation kill captured access tokens immediately).
+- **Data:** PostgreSQL with checked-in SQL migrations applied
+  transactionally under an advisory lock, checksum-verified.
+- **Realtime:** per-board sequenced events, incremental client apply,
+  snapshot resync on sequence gaps, presence with TTL.
+
+### Why Redis is optional
+
+PostgreSQL is the source of truth; Redis only carries live
+notifications _between API instances_. A single instance can notify
+every connected browser itself, which is all the hosted demo needs —
+so the default deployment runs with in-memory realtime and no Redis
+service at all. Set `REDIS_URL` (and start the `redis` Compose
+profile) only when running more than one API instance, so a change
+announced by one instance reaches browsers connected to another and
+presence is shared. `REDIS_REQUIRED=true` makes a scaled deployment
+fail fast instead of silently degrading. Details:
+[docs/phase-2-realtime.md](docs/phase-2-realtime.md).
+
+### Roles and permissions
+
+| Action                               | Owner | Editor | Viewer |
+| ------------------------------------ | :---: | :----: | :----: |
+| Read board, activity, comments       |  yes  |  yes   |  yes   |
+| Comment and mention                  |  yes  |  yes   |  yes   |
+| Create/edit/move cards and columns   |  yes  |  yes   |   —    |
+| Checklists, archive/restore          |  yes  |  yes   |   —    |
+| Manage automations                   |  yes  |  yes   |   —    |
+| Invite members, delete board         |  yes  |   —    |   —    |
+| Delete others' comments (moderation) |  yes  |   —    |   —    |
+
+The API enforces this on every request; the UI only mirrors it.
+
+## Tests and checks
+
+```sh
+npm ci
+npm run check        # scan, format, lint, typecheck, tests, builds
+npm run test:unit    # unit groups only, no services needed
+npm run e2e          # Playwright; needs the compose stack running
+```
+
+`check` includes the Postgres-backed integration suite when
+`DATABASE_URL` is set (CI supplies its own Postgres and Redis service
+containers). All tests are centralised under [`tests/`](tests/README.md)
+(`api/unit`, `api/integration`, `web/unit`, `web/e2e`, `shared/unit`),
+out of the runtime code and out of the production images. The Playwright
+flow signs in with two browser contexts, proves realtime sync, drag,
+comments, checklists, archive, templates and automations both ways, and
+regenerates the screenshots in `docs/`.
+
+## Deployment
+
+- **Docker / GHCR (the demo host's route):** prebuilt
+  `ghcr.io/jehh97/flowboard-api` and `ghcr.io/jehh97/flowboard-web`
+  images pinned by exact release tag — never a floating `latest`.
+  Full guide: [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). Release procedure
+  and host checklist: [docs/RELEASE.md](docs/RELEASE.md).
+- **Vercel + Render + Neon:** [DEPLOY.md](DEPLOY.md).
+
+Production refuses to start with missing, short (< 32 chars),
+placeholder or identical signing secrets. Back up the database before
+upgrading: some migrations (Phase 0 drops the legacy `cards.labels`
+JSON column) are not reversible by pinning the previous image alone —
+rollback means restoring the backup. See
+[DEPLOY-DOCKER.md](DEPLOY-DOCKER.md#backup-upgrade-and-rollback).
 
 ## Repository map
 
 ```text
-apps/api       Fastify service, schema, migration, seed and API tests
-apps/web       Next.js app and browser tests
-packages/shared Shared validation contracts and domain rules
-docs           Captured board screenshots
+apps/api         Fastify service, schema, migrations, demo seed
+apps/web         Next.js app
+packages/shared  Shared Zod contracts and pure domain rules
+tests            All tests, centralised by area (see tests/README.md)
+docs             Phase notes, release docs, screenshots
+deploy           Production Compose stack and environment template
 ```
+
+## Project history
+
+The app was built in reviewed phases, each documented:
+[Phase 0 backend](docs/phase-0-backend.md) ·
+[Phase 1 redesign](docs/phase-1-redesign.md) ·
+[Phase 2 realtime](docs/phase-2-realtime.md) ·
+[3a activity](docs/phase-3a-activity.md) ·
+[3b comments](docs/phase-3b-comments.md) ·
+[3c checklists](docs/phase-3c-checklists.md) ·
+[3d archive](docs/phase-3d-archive.md) ·
+[3e templates](docs/phase-3e-templates.md) ·
+[3f automations](docs/phase-3f-automations.md) ·
+[Phase 4 release hardening](docs/phase-4-release.md).
+See also [CHANGELOG.md](CHANGELOG.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
