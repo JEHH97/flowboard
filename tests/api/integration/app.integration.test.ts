@@ -81,11 +81,12 @@ suite("API integration with PostgreSQL", () => {
       url: `/boards/${board.id}/members`,
       headers: { cookie },
     });
-    expect(members.json()).toEqual(
+    expect(members.json().members).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: owner.id, role: "owner" }),
       ]),
     );
+    expect(members.json().invitations).toEqual([]);
     const label = await app.inject({
       method: "POST",
       url: `/boards/${board.id}/labels`,

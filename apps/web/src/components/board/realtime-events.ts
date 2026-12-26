@@ -14,6 +14,8 @@ export interface BoardEventState {
   members: BoardMember[];
   boards: BoardSummary[];
   automations: AutomationRecord[];
+  /** So member.updated can flip the viewer's own role live. */
+  currentUserId?: string | null;
 }
 
 export type SeqDecision = "apply" | "duplicate" | "gap";
@@ -378,6 +380,51 @@ export function applyBoardEvent(
       ];
       return { ...state, members };
     }
+    case "member.updated": {
+      const members = state.members.map((member) =>
+        member.id === event.member.id ? { ...member, ...event.member } : member,
+      );
+      // Downgraded/upgraded live: my own chrome (read-only board,
+      // Share controls) follows the new role without a reload. The
+      // API already enforces it on the next request either way.
+      const nextBoard =
+        state.currentUserId === event.member.id
+          ? { ...board, role: event.member.role }
+          : board;
+      return { ...state, board: nextBoard, members };
+    }
+    case "member.removed":
+    case "member.left": {
+      const unassigned = new Map(
+        event.unassignedCards.map((entry) => [entry.cardId, entry.version]),
+      );
+      return {
+        ...state,
+        members: state.members.filter((member) => member.id !== event.userId),
+        board: {
+          ...board,
+          columns: board.columns.map((column) => ({
+            ...column,
+            cards: column.cards.map((card) =>
+              unassigned.has(card.id)
+                ? {
+                    ...card,
+                    assigneeId: null,
+                    version: Math.max(
+                      card.version,
+                      unassigned.get(card.id) ?? card.version,
+                    ),
+                  }
+                : card,
+            ),
+          })),
+        },
+      };
+    }
+    case "invitation.revoked":
+      // The pending list lives in the Share dialog, which refetches
+      // on this event (see board-app); board state is untouched.
+      return state;
   }
   return state;
 }

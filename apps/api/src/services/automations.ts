@@ -222,6 +222,65 @@ async function disableBrokenRules(
   return { rules: next, pending };
 }
 
+/**
+ * Member management seam: when a person leaves or is removed, every
+ * enabled rule that would assign cards to them switches off in the
+ * same transaction, with the same reason and activity shape the
+ * engine itself uses for a broken reference (Phase 3f) — promptly,
+ * not whenever the next mutation happens to evaluate rules. The
+ * departing member's name is injected into the naming context so the
+ * activity snapshot still reads "assign it to <name>" after their
+ * membership row is gone. Returns pending mutations for the caller
+ * to sequence with the member event as one consecutive block.
+ */
+export async function disableAssignRulesForMember(
+  executor: Executor,
+  boardId: string,
+  actorId: string,
+  userId: string,
+  displayName: string,
+): Promise<PendingMutation[]> {
+  const context = await loadBoardContext(executor, boardId);
+  context.members.set(userId, displayName);
+  const rules = await loadRules(executor, boardId);
+  const pending: PendingMutation[] = [];
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    if (rule.action.type !== "assign" || rule.action.userId !== userId)
+      continue;
+    const reason = "The person this rule assigns is no longer on the board.";
+    const [updated] = await executor
+      .update(boardAutomations)
+      .set({ enabled: false, disabledReason: reason, updatedAt: new Date() })
+      .where(eq(boardAutomations.id, rule.id))
+      .returning();
+    const disabled = updated ?? {
+      ...rule,
+      enabled: false,
+      disabledReason: reason,
+    };
+    pending.push({
+      event: {
+        type: "automation.updated",
+        automation: toAutomationRecord(disabled),
+      },
+      activity: {
+        boardId,
+        actorId,
+        entityType: "automation",
+        entityId: rule.id,
+        action: "automation.disabled",
+        metadata: {
+          ruleId: rule.id,
+          rule: describeAutomation(rule, namesOf(context)),
+          reason,
+        },
+      },
+    });
+  }
+  return pending;
+}
+
 export interface AutomationListResult {
   automations: AutomationRecord[];
   /** Events for rules this listing had to switch off (usually none). */

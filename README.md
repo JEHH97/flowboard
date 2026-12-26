@@ -42,9 +42,14 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
   triggering transaction, never chain into each other, and every effect
   is toasted and logged. The canonical pair (checklist done → In
   review, reopened → back to In progress) works in both directions.
-- **Roles and invites** — owner / editor / viewer per board, checked by
-  the API on every read, mutation and socket join; email-bound invite
-  links that never downgrade an existing membership.
+- **Roles, invites and member management** — owner / editor / viewer
+  per board, checked by the API on every read, mutation and socket
+  join; email-bound invite links that never downgrade an existing
+  membership. The Share dialog lists members with live presence and
+  pending invitations; the owner changes roles, removes members and
+  revokes invitations with immediate effect (open windows included),
+  and members can leave. Viewers can view and comment. Details:
+  [docs/member-management.md](docs/member-management.md).
 - **Filters and search** — accent-insensitive text search plus label,
   assignee and overdue filters, with honest empty states.
 - **Polished everywhere** — light/dark themes, responsive mobile layout,
@@ -140,6 +145,8 @@ fail fast instead of silently degrading. Details:
 | Checklists, archive/restore          |  yes  |  yes   |   —    |
 | Manage automations                   |  yes  |  yes   |   —    |
 | Invite members, delete board         |  yes  |   —    |   —    |
+| Change roles, remove, revoke invites |  yes  |   —    |   —    |
+| View member list, leave board        |   —   |  yes   |  yes   |
 | Delete others' comments (moderation) |  yes  |   —    |   —    |
 
 The API enforces this on every request; the UI only mirrors it.

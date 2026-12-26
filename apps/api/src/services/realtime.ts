@@ -283,8 +283,18 @@ export class RealtimeHub {
         };
         if (envelope.origin === this.instanceId) return;
         const parsed = boardEventSchema.safeParse(envelope.event);
-        if (parsed.success && "seq" in parsed.data)
+        if (parsed.success && "seq" in parsed.data) {
           this.deliverLocal(parsed.data.boardId, JSON.stringify(parsed.data));
+          // A removed/departed member connected to THIS instance gets
+          // the event first (so their client can explain and exit),
+          // then their sockets close: no further board data reaches
+          // them even if the client ignores the event.
+          if (
+            parsed.data.type === "member.removed" ||
+            parsed.data.type === "member.left"
+          )
+            void this.evictMember(parsed.data.boardId, parsed.data.userId);
+        }
       } catch (error) {
         this.logger.warn(
           { err: error },
@@ -412,6 +422,34 @@ export class RealtimeHub {
     await this.presenceUpsert(connection);
     await this.broadcastPresence(connection.boardId);
     return connection;
+  }
+
+  /**
+   * Closes every local socket of one user on one board and clears
+   * their presence. Called after the member.removed/member.left
+   * event has been delivered, so the affected client learns why
+   * before the connection drops; remaining members get a fresh
+   * presence snapshot without them. Other instances do the same when
+   * the event arrives over Redis.
+   */
+  async evictMember(boardId: string, userId: string): Promise<void> {
+    const room = this.rooms.get(boardId);
+    if (!room) return;
+    const evicted = [...room].filter(
+      (connection) => connection.userId === userId,
+    );
+    if (!evicted.length) return;
+    for (const connection of evicted) {
+      room.delete(connection);
+      await this.presenceRemove(connection);
+      try {
+        connection.socket.close();
+      } catch {
+        // Already gone.
+      }
+    }
+    if (!room.size) this.rooms.delete(boardId);
+    await this.broadcastPresence(boardId);
   }
 
   async leave(connection: RealtimeConnection): Promise<void> {

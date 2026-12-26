@@ -214,6 +214,43 @@ export const inviteSchema = z.object({
   email: z.string().email().max(254),
   role: z.enum(["editor", "viewer"]),
 });
+export type Invite = z.infer<typeof inviteSchema>;
+
+/**
+ * Member management (post-v2.0.0). The panel payload is one object —
+ * members for every role (read-only below owner) plus pending
+ * invitations for the owner only; non-owners receive an empty
+ * invitation list so invitee emails never leak to the whole board.
+ * `online` is presence at read time; the live presence stream keeps
+ * it fresh while the dialog is open.
+ */
+export const boardRoleSchema = z.enum(["owner", "editor", "viewer"]);
+export const updateMemberRoleSchema = z.object({
+  role: z.enum(["editor", "viewer"]),
+});
+export type UpdateMemberRole = z.infer<typeof updateMemberRoleSchema>;
+export const boardMemberRecordSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  displayName: z.string().max(100),
+  role: boardRoleSchema,
+  online: z.boolean(),
+});
+export type BoardMemberRecord = z.infer<typeof boardMemberRecordSchema>;
+export const pendingInvitationRecordSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  role: z.enum(["editor", "viewer"]),
+  expiresAt: z.string().datetime(),
+});
+export type PendingInvitationRecord = z.infer<
+  typeof pendingInvitationRecordSchema
+>;
+export const membersPanelSchema = z.object({
+  members: z.array(boardMemberRecordSchema),
+  invitations: z.array(pendingInvitationRecordSchema),
+});
+export type MembersPanel = z.infer<typeof membersPanelSchema>;
 const cardRecordSchema = z.object({
   id: z.string().uuid(),
   columnId: z.string().uuid(),
@@ -302,6 +339,10 @@ export const activityActionSchema = z.enum([
   "label.created",
   "label.deleted",
   "member.joined",
+  "member.role_changed",
+  "member.removed",
+  "member.left",
+  "invitation.revoked",
   "comment.created",
   "comment.updated",
   "comment.deleted",
@@ -325,6 +366,7 @@ export const activityEntityTypeSchema = z.enum([
   "board",
   "label",
   "member",
+  "invitation",
   "comment",
   "checklist",
   "automation",
@@ -516,6 +558,49 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     ...sequenced,
     type: z.literal("member.joined"),
     member: memberRecordSchema,
+  }),
+  // Member management (additive, still v2): role changes carry the
+  // full member so every client (including the affected one, whose
+  // editing chrome must react immediately) applies the new role
+  // incrementally. Removal/leave carry the cards that were
+  // unassigned in the same transaction, with their new versions, so
+  // no client keeps a ghost assignee or a stale version.
+  z.object({
+    ...sequenced,
+    type: z.literal("member.updated"),
+    member: memberRecordSchema,
+    previousRole: boardRoleSchema,
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("member.removed"),
+    userId: z.string().uuid(),
+    displayName: z.string().max(100),
+    unassignedCards: z.array(
+      z.object({
+        cardId: z.string().uuid(),
+        version: z.number().int().min(1),
+      }),
+    ),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("member.left"),
+    userId: z.string().uuid(),
+    displayName: z.string().max(100),
+    unassignedCards: z.array(
+      z.object({
+        cardId: z.string().uuid(),
+        version: z.number().int().min(1),
+      }),
+    ),
+  }),
+  // No email in the payload: pending invitees are owner-only data,
+  // and this event reaches every member. The owner's panel refetches.
+  z.object({
+    ...sequenced,
+    type: z.literal("invitation.revoked"),
+    invitationId: z.string().uuid(),
   }),
   // Phase 3b (additive, still v2): comment mutations carry the full
   // comment plus the card's new total, so the open dialog and the

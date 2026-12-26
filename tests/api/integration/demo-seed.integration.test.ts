@@ -593,4 +593,79 @@ suite("demo sprint seed", () => {
       await app.close();
     }
   }, 60_000);
+
+  it("reseed restores canonical members without touching visitor members", async () => {
+    // Member management on the public demo: a visitor signed in as
+    // the demo owner could remove/demote seeded teammates. The
+    // reseed must restore the canonical team exactly, while a real
+    // member a visitor invited stays untouched.
+    const maya = DEMO_TEAM.find((member) => member.key === "maya");
+    const ana = DEMO_TEAM.find((member) => member.key === "ana");
+    if (!maya || !ana) throw new Error("canonical team missing");
+    const [visitor] = await db
+      .insert(users)
+      .values({
+        email: `visitor-member-${crypto.randomUUID()}@example.com`,
+        passwordHash: "not-a-real-hash",
+        displayName: "Visitor Member",
+      })
+      .returning({ id: users.id });
+    if (!visitor) throw new Error("visitor insert failed");
+    await db
+      .delete(memberships)
+      .where(
+        and(
+          eq(memberships.boardId, legacyBoardId),
+          eq(memberships.userId, maya.id),
+        ),
+      );
+    await db
+      .update(memberships)
+      .set({ role: "viewer" })
+      .where(
+        and(
+          eq(memberships.boardId, legacyBoardId),
+          eq(memberships.userId, ana.id),
+        ),
+      );
+    await db.insert(memberships).values({
+      userId: visitor.id,
+      boardId: legacyBoardId,
+      role: "viewer",
+    });
+
+    await seedDemoSprint({
+      demoPassword: "flowboard-demo-password",
+      now: new Date(now.getTime() + 5 * DAY),
+    });
+
+    const { members } = await boardSnapshot(legacyBoardId);
+    expect(members.find((member) => member.id === maya.id)?.role).toBe(
+      "editor",
+    );
+    expect(members.find((member) => member.id === ana.id)?.role).toBe("editor");
+    expect(members.find((member) => member.email === DEMO_EMAIL)?.role).toBe(
+      "owner",
+    );
+    // The visitor's own invited member is preserved as-is.
+    expect(members.find((member) => member.id === visitor.id)?.role).toBe(
+      "viewer",
+    );
+    // No exact count: parallel suites may add their own visitor to
+    // the demo board; what matters is canonical + our visitor.
+    for (const teammate of DEMO_TEAM)
+      expect(members.find((member) => member.id === teammate.id)?.role).toBe(
+        teammate.role,
+      );
+
+    // Clean up so later assertions/counts stay canonical.
+    await db
+      .delete(memberships)
+      .where(
+        and(
+          eq(memberships.boardId, legacyBoardId),
+          eq(memberships.userId, visitor.id),
+        ),
+      );
+  }, 60_000);
 });

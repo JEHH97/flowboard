@@ -401,3 +401,72 @@ describe("automation events (phase 3f)", () => {
     expect(deleted.automations).toEqual([]);
   });
 });
+
+describe("member events (member management)", () => {
+  const member = {
+    id: userId,
+    email: "ana@example.com",
+    displayName: "Ana Torres",
+    role: "editor" as const,
+  };
+
+  it("applies a role change and flips my own board role live", () => {
+    const state = {
+      ...baseState(),
+      members: [{ ...member }],
+      currentUserId: userId,
+    };
+    state.board = { ...state.board!, role: "editor" };
+    const next = applyBoardEvent(
+      state,
+      event({
+        type: "member.updated",
+        member: { ...member, role: "viewer" },
+        previousRole: "editor",
+      }),
+    );
+    expect(next.members[0]?.role).toBe("viewer");
+    expect(next.board?.role).toBe("viewer");
+  });
+
+  it("removes the member and unassigns their cards with new versions", () => {
+    const state = baseState();
+    state.members = [{ ...member }];
+    state.board!.columns[0]!.cards[0]!.assigneeId = userId;
+    const next = applyBoardEvent(
+      state,
+      event({
+        type: "member.removed",
+        userId,
+        displayName: "Ana Torres",
+        unassignedCards: [{ cardId, version: 3 }],
+      }),
+    );
+    expect(next.members).toEqual([]);
+    const card = next.board?.columns[0]?.cards[0];
+    expect(card?.assigneeId).toBeNull();
+    expect(card?.version).toBe(3);
+  });
+
+  it("leaving removes the member; invitation revocation is a no-op here", () => {
+    const state = { ...baseState(), members: [{ ...member }] };
+    const left = applyBoardEvent(
+      state,
+      event({
+        type: "member.left",
+        userId,
+        displayName: "Ana Torres",
+        unassignedCards: [],
+      }),
+    );
+    expect(left.members).toEqual([]);
+    const revoked = applyBoardEvent(
+      state,
+      event({
+        type: "invitation.revoked",
+        invitationId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      }),
+    );
+    expect(revoked).toBe(state);
+  });
+});
