@@ -238,6 +238,53 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
         subject: text(entry, "itemTitle"),
         detail: title ? `from ${title}` : null,
       };
+    case "automation.created":
+    case "automation.updated":
+    case "automation.deleted":
+      return {
+        actor,
+        lead:
+          entry.action === "automation.created"
+            ? "created automation rule"
+            : entry.action === "automation.updated"
+              ? "edited automation rule"
+              : "deleted automation rule",
+        subject: text(entry, "rule"),
+        detail: null,
+      };
+    case "automation.disabled":
+      return {
+        actor: "Automation",
+        lead: "switched off rule",
+        subject: text(entry, "rule"),
+        detail: text(entry, "reason"),
+      };
+    case "automation.moved":
+    case "automation.assigned":
+    case "automation.labeled":
+    case "automation.archived": {
+      // The rule is the actor here; the person who triggered it is
+      // named in the detail so the entry is never silent magic.
+      const verb =
+        entry.action === "automation.moved"
+          ? "moved card"
+          : entry.action === "automation.assigned"
+            ? "assigned card"
+            : entry.action === "automation.labeled"
+              ? "labelled card"
+              : "archived card";
+      const parts = [
+        text(entry, "detail"),
+        text(entry, "rule") ? `rule: ${text(entry, "rule")}` : null,
+        entry.actorName ? `triggered by ${entry.actorName}` : null,
+      ].filter(Boolean);
+      return {
+        actor: "Automation",
+        lead: verb,
+        subject: title,
+        detail: parts.join(" \u00b7 ") || null,
+      };
+    }
     case "member.joined":
       return {
         actor: text(entry, "memberName") ?? actor,

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  templateAutomationSchema,
+  type TemplateAutomation,
+} from "./automations.js";
 
 /**
  * Phase 3e board templates: predefined, versioned definitions in code.
@@ -11,16 +15,18 @@ import { z } from "zod";
  * version that seeded a board is recorded in its board.created activity
  * metadata. Saving your own board as a template is out of scope for v1.
  *
- * `automations` is deliberately present and empty: Phase 3f will fill it
- * with rule definitions that templates can carry, and keeping the field
- * in the shape now means that work extends these definitions instead of
- * reshaping them. No automation runs in 3e.
+ * `automations` (the Phase 3e seam, filled in 3f) carries rule
+ * definitions referencing columns/labels by name; seeding resolves
+ * them to the new board's ids and creates ordinary, editable rules.
+ * Templates that gained rules bumped their `version`, so boards
+ * created earlier keep the shape they were seeded with.
  */
 
 /** Anti-abuse ceilings: a template can never seed an unbounded board. */
 export const TEMPLATE_MAX_COLUMNS = 8;
 export const TEMPLATE_MAX_LABELS = 12;
 export const TEMPLATE_MAX_SAMPLE_CARDS = 12;
+export const TEMPLATE_MAX_AUTOMATIONS = 4;
 
 export const boardTemplateIdSchema = z.enum([
   "software-sprint",
@@ -62,9 +68,9 @@ export const boardTemplateSchema = z
     sampleCards: z
       .array(templateSampleCardSchema)
       .max(TEMPLATE_MAX_SAMPLE_CARDS),
-    // Phase 3f seam: automation rules a template may carry. Empty in 3e;
-    // the max(0) cap is what guarantees nothing runs yet.
-    automations: z.array(z.never()).max(0),
+    automations: z
+      .array(templateAutomationSchema)
+      .max(TEMPLATE_MAX_AUTOMATIONS),
   })
   .superRefine((template, ctx) => {
     const unique = (values: string[]) =>
@@ -97,10 +103,38 @@ export const boardTemplateSchema = z
             message: "Sample card labels must be template labels",
           });
     });
+    template.automations.forEach((rule, index) => {
+      const columnRefs = [
+        rule.trigger.type === "card.entered_column"
+          ? rule.trigger.column
+          : null,
+        rule.conditions.column,
+        rule.action.type === "move" ? rule.action.column : null,
+      ].filter((name): name is string => name !== null);
+      for (const name of columnRefs)
+        if (!template.columns.includes(name))
+          ctx.addIssue({
+            code: "custom",
+            path: ["automations", index],
+            message: "Automation columns must be template columns",
+          });
+      const labelRefs = [
+        rule.conditions.label,
+        rule.action.type === "add_label" ? rule.action.label : null,
+      ].filter((name): name is string => name !== null);
+      for (const name of labelRefs)
+        if (!template.labels.some((entry) => entry.name === name))
+          ctx.addIssue({
+            code: "custom",
+            path: ["automations", index],
+            message: "Automation labels must be template labels",
+          });
+    });
   });
 export type BoardTemplate = z.infer<typeof boardTemplateSchema>;
 export type BoardTemplateLabel = z.infer<typeof templateLabelSchema>;
 export type BoardTemplateSampleCard = z.infer<typeof templateSampleCardSchema>;
+export type { TemplateAutomation };
 
 const define = (template: BoardTemplate): BoardTemplate =>
   boardTemplateSchema.parse(template);
@@ -108,7 +142,7 @@ const define = (template: BoardTemplate): BoardTemplate =>
 export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
   define({
     id: "software-sprint",
-    version: 1,
+    version: 3,
     name: "Software sprint",
     description:
       "A two-week delivery flow with review and QA gates before Done.",
@@ -167,11 +201,34 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         labels: ["Design"],
       },
     ],
-    automations: [],
+    automations: [
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "In progress", label: null },
+        action: { type: "move", column: "In review", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "QA", label: null },
+        action: { type: "move", column: "Done", position: "bottom" },
+      },
+      // The way back is its own explicit rule: reopening the
+      // checklist returns the card to the gate it came from.
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "In review", label: null },
+        action: { type: "move", column: "In progress", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Done", label: null },
+        action: { type: "move", column: "QA", position: "bottom" },
+      },
+    ],
   }),
   define({
     id: "simple-kanban",
-    version: 1,
+    version: 3,
     name: "Simple Kanban",
     description: "Three calm columns for any kind of work. Start here.",
     suggestedBoardName: "Kanban board",
@@ -212,11 +269,22 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         labels: [],
       },
     ],
-    automations: [],
+    automations: [
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "Doing", label: null },
+        action: { type: "move", column: "Done", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Done", label: null },
+        action: { type: "move", column: "Doing", position: "bottom" },
+      },
+    ],
   }),
   define({
     id: "bug-triage",
-    version: 1,
+    version: 3,
     name: "Bug triage",
     description:
       "From first report to verified fix, with severity labels up front.",
@@ -266,7 +334,18 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
         labels: [],
       },
     ],
-    automations: [],
+    automations: [
+      {
+        trigger: { type: "checklist.completed" },
+        conditions: { column: "Fixing", label: null },
+        action: { type: "move", column: "Verifying", position: "bottom" },
+      },
+      {
+        trigger: { type: "checklist.reopened" },
+        conditions: { column: "Verifying", label: null },
+        action: { type: "move", column: "Fixing", position: "bottom" },
+      },
+    ],
   }),
   define({
     id: "product-launch",

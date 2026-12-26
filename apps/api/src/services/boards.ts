@@ -7,6 +7,7 @@ import {
 } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import {
+  boardAutomations,
   boardLabels,
   boards,
   cardComments,
@@ -152,14 +153,16 @@ export const BOARD_CREATE_RATE_WINDOW_MS = 60 * 60 * 1000;
  * board's 1024 fractional steps, so seeded content behaves exactly like
  * hand-made content for moves, archiving and rebalancing. Sample cards
  * are unassigned and dateless: they teach the flow, they do not invent
- * deadlines or owners. Automations (Phase 3f) are not applied here —
- * templates carry none yet.
+ * deadlines or owners. Automation rules the template carries
+ * (Phase 3f) are created as ordinary editable rules, resolving
+ * column/label names to this board's ids, in the same transaction.
  */
 export async function applyBoardTemplate(
   executor: Executor,
   boardId: string,
   template: BoardTemplate,
   includeSampleCards: boolean,
+  createdBy: string | null = null,
 ): Promise<void> {
   const insertedColumns = await executor
     .insert(columns)
@@ -183,6 +186,54 @@ export async function applyBoardTemplate(
   const labelIdByName = new Map(
     insertedLabels.map((label) => [label.name, label.id]),
   );
+  if (template.automations.length) {
+    const resolveColumn = (name: string) => {
+      const id = columnIdByName.get(name);
+      if (!id) throw new Error(`Template column missing: ${name}`);
+      return id;
+    };
+    const resolveLabel = (name: string) => {
+      const id = labelIdByName.get(name);
+      if (!id) throw new Error(`Template label missing: ${name}`);
+      return id;
+    };
+    await executor.insert(boardAutomations).values(
+      template.automations.map((rule, index) => ({
+        boardId,
+        trigger:
+          rule.trigger.type === "card.entered_column"
+            ? {
+                type: "card.entered_column" as const,
+                columnId: resolveColumn(rule.trigger.column),
+              }
+            : { type: rule.trigger.type },
+        conditions: {
+          columnId: rule.conditions.column
+            ? resolveColumn(rule.conditions.column)
+            : null,
+          labelId: rule.conditions.label
+            ? resolveLabel(rule.conditions.label)
+            : null,
+        },
+        action:
+          rule.action.type === "move"
+            ? {
+                type: "move" as const,
+                columnId: resolveColumn(rule.action.column),
+                position: rule.action.position,
+              }
+            : rule.action.type === "add_label"
+              ? {
+                  type: "add_label" as const,
+                  labelId: resolveLabel(rule.action.label),
+                }
+              : { type: "archive" as const },
+        enabled: true,
+        position: (index + 1) * 1024,
+        createdBy,
+      })),
+    );
+  }
   if (!includeSampleCards || template.sampleCards.length === 0) return;
   // Per-column counters keep sample order exact within each column.
   const nextOrderByColumn = new Map<string, number>();
@@ -323,7 +374,13 @@ export async function createBoardForUser(userId: string, input: CreateBoard) {
     // Board, membership, template seed and history commit together or
     // not at all: a failure mid-seed leaves no board behind.
     if (template)
-      await applyBoardTemplate(tx, board.id, template, includeSampleCards);
+      await applyBoardTemplate(
+        tx,
+        board.id,
+        template,
+        includeSampleCards,
+        userId,
+      );
     await recordBoardCreated(tx, {
       boardId: board.id,
       actorId: userId,

@@ -90,7 +90,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         // registration never leaves a half-made first board.
         const template = getBoardTemplate("simple-kanban");
         if (!template) throw new Error("Simple Kanban template missing");
-        await applyBoardTemplate(tx, board.id, template, true);
+        await applyBoardTemplate(tx, board.id, template, true, user.id);
         await recordBoardCreated(tx, {
           boardId: board.id,
           actorId: user.id,

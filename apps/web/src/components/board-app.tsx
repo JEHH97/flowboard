@@ -20,9 +20,12 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import {
+  automationReferences,
   boardEventSchema,
   isOverdue,
   type ActivityEntry,
+  type AutomationEffect,
+  type AutomationRecord,
   type SequencedBoardEvent,
 } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
@@ -36,6 +39,7 @@ import BoardColumn from "./board/column";
 import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
 import NewBoardDialog from "./board/new-board-dialog";
 import ActivityPanel from "./board/activity-panel";
+import AutomationsPanel from "./board/automations-panel";
 import ArchivedPanel from "./board/archived-panel";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
 import GhostColumn from "./board/ghost-column";
@@ -120,6 +124,8 @@ export default function BoardApp() {
   const [leavingCardIds, setLeavingCardIds] = useState<Set<string>>(new Set());
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
+  const [automations, setAutomations] = useState<AutomationRecord[]>([]);
   // Activity entries seen on the realtime stream this session; the
   // panel and card dialog merge them over their fetched pages.
   const [liveActivity, setLiveActivity] = useState<ActivityEntry[]>([]);
@@ -182,8 +188,9 @@ export default function BoardApp() {
     labels: [],
     members: [],
     boards: [],
+    automations: [],
   });
-  eventStateRef.current = { board, labels, members, boards };
+  eventStateRef.current = { board, labels, members, boards, automations };
   const drainQueueRef = useRef<() => void>(() => undefined);
 
   const sensors = useSensors(
@@ -224,6 +231,15 @@ export default function BoardApp() {
     [],
   );
 
+  // Phase 3f: automation effects are never silent — whoever
+  // triggered a rule gets one toast per effect explaining it.
+  const pushAutomationToasts = useCallback(
+    (effects: AutomationEffect[] | undefined) => {
+      for (const effect of effects ?? []) pushToast(effect.message);
+    },
+    [pushToast],
+  );
+
   const loadBoard = useCallback(
     async (
       id?: string,
@@ -245,13 +261,18 @@ export default function BoardApp() {
         setBoard(null);
         setMembers([]);
         setLabels([]);
+        setAutomations([]);
         return null;
       }
-      const [selected, boardMembers, boardLabels] = await Promise.all([
-        request<Board>(`/boards/${boardId}`),
-        request<BoardMember[]>(`/boards/${boardId}/members`),
-        request<BoardLabel[]>(`/boards/${boardId}/labels`),
-      ]);
+      const [selected, boardMembers, boardLabels, boardAutomations] =
+        await Promise.all([
+          request<Board>(`/boards/${boardId}`),
+          request<BoardMember[]>(`/boards/${boardId}/members`),
+          request<BoardLabel[]>(`/boards/${boardId}/labels`),
+          request<AutomationRecord[]>(`/boards/${boardId}/automations`).catch(
+            () => [] as AutomationRecord[],
+          ),
+        ]);
       // A newer load started while this one was in flight; it wins.
       if (seq !== loadSeq.current) return null;
       // A snapshot older than the events already applied (e.g. a
@@ -272,6 +293,7 @@ export default function BoardApp() {
       setBoard(visible);
       setMembers(boardMembers);
       setLabels(boardLabels);
+      setAutomations(boardAutomations);
       // Snapshot sequence anchors incremental events; anything queued
       // at or below it is a duplicate, the next seq applies, and a
       // further gap triggers another resync instead of guessing.
@@ -280,6 +302,7 @@ export default function BoardApp() {
         labels: boardLabels,
         members: boardMembers,
         boards: available,
+        automations: boardAutomations,
       };
       lastSeqRef.current =
         typeof selected.realtimeSeq === "number"
@@ -326,6 +349,7 @@ export default function BoardApp() {
     setLabels(next.labels);
     setMembers(next.members);
     setBoards(next.boards);
+    setAutomations(next.automations);
     setSelectedCard((current) => {
       if (!current || !next.board) return current;
       return (
@@ -810,6 +834,7 @@ export default function BoardApp() {
     setBoardMenuOpen(false);
     setActivityOpen(false);
     setArchivedOpen(false);
+    setAutomationsOpen(false);
     lastSeqRef.current = null;
     eventQueueRef.current = [];
     resyncingRef.current = false;
@@ -1088,7 +1113,9 @@ export default function BoardApp() {
     if (!board) return;
     const boardId = board.id;
     try {
-      const created = await request<Card>(`/boards/${boardId}/cards`, {
+      const created = await request<
+        Card & { automations?: AutomationEffect[] }
+      >(`/boards/${boardId}/cards`, {
         method: "POST",
         body: JSON.stringify({ title, columnId: column.id, labels: [] }),
       });
@@ -1097,7 +1124,10 @@ export default function BoardApp() {
           ? {
               ...current,
               columns: current.columns.map((item) =>
-                item.id === column.id &&
+                // An entered-column rule may already have moved (or
+                // archived) the new card; place it where it landed.
+                item.id === (created.columnId ?? column.id) &&
+                !created.archivedAt &&
                 !item.cards.some((card) => card.id === created.id)
                   ? { ...item, cards: [...item.cards, created] }
                   : item,
@@ -1106,7 +1136,8 @@ export default function BoardApp() {
           : current,
       );
       markNewCard(created.id);
-      if (filtersActive)
+      pushAutomationToasts(created.automations);
+      if (filtersActive && !created.automations?.length)
         pushToast("Card added. It may be hidden by the active filters.");
     } catch (error) {
       pushToast(
@@ -1429,18 +1460,17 @@ export default function BoardApp() {
     const next = target.cards[index + 1];
     setMovingIds((ids) => new Set(ids).add(moved.id));
     try {
-      const updated = await request<Card>(
-        `/boards/${current.id}/cards/${moved.id}/move`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            columnId: target.id,
-            version: moved.version,
-            afterCardId: previous?.id ?? null,
-            beforeCardId: previous ? null : (next?.id ?? null),
-          }),
-        },
-      );
+      const updated = await request<
+        Card & { automations?: AutomationEffect[] }
+      >(`/boards/${current.id}/cards/${moved.id}/move`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          columnId: target.id,
+          version: moved.version,
+          afterCardId: previous?.id ?? null,
+          beforeCardId: previous ? null : (next?.id ?? null),
+        }),
+      });
       setBoard((boardNow) =>
         boardNow
           ? {
@@ -1557,6 +1587,7 @@ export default function BoardApp() {
             onInvite={() => setInviteOpen(true)}
             onOpenActivity={() => setActivityOpen(true)}
             onOpenArchived={() => setArchivedOpen(true)}
+            onOpenAutomations={() => setAutomationsOpen(true)}
             onToggleTheme={toggleTheme}
             onLogout={() => void logout()}
           />
@@ -1650,6 +1681,15 @@ export default function BoardApp() {
                         onCreateCard={createCard}
                         onRename={renameColumn}
                         onArchiveRequest={setArchiveColumnTarget}
+                        automationCount={
+                          automations.filter(
+                            (rule) =>
+                              rule.enabled &&
+                              automationReferences(rule).columnIds.includes(
+                                column.id,
+                              ),
+                          ).length
+                        }
                       />
                     ))}
                   </SortableContext>
@@ -1721,6 +1761,19 @@ export default function BoardApp() {
         liveEntries={liveActivity}
         onClose={() => setActivityOpen(false)}
       />
+      <AutomationsPanel
+        boardId={board?.id ?? null}
+        boardName={board?.name ?? ""}
+        open={automationsOpen && board !== null}
+        readOnly={readOnly}
+        columns={board?.columns ?? []}
+        labels={labels}
+        members={members}
+        automations={automations}
+        onClose={() => setAutomationsOpen(false)}
+        onAutomationsChange={setAutomations}
+        onToast={pushToast}
+      />
       <CardDetailsDialog
         card={selectedCard}
         boardId={board?.id ?? null}
@@ -1741,6 +1794,7 @@ export default function BoardApp() {
         onArchive={selectedCard ? () => archiveCard(selectedCard) : undefined}
         onCommentCount={updateCommentCount}
         onChecklistProgress={updateChecklistProgress}
+        onAutomations={pushAutomationToasts}
       />
       <NewBoardDialog
         open={boardDialog === "create"}

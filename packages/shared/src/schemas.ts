@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { automationRecordSchema } from "./domain/automations.js";
 
 export const credentialsSchema = z.object({
   email: z.string().email().max(254),
@@ -296,6 +297,14 @@ export const activityActionSchema = z.enum([
   "checklist.reopened",
   "checklist.updated",
   "checklist.deleted",
+  "automation.created",
+  "automation.updated",
+  "automation.deleted",
+  "automation.disabled",
+  "automation.moved",
+  "automation.assigned",
+  "automation.labeled",
+  "automation.archived",
 ]);
 export const activityEntityTypeSchema = z.enum([
   "card",
@@ -305,6 +314,7 @@ export const activityEntityTypeSchema = z.enum([
   "member",
   "comment",
   "checklist",
+  "automation",
 ]);
 /**
  * Metadata is a render snapshot taken at mutation time (titles, column
@@ -528,6 +538,26 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     items: z.array(checklistItemRecordSchema),
     checklistDone: z.number().int().min(0),
     checklistTotal: z.number().int().min(0),
+  }),
+  // Phase 3f (additive, still v2): rule CRUD carries the full rule so
+  // an open Automations panel and the column indicators update live.
+  // Automation *effects* reuse card.moved / card.updated /
+  // card.archived above, each followed by its activity entry, so
+  // clients apply them exactly like a person's edit.
+  z.object({
+    ...sequenced,
+    type: z.literal("automation.created"),
+    automation: automationRecordSchema,
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("automation.updated"),
+    automation: automationRecordSchema,
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("automation.deleted"),
+    automationId: z.string().uuid(),
   }),
   // Phase 3a (additive, still v2): every recorded mutation is followed
   // by its activity entry as the next sequenced event, so open panels

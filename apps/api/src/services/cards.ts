@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   orderBetween,
   type ActivityEntry,
+  type AutomationEffect,
   type MoveCard,
   type MoveColumn,
 } from "@flowboard/shared";
@@ -22,7 +23,13 @@ import {
   conflict,
   notFound,
 } from "../errors.js";
-import { recordActivity } from "./activity.js";
+import {
+  finalizePendingMutations,
+  recordActivity,
+  type FinalizedMutation,
+  type PendingMutation,
+} from "./activity.js";
+import { runAutomations } from "./automations.js";
 import { allocateBoardSeq } from "./realtime.js";
 
 export type CardRow = typeof cards.$inferSelect;
@@ -181,6 +188,8 @@ export interface MoveCardResult {
   }>;
   seq: number;
   activity: ActivityEntry;
+  events: FinalizedMutation[];
+  automations: AutomationEffect[];
 }
 
 export async function moveCard(
@@ -303,27 +312,55 @@ export async function moveCard(
         )
         .orderBy(asc(cards.order), asc(cards.id))
     ).map((row) => ({ ...row }));
-    const seq = await allocateBoardSeq(tx, boardId, 2);
-    if (seq === null) throw notFound("Board not found");
-    const activity = await recordActivity(tx, {
-      boardId,
-      actorId,
-      entityType: "card",
-      entityId: movedCard.id,
-      action: "card.moved",
-      metadata: {
-        title: movedCard.title,
-        fromColumnId: existing.columnId,
-        fromColumnName:
-          locked.find((column) => column.id === existing.columnId)?.name ??
-          null,
-        toColumnId: input.columnId,
-        toColumnName:
-          locked.find((column) => column.id === input.columnId)?.name ?? null,
+    const pending: PendingMutation[] = [
+      {
+        event: { type: "card.moved", card: movedCard, ordering },
+        activity: {
+          boardId,
+          actorId,
+          entityType: "card",
+          entityId: movedCard.id,
+          action: "card.moved",
+          metadata: {
+            title: movedCard.title,
+            fromColumnId: existing.columnId,
+            fromColumnName:
+              locked.find((column) => column.id === existing.columnId)?.name ??
+              null,
+            toColumnId: input.columnId,
+            toColumnName:
+              locked.find((column) => column.id === input.columnId)?.name ??
+              null,
+          },
+        },
       },
-      seq: seq + 1,
-    });
-    return { card: movedCard, ordering, seq, activity };
+    ];
+    // Phase 3f: arriving in a different column runs the board's
+    // rules in this same transaction (reordering within a column
+    // is not an entry and never fires).
+    let automations: AutomationEffect[] = [];
+    let finalCard = movedCard;
+    if (existing.columnId !== input.columnId) {
+      const run = await runAutomations(tx, {
+        boardId,
+        actorId,
+        cardId,
+        event: { type: "card.entered_column", columnId: input.columnId },
+      });
+      pending.push(...run.pending);
+      automations = run.effects;
+      if (run.card) finalCard = run.card;
+    }
+    const events = await finalizePendingMutations(tx, boardId, pending);
+    const first = events[0] as FinalizedMutation;
+    return {
+      card: finalCard,
+      ordering,
+      seq: first.seq,
+      activity: first.activity as ActivityEntry,
+      events,
+      automations,
+    };
   });
 }
 
