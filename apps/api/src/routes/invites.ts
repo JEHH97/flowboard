@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { inviteSchema } from "@flowboard/shared";
+import {
+  inviteSchema,
+  MEMBER_MAX_PENDING_INVITATIONS,
+} from "@flowboard/shared";
 import type { ApiConfig } from "../config.js";
 import { db } from "../db/index.js";
-import { invitations, memberships, users } from "../db/schema.js";
-import { badRequest, notFound, unauthorized } from "../errors.js";
+import { boards, invitations, memberships, users } from "../db/schema.js";
+import { badRequest, conflict, notFound, unauthorized } from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -35,12 +38,56 @@ export function registerInviteRoutes(
       "Only board owners can invite",
     );
     const token = randomBytes(32).toString("base64url");
-    await db.insert(invitations).values({
-      boardId,
-      email: parsed.email.toLowerCase(),
-      role: parsed.role,
-      tokenHash: sha256(token),
-      expiresAt: new Date(Date.now() + 7 * 86400000),
+    const email = parsed.email.toLowerCase();
+    await db.transaction(async (tx) => {
+      // Lock the board row so the pending-invitation cap is exact
+      // under concurrent invites (same serialisation point as
+      // member mutations and sequence allocation).
+      const [board] = await tx
+        .select({ id: boards.id })
+        .from(boards)
+        .where(eq(boards.id, boardId))
+        .limit(1)
+        .for("update");
+      if (!board) throw notFound("Board not found");
+      // Expired invitations are dead weight; clear them for this
+      // board so the panel and the cap only ever see live invites.
+      await tx
+        .delete(invitations)
+        .where(
+          and(
+            eq(invitations.boardId, boardId),
+            lt(invitations.expiresAt, new Date()),
+          ),
+        );
+      // One live link per email: re-inviting replaces the previous
+      // invitation, so an old forwarded link stops working instead
+      // of multiplying valid tokens for the same person.
+      await tx
+        .delete(invitations)
+        .where(
+          and(eq(invitations.boardId, boardId), eq(invitations.email, email)),
+        );
+      const [countRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(invitations)
+        .where(
+          and(
+            eq(invitations.boardId, boardId),
+            gt(invitations.expiresAt, new Date()),
+          ),
+        );
+      if ((countRow?.count ?? 0) >= MEMBER_MAX_PENDING_INVITATIONS)
+        throw conflict(
+          `This board already has ${MEMBER_MAX_PENDING_INVITATIONS} pending invitations (the maximum). Revoke one before inviting more people.`,
+        );
+      await tx.insert(invitations).values({
+        boardId,
+        email,
+        role: parsed.role,
+        tokenHash: sha256(token),
+        expiresAt: new Date(Date.now() + 7 * 86400000),
+      });
     });
     const origin = config.webOrigins[0] ?? "http://localhost:3000";
     return reply.code(201).send({ inviteUrl: `${origin}/invite/${token}` });

@@ -37,7 +37,8 @@ import { ApiError, onSessionExpired, request } from "./board/api";
 import AuthScreen from "./board/auth-screen";
 import { CardFace } from "./board/card-item";
 import BoardColumn from "./board/column";
-import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
+import { ConfirmDialog, TextDialog } from "./board/dialogs";
+import ShareDialog from "./board/share-dialog";
 import NewBoardDialog from "./board/new-board-dialog";
 import ActivityPanel from "./board/activity-panel";
 import AutomationsPanel from "./board/automations-panel";
@@ -58,6 +59,7 @@ import type {
   Card,
   Column,
   Filters,
+  MembersPanelData,
   Toast,
   User,
   Viewer,
@@ -117,6 +119,10 @@ export default function BoardApp() {
     "create" | "rename" | "delete" | null
   >(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  // Bumped on member/invitation realtime events so an open Share
+  // dialog refetches its panel (pending invitations are not carried
+  // in event payloads).
+  const [membersLiveVersion, setMembersLiveVersion] = useState(0);
   const [archiveColumnTarget, setArchiveColumnTarget] = useState<Column | null>(
     null,
   );
@@ -191,7 +197,14 @@ export default function BoardApp() {
     boards: [],
     automations: [],
   });
-  eventStateRef.current = { board, labels, members, boards, automations };
+  eventStateRef.current = {
+    board,
+    labels,
+    members,
+    boards,
+    automations,
+    currentUserId: user?.id ?? null,
+  };
   const drainQueueRef = useRef<() => void>(() => undefined);
 
   const sensors = useSensors(
@@ -273,7 +286,9 @@ export default function BoardApp() {
       const [selected, boardMembers, boardLabels, boardAutomations] =
         await Promise.all([
           request<Board>(`/boards/${boardId}`),
-          request<BoardMember[]>(`/boards/${boardId}/members`),
+          request<MembersPanelData>(`/boards/${boardId}/members`).then(
+            (panel) => panel.members,
+          ),
           request<BoardLabel[]>(`/boards/${boardId}/labels`),
           request<AutomationRecord[]>(`/boards/${boardId}/automations`).catch(
             () => [] as AutomationRecord[],
@@ -309,6 +324,7 @@ export default function BoardApp() {
         members: boardMembers,
         boards: available,
         automations: boardAutomations,
+        currentUserId: userRef.current?.id ?? null,
       };
       lastSeqRef.current =
         typeof selected.realtimeSeq === "number"
@@ -340,12 +356,31 @@ export default function BoardApp() {
       if (reloadTimer.current) clearTimeout(reloadTimer.current);
       reloadTimer.current = setTimeout(() => {
         reloadTimer.current = null;
-        void loadBoard(boardId, { realtime: true, refreshList }).catch(() => {
-          resyncingRef.current = false;
-        });
+        void loadBoard(boardId, { realtime: true, refreshList }).catch(
+          (error: unknown) => {
+            resyncingRef.current = false;
+            // Access revoked while we were away (the member.removed
+            // event itself was missed): a snapshot now answers 403.
+            // Leave the ghost board instead of retrying forever.
+            if (
+              error instanceof ApiError &&
+              error.status === 403 &&
+              boardRef.current?.id === boardId
+            ) {
+              pushToast("You no longer have access to this board.");
+              setInviteOpen(false);
+              setSelectedCard(null);
+              setFilters(EMPTY_FILTERS);
+              setViewers([]);
+              lastSeqRef.current = null;
+              eventQueueRef.current = [];
+              void loadBoard().catch(() => undefined);
+            }
+          },
+        );
       }, 200);
     },
-    [loadBoard],
+    [loadBoard, pushToast],
   );
 
   // ---- Incremental realtime events (Phase 2) -----------------------------
@@ -393,6 +428,24 @@ export default function BoardApp() {
           event.type === "card.deleted"
             ? "This card was permanently deleted by someone else."
             : "This card was archived by someone else. Find it in Archived items.",
+        );
+      if (
+        event.type === "member.joined" ||
+        event.type === "member.updated" ||
+        event.type === "member.removed" ||
+        event.type === "member.left" ||
+        event.type === "invitation.revoked"
+      )
+        setMembersLiveVersion((value) => value + 1);
+      if (
+        event.type === "member.updated" &&
+        event.member.id === userRef.current?.id &&
+        event.actorId !== userRef.current?.id
+      )
+        pushToast(
+          event.member.role === "viewer"
+            ? "Your role changed to viewer — you can view and comment, but no longer edit."
+            : "Your role changed to editor — you can create, edit and move cards again.",
         );
       if (event.type === "activity.created") {
         setLiveActivity((current) =>
@@ -751,6 +804,32 @@ export default function BoardApp() {
               setFilters(EMPTY_FILTERS);
               lastSeqRef.current = null;
               eventQueueRef.current = [];
+              void loadBoard().catch(() => undefined);
+              return;
+            }
+            if (
+              (message.type === "member.removed" ||
+                message.type === "member.left") &&
+              message.userId === userRef.current?.id
+            ) {
+              const lastSeq =
+                lastSeqRef.current?.boardId === boardId
+                  ? lastSeqRef.current.seq
+                  : null;
+              if (decideSeq(lastSeq, message.seq) === "duplicate") return;
+              pushToast(
+                message.type === "member.removed"
+                  ? "You were removed from this board by its owner."
+                  : "You left this board.",
+              );
+              setInviteOpen(false);
+              setSelectedCard(null);
+              setFilters(EMPTY_FILTERS);
+              setViewers([]);
+              setConnected(false);
+              lastSeqRef.current = null;
+              eventQueueRef.current = [];
+              resyncingRef.current = false;
               void loadBoard().catch(() => undefined);
               return;
             }
@@ -1884,10 +1963,17 @@ export default function BoardApp() {
           if (archiveColumnTarget) archiveColumn(archiveColumnTarget);
         }}
       />
-      <InviteDialog
-        open={inviteOpen}
-        onCancel={() => setInviteOpen(false)}
-        onSubmit={async (email, role) => {
+      <ShareDialog
+        open={inviteOpen && board !== null}
+        boardId={board?.id ?? null}
+        boardName={board?.name ?? ""}
+        currentUser={user}
+        currentRole={board?.role ?? "viewer"}
+        liveMembers={members}
+        viewers={viewers}
+        liveVersion={membersLiveVersion}
+        onClose={() => setInviteOpen(false)}
+        onInvite={async (email, role) => {
           if (!board) return;
           const result = await request<{ inviteUrl: string }>(
             `/boards/${board.id}/invites`,
@@ -1896,7 +1982,6 @@ export default function BoardApp() {
               body: JSON.stringify({ email, role }),
             },
           );
-          setInviteOpen(false);
           try {
             await navigator.clipboard.writeText(result.inviteUrl);
             pushToast(`Invite link for ${email} copied to your clipboard.`);
@@ -1904,6 +1989,25 @@ export default function BoardApp() {
             pushToast(`Invite created for ${email}: ${result.inviteUrl}`);
           }
         }}
+        onMembersChange={setMembers}
+        onLeave={async () => {
+          if (!board) return;
+          const boardName = board.name;
+          await request(`/boards/${board.id}/members/leave`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          });
+          setInviteOpen(false);
+          setSelectedCard(null);
+          setFilters(EMPTY_FILTERS);
+          setViewers([]);
+          lastSeqRef.current = null;
+          eventQueueRef.current = [];
+          resyncingRef.current = false;
+          pushToast(`You left “${boardName}”.`);
+          await loadBoard().catch(() => undefined);
+        }}
+        onToast={pushToast}
       />
       <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>

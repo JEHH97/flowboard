@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import Select from "./select";
 
 export function Dialog({
   open,
@@ -213,92 +212,6 @@ export function TextDialog({
             disabled={busy || !value.trim()}
           >
             {busy ? "Saving…" : submitLabel}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function InviteDialog({
-  open,
-  onCancel,
-  onSubmit,
-}: {
-  open: boolean;
-  onCancel: () => void;
-  onSubmit: (email: string, role: "editor" | "viewer") => Promise<void>;
-}) {
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"editor" | "viewer">("editor");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (open) {
-      setEmail("");
-      setRole("editor");
-      setError("");
-    }
-  }, [open]);
-  return (
-    <Dialog
-      open={open}
-      title="Invite a teammate"
-      eyebrow="Share board"
-      onClose={onCancel}
-    >
-      <form
-        className="grid gap-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy) return;
-          setBusy(true);
-          setError("");
-          try {
-            await onSubmit(email.trim(), role);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not invite");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label className="field-label">
-          Teammate email
-          <input
-            className="input"
-            type="email"
-            required
-            autoFocus
-            value={email}
-            placeholder="teammate@example.com"
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        <label className="field-label">
-          Role
-          <Select
-            wrapperClassName="w-full"
-            value={role}
-            onChange={(event) =>
-              setRole(event.target.value as "editor" | "viewer")
-            }
-          >
-            <option value="editor">Editor — can create and move cards</option>
-            <option value="viewer">Viewer — can only look</option>
-          </Select>
-        </label>
-        {error && (
-          <p role="alert" className="text-sm font-medium text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn btn-soft" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Creating link…" : "Create invite link"}
           </button>
         </div>
       </form>

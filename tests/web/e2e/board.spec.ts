@@ -1115,3 +1115,162 @@ test("automations: create a rule in the panel, checklist completion moves live w
 
   await second.close();
 });
+
+test("member management: live downgrade, removal exit, invite revoke", async ({
+  browser,
+}) => {
+  const stamp = Date.now();
+  const boardName = `Members E2E ${stamp}`;
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  const editorPage = await editorContext.newPage();
+  const password = "safe-test-password";
+  const ownerEmail = `members-owner-${stamp}@example.com`;
+  const editorEmail = `members-editor-${stamp}@example.com`;
+
+  // Two real accounts and a shared board, arranged through the API;
+  // everything asserted below happens through the UI + realtime.
+  for (const [context, email, displayName] of [
+    [ownerContext, ownerEmail, "E2E Owner"],
+    [editorContext, editorEmail, "E2E Editor"],
+  ] as const) {
+    const registered = await context.request.post(
+      "http://localhost:3001/api/auth/register",
+      { data: { email, password, displayName } },
+    );
+    expect(registered.status()).toBe(201);
+  }
+  const board = (await (
+    await ownerContext.request.post("http://localhost:3001/api/boards", {
+      data: { name: boardName },
+    })
+  ).json()) as { id: string };
+  const invite = (await (
+    await ownerContext.request.post(
+      `http://localhost:3001/api/boards/${board.id}/invites`,
+      { data: { email: editorEmail, role: "editor" } },
+    )
+  ).json()) as { inviteUrl: string };
+  const token = invite.inviteUrl.split("/invite/")[1];
+  const accepted = await editorContext.request.post(
+    `http://localhost:3001/api/invites/${token}/accept`,
+    { data: {} },
+  );
+  expect(accepted.status()).toBe(200);
+  await ownerContext.request.post(
+    `http://localhost:3001/api/boards/${board.id}/columns`,
+    { data: { name: "Doing" } },
+  );
+
+  for (const page of [ownerPage, editorPage]) {
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: boardName })
+      .first()
+      .click({ timeout: 30000 });
+    await expect(page.getByRole("heading", { name: boardName })).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(page.locator(".live-status.online")).toBeVisible({
+      timeout: 15000,
+    });
+  }
+  // Editor can edit: the composer affordance exists.
+  await expect(
+    editorPage.getByRole("button", { name: "Add card to Doing" }),
+  ).toBeVisible();
+
+  // Owner opens Share: members with presence, honest viewer copy.
+  await ownerPage
+    .getByRole("button", { name: "Share board and manage members" })
+    .click();
+  const share = ownerPage.getByRole("dialog", {
+    name: `Share “${boardName}”`,
+  });
+  await expect(share).toBeVisible();
+  await expect(share.getByText("E2E Editor")).toBeVisible();
+  await expect(share.getByText(editorEmail)).toBeVisible();
+  await expect(share.getByText("Online now").first()).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    share.getByRole("option", { name: "Viewer — can view and comment" }),
+  ).toHaveCount(1);
+
+  // Downgrade to viewer live: toast + read-only board, no reload.
+  await share.getByLabel("Role for E2E Editor").selectOption("viewer");
+  await expect(editorPage.getByText(/Your role changed to viewer/)).toBeVisible(
+    { timeout: 15000 },
+  );
+  await expect(
+    editorPage.getByRole("button", { name: "Add card to Doing" }),
+  ).toBeHidden({ timeout: 15000 });
+  await expect(
+    editorPage.getByRole("button", { name: "View board members" }),
+  ).toBeVisible();
+
+  // Viewer sees the member list read-only (no role selects, no invites).
+  await editorPage.getByRole("button", { name: "View board members" }).click();
+  const membersDialog = editorPage.getByRole("dialog", {
+    name: `Share “${boardName}”`,
+  });
+  await expect(membersDialog.getByText("E2E Owner")).toBeVisible();
+  await expect(membersDialog.getByLabel(/Role for/)).toHaveCount(0);
+  await expect(membersDialog.getByText("Pending invitations")).toBeHidden();
+  await expect(
+    membersDialog.getByRole("button", { name: "Leave board" }),
+  ).toBeVisible();
+  await editorPage.keyboard.press("Escape");
+  await expect(membersDialog).toBeHidden();
+
+  // Invite a third person through the UI, then revoke it: the pending
+  // row appears and disappears, with confirmation.
+  const pendingEmail = `members-pending-${stamp}@example.com`;
+  await share.getByLabel("Invite a teammate").fill(pendingEmail);
+  await share.getByRole("button", { name: "Create invite link" }).click();
+  await expect(share.getByText(pendingEmail)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(share.getByText(/Expires in 7 days/)).toBeVisible();
+  await share
+    .getByRole("button", {
+      name: `Revoke invitation for ${pendingEmail}`,
+    })
+    .click();
+  const revokeConfirm = ownerPage.getByRole("dialog", {
+    name: "Revoke this invitation?",
+  });
+  await expect(revokeConfirm).toBeVisible();
+  await revokeConfirm
+    .getByRole("button", { name: "Revoke invitation" })
+    .click();
+  await expect(share.getByText(pendingEmail)).toBeHidden({
+    timeout: 15000,
+  });
+  await expect(share.getByText("No pending invitations")).toBeVisible();
+
+  // Remove the editor: confirmation explains consequences, their
+  // window exits the board with a toast and no ghost data.
+  await share
+    .getByRole("button", { name: "Remove E2E Editor from the board" })
+    .click();
+  const removeConfirm = ownerPage.getByRole("dialog", {
+    name: "Remove E2E Editor?",
+  });
+  await expect(
+    removeConfirm.getByText(/immediately lose access/),
+  ).toBeVisible();
+  await removeConfirm.getByRole("button", { name: "Remove member" }).click();
+  await expect(share.getByText("E2E Editor")).toBeHidden({ timeout: 15000 });
+  await expect(
+    editorPage.getByText("You were removed from this board by its owner."),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(editorPage.getByRole("heading", { name: boardName })).toBeHidden(
+    { timeout: 15000 },
+  );
+
+  await ownerPage.keyboard.press("Escape");
+  await ownerContext.close();
+  await editorContext.close();
+});

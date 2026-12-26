@@ -43,6 +43,21 @@ export type BoardMember = {
   email: string;
   displayName: string;
   role: string;
+  /** Presence at panel-read time; the live stream keeps it fresh. */
+  online?: boolean;
+};
+
+export type PendingInvitation = {
+  id: string;
+  email: string;
+  role: "editor" | "viewer";
+  expiresAt: string;
+};
+
+/** GET /boards/:id/members — invitations are owner-only ([] else). */
+export type MembersPanelData = {
+  members: BoardMember[];
+  invitations: PendingInvitation[];
 };
 
 export type BoardLabel = { id: string; name: string; color: string };

@@ -12,6 +12,8 @@
 - [Phase 3d — Archive with trash](phase-3d-archive.md)
 - [Phase 3e — Board templates](phase-3e-templates.md)
 - [Phase 3f — Automations](phase-3f-automations.md)
+- [Member management](member-management.md): Share panel, role changes,
+  removal/leave, invitation revocation, demo-seed behaviour.
 - [Phase 4 — Release hardening](phase-4-release.md): dependency/image
   audit, QA fixes, honest residuals, branch-protection proposal.
 - [Release procedure and host checklist](RELEASE.md): version choice,

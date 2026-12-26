@@ -5,6 +5,24 @@ All notable changes to Flowboard are recorded here. The format follows
 follow [Semantic Versioning](https://semver.org/). The release
 procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
+## [Unreleased]
+
+### Added
+
+- **Member management:** the Share dialog is now a member panel —
+  members with live presence, pending invitations with expiry, owner
+  role changes (editor ↔ viewer), member removal, invitation
+  revocation and self-service leaving, all effective immediately in
+  the API and in open windows (sequenced `member.*` /
+  `invitation.revoked` events, socket eviction on removal). Removed
+  members' cards are unassigned and automations assigning to them
+  switch off with a reason; comments and history survive. The owner
+  cannot be removed, demoted or leave; ownership transfer is
+  documented out of scope. Viewer copy now reads "can view and
+  comment". Migration `0010` only widens the
+  activity-log check constraints. See
+  [docs/member-management.md](docs/member-management.md).
+
 ## [2.0.0] - 2026-12-25
 
 Everything below landed after `v1.0.1` across Phases 0–4.

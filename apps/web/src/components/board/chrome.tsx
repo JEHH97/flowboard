@@ -252,14 +252,23 @@ export function TopBar({
           <span className="hidden sm:inline">Automations</span>
         </button>
       )}
-      {board?.role === "owner" && (
+      {board && (
         <button
           type="button"
-          className="btn btn-primary shrink-0 !px-3.5"
+          className={`btn shrink-0 !px-3.5 ${
+            board.role === "owner" ? "btn-primary" : "btn-soft"
+          }`}
+          aria-label={
+            board.role === "owner"
+              ? "Share board and manage members"
+              : "View board members"
+          }
           onClick={() => setInviteOpen(true)}
         >
           <Share2 size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">Share</span>
+          <span className="hidden sm:inline">
+            {board.role === "owner" ? "Share" : "Members"}
+          </span>
         </button>
       )}
       <button

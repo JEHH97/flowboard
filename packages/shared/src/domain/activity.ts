@@ -292,6 +292,41 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
         subject: null,
         detail: text(entry, "role") ? `as ${text(entry, "role")}` : null,
       };
+    case "member.role_changed": {
+      const from = text(entry, "previousRole");
+      const to = text(entry, "role");
+      return {
+        actor,
+        lead: "changed the role of",
+        subject: text(entry, "memberName"),
+        detail: from && to ? `from ${from} to ${to}` : to ? `to ${to}` : null,
+      };
+    }
+    case "member.removed":
+      return {
+        actor,
+        lead: "removed",
+        subject: text(entry, "memberName"),
+        detail: "from the board",
+      };
+    case "member.left":
+      return {
+        actor: text(entry, "memberName") ?? actor,
+        lead: "left the board",
+        subject: null,
+        detail: null,
+      };
+    case "invitation.revoked":
+      // No invitee email in metadata on purpose: activity is readable
+      // by every member, pending invitations are owner-only.
+      return {
+        actor,
+        lead: "revoked an invitation",
+        subject: null,
+        detail: text(entry, "role")
+          ? `for ${text(entry, "role") === "editor" ? "an" : "a"} ${text(entry, "role")} invitation`
+          : null,
+      };
   }
 }
 

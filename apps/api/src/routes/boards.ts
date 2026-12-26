@@ -8,7 +8,7 @@ import {
   updateBoardSchema,
 } from "@flowboard/shared";
 import { db } from "../db/index.js";
-import { boardLabels, boards, memberships, users } from "../db/schema.js";
+import { boardLabels, boards, memberships } from "../db/schema.js";
 import { notFound } from "../errors.js";
 import {
   authenticate,
@@ -80,21 +80,6 @@ export function registerBoardRoutes(
     const board = await loadBoard(boardId, role);
     if (!board) throw notFound("Board not found");
     return board;
-  });
-
-  app.get("/boards/:boardId/members", authenticate, async (request) => {
-    const { boardId } = request.params as { boardId: string };
-    await requireRole(userId(request), boardId, "read");
-    return db
-      .select({
-        id: users.id,
-        email: users.email,
-        displayName: users.displayName,
-        role: memberships.role,
-      })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(eq(memberships.boardId, boardId));
   });
 
   app.get("/boards/:boardId/activity", authenticate, async (request) => {

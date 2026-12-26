@@ -159,3 +159,53 @@ describe("activityQuerySchema", () => {
     );
   });
 });
+
+describe("member management activity", () => {
+  it("renders role changes, removals, leaving and revocations", () => {
+    expect(
+      describeActivity(
+        entry({
+          entityType: "member",
+          action: "member.role_changed",
+          metadata: {
+            memberName: "Ana Torres",
+            previousRole: "editor",
+            role: "viewer",
+          },
+        }),
+      ),
+    ).toEqual({
+      actor: "Maya Chen",
+      lead: "changed the role of",
+      subject: "Ana Torres",
+      detail: "from editor to viewer",
+    });
+    expect(
+      describeActivity(
+        entry({
+          entityType: "member",
+          action: "member.removed",
+          metadata: { memberName: "Ana Torres", role: "editor" },
+        }),
+      ).lead,
+    ).toBe("removed");
+    const left = describeActivity(
+      entry({
+        entityType: "member",
+        action: "member.left",
+        metadata: { memberName: "Ana Torres", role: "viewer" },
+      }),
+    );
+    expect(left.actor).toBe("Ana Torres");
+    expect(left.lead).toBe("left the board");
+    const revoked = describeActivity(
+      entry({
+        entityType: "invitation",
+        action: "invitation.revoked",
+        metadata: { role: "editor" },
+      }),
+    );
+    expect(revoked.lead).toBe("revoked an invitation");
+    expect(revoked.detail).toBe("for an editor invitation");
+  });
+});
