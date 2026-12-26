@@ -26,7 +26,7 @@ jobs:
             dockerfile: apps/web/Dockerfile
     steps:
       - name: Check out source
-        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0 (Node 24)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (Node 24)
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0 (Node 24)
@@ -61,7 +61,7 @@ jobs:
           provenance: false
 
       - name: Block release on fixable critical vulnerabilities or secrets
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: local/${{ matrix.image }}:${{ github.sha }}
           scanners: vuln,secret
@@ -70,7 +70,7 @@ jobs:
           exit-code: "1"
 
       - name: Report high vulnerabilities and secrets
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: local/${{ matrix.image }}:${{ github.sha }}
           scanners: vuln,secret
