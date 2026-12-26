@@ -10,6 +10,7 @@ import {
 import { History, X } from "lucide-react";
 import { request } from "./api";
 import Avatar from "./avatar";
+import { useFocusTrap } from "./focus-trap";
 
 const PAGE_SIZE = 30;
 
@@ -293,6 +294,8 @@ export default function ActivityPanel({
 }) {
   const feed = useActivityFeed(boardId, undefined, liveEntries, open);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -314,6 +317,7 @@ export default function ActivityPanel({
         onClick={onClose}
       />
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Activity on ${boardName}`}

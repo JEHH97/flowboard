@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17.12-alpine3.24
+    image: postgres:17.12-alpine3.24@sha256:b1a82bbd00d3a590fa07ae000cf6043af30b41589fe4d1bfc758239d5ea610d7
     environment:
       POSTGRES_USER: flowboard
       POSTGRES_PASSWORD: flowboard
@@ -48,7 +48,7 @@ services:
   # Optional: only starts with `--profile redis`. The default stack
   # (one API instance, like the hosted demo) never needs it.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
     profiles: ["redis"]
     command: ["redis-server", "--appendonly", "no", "--save", ""]
     ports:

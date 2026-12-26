@@ -247,4 +247,56 @@ suite("GET /auth/me", () => {
     });
     expect(deletion.statusCode).toBe(403);
   });
+
+  it("revokes a captured access token immediately on logout", async () => {
+    const email = `logout-${Date.now()}@example.com`;
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: {
+        email,
+        password: "safe-test-password",
+        displayName: "Logout",
+      },
+    });
+    expect(registered.statusCode).toBe(201);
+    const raw = registered.headers["set-cookie"];
+    const cookies = (Array.isArray(raw) ? raw : raw ? [raw] : []).map(
+      (value) => value.split(";")[0]!,
+    );
+    const cookie = cookies.join("; ");
+    const accessOnly = cookies.find((value) =>
+      value.startsWith("access_token="),
+    )!;
+
+    const before = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: accessOnly },
+    });
+    expect(before.statusCode).toBe(200);
+
+    const logout = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie },
+      payload: {},
+    });
+    expect(logout.statusCode).toBe(200);
+
+    // The captured access cookie must die with the session, not live
+    // out its 15 minutes.
+    const after = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: accessOnly },
+    });
+    expect(after.statusCode).toBe(401);
+    const meAfter = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: accessOnly },
+    });
+    expect(meAfter.json()).toBeNull();
+  });
 });

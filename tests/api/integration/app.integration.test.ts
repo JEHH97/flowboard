@@ -164,11 +164,26 @@ suite("API integration with PostgreSQL", () => {
     });
     expect(reused.statusCode).toBe(401);
 
+    // Rotation also revokes the previous access token: it is bound to
+    // the refresh session that just died. The rotated pair works.
+    const staleAccess = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie },
+    });
+    expect(staleAccess.statusCode).toBe(401);
+    const rotatedCookie = (
+      Array.isArray(newCookies) ? newCookies : [newCookies]
+    )
+      .filter((value): value is string => Boolean(value))
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
     const guestEmail = `guest-${crypto.randomUUID()}@flowboard.dev`;
     const invitation = await app.inject({
       method: "POST",
       url: `/boards/${board.id}/invites`,
-      headers: { cookie },
+      headers: { cookie: rotatedCookie },
       payload: { email: guestEmail, role: "viewer" },
     });
     expect(invitation.statusCode).toBe(201);

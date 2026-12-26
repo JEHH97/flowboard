@@ -1,21 +1,49 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import { can, type BoardAction, type BoardRole } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
-import { memberships } from "../db/schema.js";
+import { memberships, refreshSessions } from "../db/schema.js";
 import { badRequest, forbidden, unauthorized } from "../errors.js";
+
+/**
+ * Verifies the access cookie AND that its refresh session is still
+ * alive. Access tokens carry the session id (`sid`), so logout and
+ * refresh rotation revoke captured access tokens immediately instead
+ * of leaving them valid for the rest of their 15 minutes. Tokens
+ * minted before this binding (no `sid`) are rejected; the client
+ * refreshes once and receives a bound pair.
+ */
+export async function verifyAccessSession(
+  request: FastifyRequest,
+): Promise<void> {
+  await request.jwtVerify();
+  // Socket tickets and refresh tokens share signing infrastructure but
+  // must never work as access tokens.
+  const payload = request.user as { kind?: string; sid?: string; sub?: string };
+  if (payload.kind !== "access" || !payload.sid || !payload.sub)
+    throw unauthorized("Authentication required");
+  const [session] = await db
+    .select({ id: refreshSessions.id })
+    .from(refreshSessions)
+    .where(
+      and(
+        eq(refreshSessions.id, payload.sid),
+        eq(refreshSessions.userId, payload.sub),
+        isNull(refreshSessions.revokedAt),
+        gt(refreshSessions.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  if (!session) throw unauthorized("Authentication required");
+}
 
 export const authenticate = {
   preHandler: async (request: FastifyRequest) => {
     try {
-      await request.jwtVerify();
+      await verifyAccessSession(request);
     } catch {
       throw unauthorized("Authentication required");
     }
-    // Socket tickets and refresh tokens share signing infrastructure but
-    // must never work as access tokens.
-    if ((request.user as { kind?: string }).kind !== "access")
-      throw unauthorized("Authentication required");
   },
 };
 

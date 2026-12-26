@@ -1,4 +1,4 @@
-FROM node:24.22.3-alpine3.24 AS build
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
@@ -9,7 +9,7 @@ COPY . .
 RUN npm run typecheck:prod && npm run build --workspace @flowboard/api
 RUN npm prune --omit=dev
 
-FROM node:24.22.3-alpine3.24 AS runtime
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
 ENV NODE_ENV=production PORT=4000 RUN_SEED=true
 WORKDIR /app
 COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules

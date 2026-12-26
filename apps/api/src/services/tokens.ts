@@ -22,7 +22,10 @@ export function createAuthTokens(
   const sessionId = randomUUID();
   const refreshExpiresAt = new Date(Date.now() + 30 * 86400000);
   return {
-    access: app.jwt.sign({ sub: userId, kind: "access" }),
+    // The access token carries its refresh-session id (`sid`) so the
+    // API can revoke it immediately on logout or rotation instead of
+    // honouring a captured token until its 15-minute expiry.
+    access: app.jwt.sign({ sub: userId, kind: "access", sid: sessionId }),
     refresh: app.jwt.sign(
       { sub: userId, jti: sessionId, kind: "refresh" },
       { key: config.refreshTokenSecret, expiresIn: "30d" },

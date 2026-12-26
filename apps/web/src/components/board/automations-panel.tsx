@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { request } from "./api";
 import Select from "./select";
+import { useFocusTrap } from "./focus-trap";
 import type { BoardLabel, BoardMember } from "./types";
 
 interface ColumnOption {
@@ -159,6 +160,8 @@ export default function AutomationsPanel({
   onToast: (message: string) => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef, open);
   const [building, setBuilding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -638,6 +641,7 @@ export default function AutomationsPanel({
         onClick={onClose}
       />
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Automations on ${boardName}`}

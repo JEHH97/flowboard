@@ -1,9 +1,10 @@
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   can,
   resolveMentionIds,
   type ActivityEntry,
   type BoardRole,
+  type CommentPage,
   type CommentRecord,
   type CreateComment,
 } from "@flowboard/shared";
@@ -179,10 +180,55 @@ async function setMentions(
       .values(userIds.map((userId) => ({ commentId, userId })));
 }
 
+export const COMMENT_PAGE_DEFAULT = 50;
+export const COMMENT_PAGE_MAX = 100;
+
+interface CommentCursor {
+  createdAt: string;
+  id: string;
+}
+
+function encodeCommentCursor(comment: CommentRecord): string {
+  const cursor: CommentCursor = {
+    createdAt: comment.createdAt,
+    id: comment.id,
+  };
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCommentCursor(raw: string): CommentCursor {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    ) as Partial<CommentCursor>;
+    if (
+      typeof parsed.createdAt !== "string" ||
+      Number.isNaN(Date.parse(parsed.createdAt)) ||
+      typeof parsed.id !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(parsed.id)
+    )
+      throw new Error("bad cursor");
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch {
+    throw badRequest("Invalid comments cursor");
+  }
+}
+
+/**
+ * Newest page of a card conversation, returned oldest-first for
+ * reading. The cursor walks backwards (older pages) on
+ * (created_at, id), so comments sharing an instant paginate without
+ * duplicates or skips; `total` keeps the card-face count exact.
+ */
 export async function listComments(
   boardId: string,
   cardId: string,
-): Promise<CommentRecord[]> {
+  options: { limit?: number; cursor?: string } = {},
+): Promise<CommentPage> {
+  const limit = Math.min(
+    Math.max(options.limit ?? COMMENT_PAGE_DEFAULT, 1),
+    COMMENT_PAGE_MAX,
+  );
   const [card] = await db
     .select({ id: cards.id })
     .from(cards)
@@ -190,19 +236,29 @@ export async function listComments(
     .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
     .limit(1);
   if (!card) throw notFound("Card not found");
+  const conditions = [
+    eq(cardComments.cardId, cardId),
+    eq(cardComments.boardId, boardId),
+  ];
+  if (options.cursor) {
+    const cursor = decodeCommentCursor(options.cursor);
+    conditions.push(
+      sql`(${cardComments.createdAt}, ${cardComments.id}) < (${new Date(cursor.createdAt)}, ${cursor.id}::uuid)`,
+    );
+  }
   const rows = await db
     .select({ comment: cardComments, authorName: users.displayName })
     .from(cardComments)
     .innerJoin(users, eq(users.id, cardComments.authorId))
-    .where(
-      and(eq(cardComments.cardId, cardId), eq(cardComments.boardId, boardId)),
-    )
-    .orderBy(asc(cardComments.createdAt), asc(cardComments.id));
+    .where(and(...conditions))
+    .orderBy(desc(cardComments.createdAt), desc(cardComments.id))
+    .limit(limit + 1);
+  const pageRows = rows.slice(0, limit).reverse();
   const mentions = await mentionsFor(
     db,
-    rows.map((row) => row.comment.id),
+    pageRows.map((row) => row.comment.id),
   );
-  return rows.map((row) => ({
+  const items = pageRows.map((row) => ({
     id: row.comment.id,
     cardId: row.comment.cardId,
     boardId: row.comment.boardId,
@@ -214,6 +270,13 @@ export async function listComments(
     updatedAt: row.comment.updatedAt.toISOString(),
     editedAt: row.comment.editedAt ? row.comment.editedAt.toISOString() : null,
   }));
+  const oldest = items[0];
+  return {
+    items,
+    nextCursor:
+      rows.length > limit && oldest ? encodeCommentCursor(oldest) : null,
+    total: await countCardComments(db, cardId),
+  };
 }
 
 export interface CommentMutationResult {

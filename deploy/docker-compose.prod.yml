@@ -1,3 +1,10 @@
+# Shared log rotation so a long-lived demo never fills the host disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: flowboard-postgres:17.12-alpine3.24
@@ -5,6 +12,7 @@ services:
       context: ..
       dockerfile: deploy/postgres.Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     user: "70:70"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flowboard}
@@ -32,8 +40,9 @@ services:
       - flowboard
 
   api:
-    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v1.0.1}
+    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v2.0.0}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       NODE_ENV: production
       PORT: 4000
@@ -47,6 +56,9 @@ services:
       # single-instance in-memory mode. See DEPLOY-DOCKER.md.
       REDIS_URL: ${REDIS_URL:-}
       REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
+      # Set true only behind a trusted reverse proxy (rate-limit IPs).
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000"
     read_only: true
@@ -80,9 +92,10 @@ services:
   # Optional Redis for running more than one API instance. Only starts
   # with `--profile redis`; the one-instance demo never needs it.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
     profiles: ["redis"]
     restart: unless-stopped
+    logging: *default-logging
     command: ["redis-server", "--appendonly", "no", "--save", ""]
     read_only: true
     tmpfs:
@@ -103,8 +116,9 @@ services:
       - flowboard
 
   web:
-    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v1.0.1}
+    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v2.0.0}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       NODE_ENV: production
       API_ORIGIN: ${API_ORIGIN:-http://api:4000}

@@ -368,7 +368,7 @@ suite("archive / trash (phase 3d)", () => {
       `/boards/${boardId}/cards/${card.id}/comments`,
     );
     expect(comments.statusCode).toBe(200);
-    expect(comments.json()).toHaveLength(1);
+    expect(comments.json().items).toHaveLength(1);
     const checklist = await act(
       viewer,
       "GET",

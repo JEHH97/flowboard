@@ -49,6 +49,27 @@ function refreshSession(): Promise<unknown> {
   return refreshInFlight;
 }
 
+/**
+ * Session-expired notification: when a 401 cannot be healed by the
+ * refresh token (expired, revoked, logged out elsewhere), the app
+ * shell is told once so it can return to the sign-in screen instead
+ * of leaving a dead board on screen failing every action. Network
+ * failures never trigger it — offline is not signed out.
+ */
+let sessionExpiredHandler: (() => void) | null = null;
+let lastExpiryNoticeAt = 0;
+
+export function onSessionExpired(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+function notifySessionExpired(): void {
+  const now = Date.now();
+  if (now - lastExpiryNoticeAt < 5000) return;
+  lastExpiryNoticeAt = now;
+  sessionExpiredHandler?.();
+}
+
 /** API call with a single transparent refresh-token retry on 401. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
@@ -56,8 +77,20 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (error) {
     const isAuthCall = path.startsWith("/auth/");
     if (error instanceof ApiError && error.status === 401 && !isAuthCall) {
-      await refreshSession();
-      return rawRequest<T>(path, init);
+      try {
+        await refreshSession();
+      } catch (refreshError) {
+        if (refreshError instanceof ApiError && refreshError.status === 401)
+          notifySessionExpired();
+        throw error;
+      }
+      try {
+        return await rawRequest<T>(path, init);
+      } catch (retryError) {
+        if (retryError instanceof ApiError && retryError.status === 401)
+          notifySessionExpired();
+        throw retryError;
+      }
     }
     throw error;
   }

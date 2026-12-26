@@ -5,7 +5,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCorners,
   useSensor,
   useSensors,
@@ -32,7 +33,7 @@ import { LayoutDashboard, Plus } from "lucide-react";
 import CardDetailsDialog from "./card-details-dialog";
 import type { LiveChecklistEvent } from "./board/card-checklist";
 import type { LiveCommentEvent } from "./board/card-comments";
-import { ApiError, request } from "./board/api";
+import { ApiError, onSessionExpired, request } from "./board/api";
 import AuthScreen from "./board/auth-screen";
 import { CardFace } from "./board/card-item";
 import BoardColumn from "./board/column";
@@ -194,7 +195,12 @@ export default function BoardApp() {
   const drainQueueRef = useRef<() => void>(() => undefined);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    // Touch drags start on a short long-press so a finger swipe still
+    // scrolls the board/column instead of picking a card up.
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 220, tolerance: 8 },
+    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       // Enter opens a card; Space picks it up and drops it.
@@ -845,15 +851,7 @@ export default function BoardApp() {
     );
   }
 
-  async function logout() {
-    try {
-      await request("/auth/logout", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-    } catch {
-      // Local sign-out still applies if the network is gone.
-    }
+  const clearSessionState = useCallback(() => {
     setUser(null);
     setBoard(null);
     setBoards([]);
@@ -871,6 +869,33 @@ export default function BoardApp() {
     setInviteOpen(false);
     setArchiveColumnTarget(null);
     setBoardMenuOpen(false);
+    setActivityOpen(false);
+    setArchivedOpen(false);
+    setAutomationsOpen(false);
+  }, []);
+
+  // A session that expires mid-work (refresh token gone/revoked)
+  // returns to the sign-in screen with an explanation instead of a
+  // board that silently fails every action.
+  useEffect(() => {
+    onSessionExpired(() => {
+      if (!userRef.current) return;
+      clearSessionState();
+      pushToast("Your session expired. Sign in again to keep working.");
+    });
+    return () => onSessionExpired(null);
+  }, [clearSessionState, pushToast]);
+
+  async function logout() {
+    try {
+      await request("/auth/logout", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    } catch {
+      // Local sign-out still applies if the network is gone.
+    }
+    clearSessionState();
   }
 
   function markNewColumn(id: string) {

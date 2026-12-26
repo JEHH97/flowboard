@@ -13,7 +13,7 @@ import {
   workspaces,
 } from "../db/schema.js";
 import { conflict, unauthorized } from "../errors.js";
-import { parseBody, userId } from "../http/helpers.js";
+import { parseBody, userId, verifyAccessSession } from "../http/helpers.js";
 import { applyBoardTemplate, recordBoardCreated } from "../services/boards.js";
 import {
   createAuthTokens,
@@ -135,9 +135,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
 
   app.get("/auth/me", async (request, reply) => {
     try {
-      await request.jwtVerify();
-      if ((request.user as { kind?: string }).kind !== "access")
-        throw new Error("not an access token");
+      await verifyAccessSession(request);
     } catch {
       // No session at all is a normal state for the bootstrap call, not an
       // error worth a console 401. An expired access token with a refresh
@@ -201,6 +199,21 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .update(refreshSessions)
         .set({ revokedAt: new Date() })
         .where(eq(refreshSessions.tokenHash, sha256(token)));
+    // Also revoke by the access token's session id, so logout kills
+    // the session even if the refresh cookie is already gone. Access
+    // tokens are bound to their session (see verifyAccessSession), so
+    // a captured access cookie stops working the moment this lands.
+    try {
+      await request.jwtVerify();
+      const sid = (request.user as { sid?: string }).sid;
+      if (sid)
+        await db
+          .update(refreshSessions)
+          .set({ revokedAt: new Date() })
+          .where(eq(refreshSessions.id, sid));
+    } catch {
+      // No (valid) access cookie: nothing more to revoke.
+    }
     const options = {
       path: "/",
       httpOnly: true,

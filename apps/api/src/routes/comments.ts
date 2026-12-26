@@ -37,7 +37,13 @@ export function registerCommentRoutes(
     async (request) => {
       const { boardId, cardId } = request.params as CommentParams;
       await requireRole(userId(request), boardId, "read");
-      return listComments(boardId, cardId);
+      const query = request.query as { limit?: string; cursor?: string };
+      const limit = query.limit ? Number(query.limit) : undefined;
+      return listComments(boardId, cardId, {
+        limit:
+          limit !== undefined && Number.isFinite(limit) ? limit : undefined,
+        cursor: query.cursor,
+      });
     },
   );
 

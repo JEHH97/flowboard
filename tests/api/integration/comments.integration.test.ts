@@ -154,7 +154,7 @@ suite("card comments (phase 3b)", () => {
       headers: { cookie: user.cookie },
     });
     expect(response.statusCode).toBe(200);
-    return response.json() as CommentBody[];
+    return (response.json() as { items: CommentBody[] }).items;
   }
 
   async function snapshotCount(user: User, boardId: string, cardId: string) {
@@ -529,5 +529,69 @@ suite("card comments (phase 3b)", () => {
     );
     // Clean the visitor row back out of the shared demo board.
     await db.delete(cardComments).where(eq(cardComments.id, visitor!.id));
+  }, 30000);
+
+  it("paginates long conversations newest-page-first with a cursor", async () => {
+    const { boardId, cardId } = await setupBoard();
+    // Inserted directly: the anti-spam comment rate limit (20/min per
+    // author) is already exercised by the flood test above.
+    await db.insert(cardComments).values(
+      Array.from({ length: 7 }, (_, index) => ({
+        boardId,
+        cardId,
+        authorId: owner.id,
+        body: `page probe ${index}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
+        updatedAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
+      })),
+    );
+    const first = await app.inject({
+      method: "GET",
+      url: `${commentsUrl(boardId, cardId)}?limit=3`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstPage = first.json() as {
+      items: CommentBody[];
+      nextCursor: string | null;
+      total: number;
+    };
+    expect(firstPage.total).toBe(7);
+    expect(firstPage.items.map((comment) => comment.body)).toEqual([
+      "page probe 4",
+      "page probe 5",
+      "page probe 6",
+    ]);
+    expect(firstPage.nextCursor).toBeTruthy();
+
+    const second = await app.inject({
+      method: "GET",
+      url: `${commentsUrl(boardId, cardId)}?limit=3&cursor=${encodeURIComponent(firstPage.nextCursor!)}`,
+      headers: { cookie: owner.cookie },
+    });
+    const secondPage = second.json() as typeof firstPage;
+    expect(secondPage.items.map((comment) => comment.body)).toEqual([
+      "page probe 1",
+      "page probe 2",
+      "page probe 3",
+    ]);
+
+    const third = await app.inject({
+      method: "GET",
+      url: `${commentsUrl(boardId, cardId)}?limit=3&cursor=${encodeURIComponent(secondPage.nextCursor!)}`,
+      headers: { cookie: owner.cookie },
+    });
+    const thirdPage = third.json() as typeof firstPage;
+    expect(thirdPage.items.map((comment) => comment.body)).toEqual([
+      "page probe 0",
+    ]);
+    expect(thirdPage.nextCursor).toBeNull();
+
+    const badCursor = await app.inject({
+      method: "GET",
+      url: `${commentsUrl(boardId, cardId)}?cursor=not-a-cursor`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(badCursor.statusCode).toBe(400);
   }, 30000);
 });
