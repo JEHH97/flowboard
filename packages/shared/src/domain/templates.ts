@@ -1,0 +1,382 @@
+import { z } from "zod";
+
+/**
+ * Phase 3e board templates: predefined, versioned definitions in code.
+ *
+ * A template is pure data — columns, labels and optional sample cards —
+ * so creating a board from one needs no schema of its own: the API seeds
+ * the ordinary rows in the same transaction that creates the board.
+ * Definitions are versioned (`version`) so a future edit to a template
+ * never silently rewrites boards created from an earlier shape; the
+ * version that seeded a board is recorded in its board.created activity
+ * metadata. Saving your own board as a template is out of scope for v1.
+ *
+ * `automations` is deliberately present and empty: Phase 3f will fill it
+ * with rule definitions that templates can carry, and keeping the field
+ * in the shape now means that work extends these definitions instead of
+ * reshaping them. No automation runs in 3e.
+ */
+
+/** Anti-abuse ceilings: a template can never seed an unbounded board. */
+export const TEMPLATE_MAX_COLUMNS = 8;
+export const TEMPLATE_MAX_LABELS = 12;
+export const TEMPLATE_MAX_SAMPLE_CARDS = 12;
+
+export const boardTemplateIdSchema = z.enum([
+  "software-sprint",
+  "simple-kanban",
+  "bug-triage",
+  "product-launch",
+  "personal",
+]);
+export type BoardTemplateId = z.infer<typeof boardTemplateIdSchema>;
+
+const templateLabelSchema = z.object({
+  name: z.string().trim().min(1).max(32),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+});
+
+const templateSampleCardSchema = z.object({
+  /** Column name, exactly as listed in `columns`. */
+  column: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(180),
+  description: z.string().max(4000).optional(),
+  /** Label names, each exactly as listed in `labels`. */
+  labels: z.array(z.string().trim().min(1).max(32)).max(12).default([]),
+});
+
+export const boardTemplateSchema = z
+  .object({
+    id: boardTemplateIdSchema,
+    version: z.number().int().min(1),
+    name: z.string().trim().min(1).max(60),
+    description: z.string().trim().min(1).max(160),
+    suggestedBoardName: z.string().trim().min(1).max(100),
+    /** Accent for the gallery preview; board content keeps label colours. */
+    accent: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+    columns: z
+      .array(z.string().trim().min(1).max(80))
+      .min(1)
+      .max(TEMPLATE_MAX_COLUMNS),
+    labels: z.array(templateLabelSchema).max(TEMPLATE_MAX_LABELS),
+    sampleCards: z
+      .array(templateSampleCardSchema)
+      .max(TEMPLATE_MAX_SAMPLE_CARDS),
+    // Phase 3f seam: automation rules a template may carry. Empty in 3e;
+    // the max(0) cap is what guarantees nothing runs yet.
+    automations: z.array(z.never()).max(0),
+  })
+  .superRefine((template, ctx) => {
+    const unique = (values: string[]) =>
+      new Set(values.map((value) => value.toLowerCase())).size ===
+      values.length;
+    if (!unique(template.columns))
+      ctx.addIssue({
+        code: "custom",
+        path: ["columns"],
+        message: "Template columns must be unique",
+      });
+    if (!unique(template.labels.map((label) => label.name)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["labels"],
+        message: "Template labels must be unique",
+      });
+    template.sampleCards.forEach((card, index) => {
+      if (!template.columns.includes(card.column))
+        ctx.addIssue({
+          code: "custom",
+          path: ["sampleCards", index, "column"],
+          message: "Sample card column must be one of the template columns",
+        });
+      for (const label of card.labels)
+        if (!template.labels.some((entry) => entry.name === label))
+          ctx.addIssue({
+            code: "custom",
+            path: ["sampleCards", index, "labels"],
+            message: "Sample card labels must be template labels",
+          });
+    });
+  });
+export type BoardTemplate = z.infer<typeof boardTemplateSchema>;
+export type BoardTemplateLabel = z.infer<typeof templateLabelSchema>;
+export type BoardTemplateSampleCard = z.infer<typeof templateSampleCardSchema>;
+
+const define = (template: BoardTemplate): BoardTemplate =>
+  boardTemplateSchema.parse(template);
+
+export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
+  define({
+    id: "software-sprint",
+    version: 1,
+    name: "Software sprint",
+    description:
+      "A two-week delivery flow with review and QA gates before Done.",
+    suggestedBoardName: "Sprint board",
+    accent: "#176c52",
+    columns: ["Backlog", "Ready", "In progress", "In review", "QA", "Done"],
+    labels: [
+      { name: "Feature", color: "#3da35d" },
+      { name: "Bug", color: "#d64545" },
+      { name: "Design", color: "#8b5cf6" },
+      { name: "Backend", color: "#3b82c4" },
+      { name: "Frontend", color: "#0f9b8e" },
+      { name: "Urgent", color: "#ea580c" },
+    ],
+    sampleCards: [
+      {
+        column: "Backlog",
+        title: "Plan the next sprint goal",
+        description:
+          "Agree the one outcome this sprint exists for, then pull only the work that serves it into Ready.",
+        labels: ["Feature"],
+      },
+      {
+        column: "Ready",
+        title: "Write acceptance criteria for the top story",
+        description:
+          "A story is Ready when anyone on the team could pick it up: scope, edge cases and how it will be verified.",
+        labels: ["Feature"],
+      },
+      {
+        column: "In progress",
+        title: "Build the first slice end to end",
+        description:
+          "Ship the thinnest working path through UI, API and data before widening the feature.",
+        labels: ["Frontend", "Backend"],
+      },
+      {
+        column: "In review",
+        title: "Review the open pull request",
+        description:
+          "Small diffs, clear intent, tests that prove the change. Approve or request changes — never leave it waiting.",
+        labels: ["Backend"],
+      },
+      {
+        column: "QA",
+        title: "Verify the fix on staging",
+        description:
+          "Reproduce the original bug first, then confirm it is gone and nothing around it regressed.",
+        labels: ["Bug"],
+      },
+      {
+        column: "Done",
+        title: "Demo what shipped this week",
+        description:
+          "Close the loop: show the working result, note what was learned, archive the card when the sprint ends.",
+        labels: ["Design"],
+      },
+    ],
+    automations: [],
+  }),
+  define({
+    id: "simple-kanban",
+    version: 1,
+    name: "Simple Kanban",
+    description: "Three calm columns for any kind of work. Start here.",
+    suggestedBoardName: "Kanban board",
+    accent: "#0f9b8e",
+    columns: ["To do", "Doing", "Done"],
+    labels: [
+      { name: "Priority", color: "#ea580c" },
+      { name: "Idea", color: "#8b5cf6" },
+      { name: "Blocked", color: "#d64545" },
+    ],
+    sampleCards: [
+      {
+        column: "To do",
+        title: "Add your first card",
+        description:
+          "Use the composer at the bottom of a column. A card is one piece of work with a clear finish line.",
+        labels: ["Idea"],
+      },
+      {
+        column: "To do",
+        title: "Drag a card to Doing when you start it",
+        description:
+          "Keep Doing short — finishing beats starting. Everyone on the board sees the move live.",
+        labels: [],
+      },
+      {
+        column: "Doing",
+        title: "Open a card to add detail",
+        description:
+          "Descriptions, labels, assignees, due dates, checklists and comments all live inside the card.",
+        labels: ["Priority"],
+      },
+      {
+        column: "Done",
+        title: "Archive finished work",
+        description:
+          "Done cards can be archived from the card menu and restored from Archived items whenever you need them.",
+        labels: [],
+      },
+    ],
+    automations: [],
+  }),
+  define({
+    id: "bug-triage",
+    version: 1,
+    name: "Bug triage",
+    description:
+      "From first report to verified fix, with severity labels up front.",
+    suggestedBoardName: "Bug triage",
+    accent: "#d64545",
+    columns: ["New", "Triaging", "Confirmed", "Fixing", "Verifying", "Closed"],
+    labels: [
+      { name: "Critical", color: "#b3261e" },
+      { name: "Regression", color: "#ea580c" },
+      { name: "Customer report", color: "#3b82c4" },
+      { name: "Needs info", color: "#d97706" },
+    ],
+    sampleCards: [
+      {
+        column: "New",
+        title: "Example: checkout button unresponsive on Safari",
+        description:
+          "Reports land here first. Capture who hit it, where, and how often before moving the card on.",
+        labels: ["Customer report"],
+      },
+      {
+        column: "Triaging",
+        title: "Reproduce before you prioritise",
+        description:
+          "Steps, expected vs actual, browser and version. If it cannot be reproduced, ask for info and label it.",
+        labels: ["Needs info"],
+      },
+      {
+        column: "Confirmed",
+        title: "Severity and owner agreed",
+        description:
+          "A confirmed bug has a severity label and one owner. Critical jumps the queue; the rest wait their turn.",
+        labels: ["Critical"],
+      },
+      {
+        column: "Fixing",
+        title: "Fix with a regression test",
+        description:
+          "The test that fails before the fix and passes after it is what keeps this bug closed.",
+        labels: ["Regression"],
+      },
+      {
+        column: "Verifying",
+        title: "Verify on the build customers use",
+        description:
+          "Confirm the fix in production-like conditions, then close the card and tell the reporter.",
+        labels: [],
+      },
+    ],
+    automations: [],
+  }),
+  define({
+    id: "product-launch",
+    version: 1,
+    name: "Product launch",
+    description:
+      "Ideas to announcement: marketing, design and engineering in one flow.",
+    suggestedBoardName: "Product launch",
+    accent: "#8b5cf6",
+    columns: [
+      "Ideas",
+      "Planning",
+      "In production",
+      "Ready to launch",
+      "Launched",
+    ],
+    labels: [
+      { name: "Marketing", color: "#c0265c" },
+      { name: "Design", color: "#8b5cf6" },
+      { name: "Engineering", color: "#3b82c4" },
+      { name: "Legal", color: "#64748b" },
+      { name: "Announcement", color: "#d97706" },
+    ],
+    sampleCards: [
+      {
+        column: "Ideas",
+        title: "Name the launch story in one sentence",
+        description:
+          "If the story does not fit in a sentence, the launch is not ready to plan yet.",
+        labels: ["Marketing"],
+      },
+      {
+        column: "Planning",
+        title: "Lock scope, date and owners",
+        description:
+          "Every launch asset gets one owner and one date. Legal review is scheduled now, not discovered later.",
+        labels: ["Legal"],
+      },
+      {
+        column: "In production",
+        title: "Build the landing page and assets",
+        description:
+          "Copy, visuals and the product itself move together so launch day is assembly, not creation.",
+        labels: ["Design", "Engineering"],
+      },
+      {
+        column: "Ready to launch",
+        title: "Dry-run the announcement",
+        description:
+          "Links, pricing, support macros and the rollback plan, checked once end to end before anyone posts.",
+        labels: ["Announcement"],
+      },
+      {
+        column: "Launched",
+        title: "Watch the first day closely",
+        description:
+          "Monitor signups, errors and support. Thank early users, fix fast, and write down what you learned.",
+        labels: ["Marketing"],
+      },
+    ],
+    automations: [],
+  }),
+  define({
+    id: "personal",
+    version: 1,
+    name: "Personal",
+    description: "Inbox, today and this week — a gentle system for life admin.",
+    suggestedBoardName: "Personal",
+    accent: "#d97706",
+    columns: ["Inbox", "Today", "This week", "Waiting", "Done"],
+    labels: [
+      { name: "Home", color: "#3da35d" },
+      { name: "Health", color: "#0f9b8e" },
+      { name: "Finance", color: "#3b82c4" },
+      { name: "Errands", color: "#d97706" },
+    ],
+    sampleCards: [
+      {
+        column: "Inbox",
+        title: "Capture everything here first",
+        description:
+          "Errands, ideas, bills, appointments — get them out of your head, sort them once a day.",
+        labels: [],
+      },
+      {
+        column: "Today",
+        title: "Pick at most three things for today",
+        description:
+          "A short Today column you actually finish beats a long one you carry over.",
+        labels: ["Home"],
+      },
+      {
+        column: "This week",
+        title: "Book the appointment you keep postponing",
+        description: "Two minutes of booking now saves a week of remembering.",
+        labels: ["Health"],
+      },
+      {
+        column: "Waiting",
+        title: "Waiting on a reply? Park it here",
+        description:
+          "Cards in Waiting are someone else's move. Check in weekly, not hourly.",
+        labels: ["Finance"],
+      },
+    ],
+    automations: [],
+  }),
+];
+
+/** Looks a template up by id; unknown ids return null, never a guess. */
+export function getBoardTemplate(templateId: string): BoardTemplate | null {
+  return BOARD_TEMPLATES.find((template) => template.id === templateId) ?? null;
+}

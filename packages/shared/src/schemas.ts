@@ -4,10 +4,24 @@ export const credentialsSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(10).max(128),
 });
+const boardNameSchema = z.string().trim().min(1).max(100);
+/**
+ * Phase 3e: creating a board may name a predefined template (see
+ * domain/templates). `templateId` stays a bounded string here so an
+ * unknown id reaches the API's own lookup and answers one consistent
+ * 400 ("Unknown board template") instead of a generic validation
+ * failure. Omitting it is the blank board, exactly as before;
+ * `includeSampleCards` without a template is ignored.
+ */
 export const createBoardSchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: boardNameSchema,
+  templateId: z.string().trim().min(1).max(64).optional(),
+  includeSampleCards: z.boolean().optional(),
 });
-export const updateBoardSchema = createBoardSchema
+export type CreateBoard = z.infer<typeof createBoardSchema>;
+/** Renaming never re-seeds: only the name is updatable. */
+export const updateBoardSchema = z
+  .object({ name: boardNameSchema })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
 export const createColumnSchema = z.object({
@@ -269,6 +283,7 @@ export const activityActionSchema = z.enum([
   "column.deleted",
   "column.archived",
   "column.restored",
+  "board.created",
   "board.updated",
   "label.created",
   "label.deleted",
