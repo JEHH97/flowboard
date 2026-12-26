@@ -35,6 +35,7 @@ import { CardFace } from "./board/card-item";
 import BoardColumn from "./board/column";
 import { ConfirmDialog, InviteDialog, TextDialog } from "./board/dialogs";
 import ActivityPanel from "./board/activity-panel";
+import ArchivedPanel from "./board/archived-panel";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
 import GhostColumn from "./board/ghost-column";
 import Toasts, { BoardSkeleton } from "./board/toasts";
@@ -63,15 +64,10 @@ const EMPTY_FILTERS: Filters = {
   overdueOnly: false,
 };
 
-/** How long a deletion can be undone before it reaches the server. */
-const UNDO_WINDOW_MS = 6000;
-
-type PendingDelete = {
-  kind: "card" | "column";
-  boardId: string;
-  toastId: number;
-  timer: ReturnType<typeof setTimeout>;
-};
+/** How long an Undo toast stays up. Archiving is already saved on
+ * the server, so expiry only dismisses the shortcut — the item can
+ * always be restored from Archived items. */
+const UNDO_TOAST_MS = 8000;
 
 /** Accent-insensitive, case-insensitive folding for search. */
 function fold(text: string): string {
@@ -115,9 +111,12 @@ export default function BoardApp() {
     "create" | "rename" | "delete" | null
   >(null);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [deleteColumnTarget, setDeleteColumnTarget] = useState<Column | null>(
+  const [archiveColumnTarget, setArchiveColumnTarget] = useState<Column | null>(
     null,
   );
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [archivedVersion, setArchivedVersion] = useState(0);
+  const [leavingCardIds, setLeavingCardIds] = useState<Set<string>>(new Set());
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   // Activity entries seen on the realtime stream this session; the
@@ -138,7 +137,34 @@ export default function BoardApp() {
   boardsRef.current = boards;
   const dragSnapshot = useRef<Board | null>(null);
   const draggingRef = useRef(false);
-  const pendingDeletes = useRef(new Map<string, PendingDelete>());
+  const archivingIds = useRef(new Set<string>());
+  // Exit-animation timers for archived cards/columns. A fast Undo (or
+  // a teammate's restore) must cancel the pending removal, or the
+  // timer would delete the just-restored item from local state.
+  const leavingTimers = useRef(
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
+  const cancelLeaving = useCallback((id: string) => {
+    const timer = leavingTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    leavingTimers.current.delete(id);
+    setLeavingCardIds((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    setLeavingColumnIds((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
+  const selectedCardRef = useRef<Card | null>(null);
+  selectedCardRef.current = selectedCard;
   const loadSeq = useRef(0);
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadQueuedFor = useRef<string | null>(null);
@@ -190,9 +216,7 @@ export default function BoardApp() {
       });
       setTimeout(
         () => setToasts((current) => current.filter((t) => t.id !== id)),
-        // The undo toast expires with the undo window, never after it:
-        // a visible Undo must always still be able to cancel the delete.
-        action ? UNDO_WINDOW_MS : 4200,
+        action ? UNDO_TOAST_MS : 4200,
       );
       return id;
     },
@@ -229,19 +253,21 @@ export default function BoardApp() {
       ]);
       // A newer load started while this one was in flight; it wins.
       if (seq !== loadSeq.current) return null;
-      // Items inside their undo window still exist on the server; keep
-      // them hidden so a reload cannot resurrect them (and then leave a
-      // ghost behind when the deferred DELETE lands).
-      const pending = pendingDeletes.current;
-      const visible: Board = {
-        ...selected,
-        columns: selected.columns
-          .filter((column) => !pending.has(column.id))
-          .map((column) => ({
-            ...column,
-            cards: column.cards.filter((card) => !pending.has(card.id)),
-          })),
-      };
+      // A snapshot older than the events already applied (e.g. a
+      // resync that raced a fast archive + Undo) must not rewind
+      // the board; fetch a fresh one instead.
+      const appliedSeq =
+        lastSeqRef.current?.boardId === boardId ? lastSeqRef.current.seq : null;
+      if (
+        appliedSeq !== null &&
+        typeof selected.realtimeSeq === "number" &&
+        selected.realtimeSeq < appliedSeq
+      ) {
+        resyncingRef.current = false;
+        return loadBoard(boardId, options);
+      }
+      // The snapshot already excludes archived items (Phase 3d).
+      const visible = selected;
       setBoard(visible);
       setMembers(boardMembers);
       setLabels(boardLabels);
@@ -309,62 +335,94 @@ export default function BoardApp() {
     });
   }, []);
 
-  const captureActivity = useCallback((event: SequencedBoardEvent) => {
-    if (event.type === "activity.created") {
-      setLiveActivity((current) =>
-        current.some((entry) => entry.id === event.activity.id)
-          ? current
-          : [event.activity, ...current].slice(0, 100),
-      );
-      return;
-    }
-    if (event.type === "comment.created" || event.type === "comment.updated") {
-      const comment = event.comment;
-      setLiveComments((current) =>
-        [
-          ...current.filter(
-            (entry) =>
-              entry.type === "comment.deleted" ||
-              entry.comment.id !== comment.id,
-          ),
-          { type: event.type, comment, occurredAt: event.occurredAt },
-        ].slice(-100),
-      );
-    } else if (event.type === "comment.deleted") {
-      setLiveComments((current) =>
-        [
-          ...current.filter(
-            (entry) =>
-              entry.type === "comment.deleted" ||
-              entry.comment.id !== event.commentId,
-          ),
-          {
-            type: "comment.deleted" as const,
-            commentId: event.commentId,
-            cardId: event.cardId,
-            occurredAt: event.occurredAt,
-          },
-        ].slice(-100),
-      );
-    }
+  const captureActivity = useCallback(
+    (event: SequencedBoardEvent) => {
+      if (
+        event.type === "card.archived" ||
+        event.type === "card.restored" ||
+        event.type === "card.deleted" ||
+        event.type === "column.archived" ||
+        event.type === "column.restored" ||
+        event.type === "column.deleted"
+      )
+        setArchivedVersion((value) => value + 1);
+      // Someone else archived/deleted the card whose dialog is open:
+      // commitEventState closes it; say why instead of vanishing.
+      const selected = selectedCardRef.current;
+      if (
+        selected &&
+        event.actorId &&
+        event.actorId !== userRef.current?.id &&
+        ((event.type === "card.archived" && event.cardId === selected.id) ||
+          (event.type === "card.deleted" && event.cardId === selected.id) ||
+          (event.type === "column.archived" &&
+            event.cardIds.includes(selected.id)))
+      )
+        pushToast(
+          event.type === "card.deleted"
+            ? "This card was permanently deleted by someone else."
+            : "This card was archived by someone else. Find it in Archived items.",
+        );
+      if (event.type === "activity.created") {
+        setLiveActivity((current) =>
+          current.some((entry) => entry.id === event.activity.id)
+            ? current
+            : [event.activity, ...current].slice(0, 100),
+        );
+        return;
+      }
+      if (
+        event.type === "comment.created" ||
+        event.type === "comment.updated"
+      ) {
+        const comment = event.comment;
+        setLiveComments((current) =>
+          [
+            ...current.filter(
+              (entry) =>
+                entry.type === "comment.deleted" ||
+                entry.comment.id !== comment.id,
+            ),
+            { type: event.type, comment, occurredAt: event.occurredAt },
+          ].slice(-100),
+        );
+      } else if (event.type === "comment.deleted") {
+        setLiveComments((current) =>
+          [
+            ...current.filter(
+              (entry) =>
+                entry.type === "comment.deleted" ||
+                entry.comment.id !== event.commentId,
+            ),
+            {
+              type: "comment.deleted" as const,
+              commentId: event.commentId,
+              cardId: event.cardId,
+              occurredAt: event.occurredAt,
+            },
+          ].slice(-100),
+        );
+      }
 
-    if (event.type === "checklist.updated") {
-      const checklist = event;
-      setLiveChecklists((current) =>
-        [
-          ...current.filter((entry) => entry.cardId !== checklist.cardId),
-          {
-            cardId: checklist.cardId,
-            items: checklist.items,
-            checklistDone: checklist.checklistDone,
-            checklistTotal: checklist.checklistTotal,
-            seq: checklist.seq,
-            occurredAt: checklist.occurredAt,
-          },
-        ].slice(-100),
-      );
-    }
-  }, []);
+      if (event.type === "checklist.updated") {
+        const checklist = event;
+        setLiveChecklists((current) =>
+          [
+            ...current.filter((entry) => entry.cardId !== checklist.cardId),
+            {
+              cardId: checklist.cardId,
+              items: checklist.items,
+              checklistDone: checklist.checklistDone,
+              checklistTotal: checklist.checklistTotal,
+              seq: checklist.seq,
+              occurredAt: checklist.occurredAt,
+            },
+          ].slice(-100),
+        );
+      }
+    },
+    [pushToast],
+  );
 
   // The open dialog reports its merged conversation length so the
   // card face stays exact even if a realtime echo was missed.
@@ -447,16 +505,14 @@ export default function BoardApp() {
         scheduleReload(event.boardId);
         return;
       }
-      const next = applyBoardEvent(
-        eventStateRef.current,
-        event,
-        new Set(pendingDeletes.current.keys()),
-      );
+      if (event.type === "card.restored") cancelLeaving(event.card.id);
+      if (event.type === "column.restored") cancelLeaving(event.column.id);
+      const next = applyBoardEvent(eventStateRef.current, event);
       lastSeqRef.current = { boardId: event.boardId, seq: event.seq };
       captureActivity(event);
       commitEventState(next);
     },
-    [captureActivity, commitEventState, scheduleReload],
+    [cancelLeaving, captureActivity, commitEventState, scheduleReload],
   );
 
   const drainEventQueue = useCallback(() => {
@@ -480,109 +536,22 @@ export default function BoardApp() {
         scheduleReload(boardId);
         return;
       }
-      const next = applyBoardEvent(
-        eventStateRef.current,
-        event,
-        new Set(pendingDeletes.current.keys()),
-      );
+      if (event.type === "card.restored") cancelLeaving(event.card.id);
+      if (event.type === "column.restored") cancelLeaving(event.column.id);
+      const next = applyBoardEvent(eventStateRef.current, event);
       lastSeqRef.current = { boardId, seq: event.seq };
       captureActivity(event);
       commitEventState(next);
     }
-  }, [captureActivity, commitEventState, scheduleReload]);
+  }, [cancelLeaving, captureActivity, commitEventState, scheduleReload]);
   drainQueueRef.current = drainEventQueue;
 
-  // ---- Deferred deletions with undo --------------------------------------
-  const flushPendingDelete = useCallback(
-    async (itemId: string) => {
-      const entry = pendingDeletes.current.get(itemId);
-      if (!entry) return;
-      pendingDeletes.current.delete(itemId);
-      clearTimeout(entry.timer);
-      const path =
-        entry.kind === "card"
-          ? `/boards/${entry.boardId}/cards/${itemId}`
-          : `/boards/${entry.boardId}/columns/${itemId}`;
-      try {
-        await request(path, { method: "DELETE" });
-      } catch {
-        pushToast(`Could not delete the ${entry.kind}. Restoring the board.`);
-        if (boardRef.current?.id === entry.boardId)
-          void loadBoard(entry.boardId).catch(() => undefined);
-      }
-    },
-    [loadBoard, pushToast],
-  );
-
-  const cancelPendingDelete = useCallback((itemId: string) => {
-    const entry = pendingDeletes.current.get(itemId);
-    if (!entry) return false;
-    pendingDeletes.current.delete(itemId);
-    clearTimeout(entry.timer);
-    return true;
-  }, []);
-
-  const schedulePendingDelete = useCallback(
-    (
-      kind: "card" | "column",
-      boardId: string,
-      itemId: string,
-      message: string,
-      onUndo: () => void,
-    ) => {
-      // Toast first, timer second: the toast's expiry is armed before the
-      // delete timer, so Undo disappears before the DELETE can fire.
-      const id = pushToast(message, {
-        label: "Undo",
-        run: () => {
-          if (cancelPendingDelete(itemId)) onUndo();
-        },
-      });
-      const timer = setTimeout(() => {
-        void flushPendingDelete(itemId);
-      }, UNDO_WINDOW_MS);
-      pendingDeletes.current.set(itemId, {
-        kind,
-        boardId,
-        toastId: id,
-        timer,
-      });
-    },
-    [cancelPendingDelete, flushPendingDelete, pushToast],
-  );
-
-  const dismissToast = useCallback(
-    (id: number) => {
-      // Dismissing an undo toast accepts the deletion: flush it now
-      // instead of leaving a timer that resurrects on the next visit.
-      for (const [itemId, entry] of pendingDeletes.current) {
-        if (entry.toastId === id) void flushPendingDelete(itemId);
-      }
-      setToasts((current) => current.filter((t) => t.id !== id));
-    },
-    [flushPendingDelete],
-  );
-
-  // Closing the tab inside the undo window must not resurrect the item:
-  // flush pending deletions with keepalive fetches on pagehide.
-  useEffect(() => {
-    const flushAll = () => {
-      for (const [itemId, entry] of pendingDeletes.current) {
-        clearTimeout(entry.timer);
-        const path =
-          entry.kind === "card"
-            ? `/api/boards/${entry.boardId}/cards/${itemId}`
-            : `/api/boards/${entry.boardId}/columns/${itemId}`;
-        void fetch(path, {
-          method: "DELETE",
-          credentials: "include",
-          keepalive: true,
-        }).catch(() => undefined);
-      }
-      pendingDeletes.current.clear();
-    };
-    window.addEventListener("pagehide", flushAll);
-    return () => window.removeEventListener("pagehide", flushAll);
+  // Phase 3d: archiving hits the server immediately; the Undo toast
+  // simply calls restore. Closing the tab can no longer leave a
+  // half-deleted board behind, and dismissing a toast changes
+  // nothing on the server.
+  const dismissToast = useCallback((id: number) => {
+    setToasts((current) => current.filter((t) => t.id !== id));
   }, []);
 
   // Theme: the inline script in the layout already applied the stored/OS
@@ -839,6 +808,7 @@ export default function BoardApp() {
     setSelectedCard(null);
     setBoardMenuOpen(false);
     setActivityOpen(false);
+    setArchivedOpen(false);
     lastSeqRef.current = null;
     eventQueueRef.current = [];
     resyncingRef.current = false;
@@ -850,12 +820,6 @@ export default function BoardApp() {
   }
 
   async function logout() {
-    // Pending deletions flush while the session is still valid.
-    await Promise.all(
-      [...pendingDeletes.current.keys()].map((itemId) =>
-        flushPendingDelete(itemId),
-      ),
-    );
     try {
       await request("/auth/logout", {
         method: "POST",
@@ -879,7 +843,7 @@ export default function BoardApp() {
     eventQueueRef.current = [];
     resyncingRef.current = false;
     setInviteOpen(false);
-    setDeleteColumnTarget(null);
+    setArchiveColumnTarget(null);
     setBoardMenuOpen(false);
   }
 
@@ -971,56 +935,152 @@ export default function BoardApp() {
     }
   }
 
-  function deleteColumn(column: Column) {
-    if (!board) return;
-    if (pendingDeletes.current.has(column.id)) return;
-    const boardId = board.id;
-    setDeleteColumnTarget(null);
-    // Cards inside this column with their own pending deletion are
-    // superseded by the column deletion: cancel their timers (and their
-    // undo toasts) so undoing the column restores everything coherently.
-    for (const card of column.cards) {
-      const entry = pendingDeletes.current.get(card.id);
-      if (entry) {
-        cancelPendingDelete(card.id);
-        setToasts((current) =>
-          current.filter((toast) => toast.id !== entry.toastId),
-        );
-      }
-    }
-    setLeavingColumnIds((current) => new Set(current).add(column.id));
-    // Collapse first, remove after the animation, delete on the server only
-    // once the undo window closes — undo is then a perfect restore.
-    setTimeout(() => {
+  // ---- Archive / restore / permanent delete (Phase 3d) ------------------
+  function sortBoardColumns(columns: Column[]): Column[] {
+    return [...columns]
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .map((column) => ({
+        ...column,
+        cards: [...column.cards].sort(
+          (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+        ),
+      }));
+  }
+
+  async function restoreCardById(
+    boardId: string,
+    cardId: string,
+    title: string,
+  ) {
+    const restored = await request<Card>(
+      `/boards/${boardId}/cards/${cardId}/restore`,
+      { method: "POST", body: JSON.stringify({}) },
+    );
+    cancelLeaving(cardId);
+    if (boardRef.current?.id === boardId) {
       setBoard((current) =>
         current && current.id === boardId
           ? {
               ...current,
-              columns: current.columns.filter((item) => item.id !== column.id),
+              columns: sortBoardColumns(
+                current.columns.map((column) => ({
+                  ...column,
+                  cards:
+                    column.id === restored.columnId
+                      ? [
+                          ...column.cards.filter(
+                            (card) => card.id !== restored.id,
+                          ),
+                          restored,
+                        ]
+                      : column.cards.filter((card) => card.id !== restored.id),
+                })),
+              ),
             }
           : current,
       );
-      setLeavingColumnIds((current) => {
-        const next = new Set(current);
-        next.delete(column.id);
-        return next;
-      });
-      schedulePendingDelete(
-        "column",
-        boardId,
-        column.id,
-        `Column “${column.name}” deleted${
-          column.cards.length
-            ? ` with ${column.cards.length} card${column.cards.length === 1 ? "" : "s"}`
-            : ""
-        }.`,
-        () => {
-          markNewColumn(column.id);
-          if (boardRef.current?.id === boardId)
-            void loadBoard(boardId).catch(() => undefined);
-        },
+      markNewCard(restored.id);
+    }
+    pushToast(`Card “${title}” restored.`);
+  }
+
+  async function restoreColumnById(
+    boardId: string,
+    columnId: string,
+    name: string,
+  ) {
+    const restored = await request<Column>(
+      `/boards/${boardId}/columns/${columnId}/restore`,
+      { method: "POST", body: JSON.stringify({}) },
+    );
+    cancelLeaving(columnId);
+    if (boardRef.current?.id === boardId) {
+      setBoard((current) =>
+        current && current.id === boardId
+          ? {
+              ...current,
+              columns: sortBoardColumns([
+                ...current.columns.filter(
+                  (column) => column.id !== restored.id,
+                ),
+                restored,
+              ]),
+            }
+          : current,
       );
-    }, 320);
+      markNewColumn(restored.id);
+    }
+    pushToast(`Column “${name}” restored.`);
+  }
+
+  function archiveColumn(column: Column) {
+    if (!board || archivingIds.current.has(column.id)) return;
+    const boardId = board.id;
+    archivingIds.current.add(column.id);
+    setArchiveColumnTarget(null);
+    if (
+      selectedCard &&
+      column.cards.some((card) => card.id === selectedCard.id)
+    )
+      setSelectedCard(null);
+    setLeavingColumnIds((current) => new Set(current).add(column.id));
+    // Collapse with the Phase 1 animation while the archive request
+    // runs; the server state is already final either way.
+    leavingTimers.current.set(
+      column.id,
+      setTimeout(() => {
+        leavingTimers.current.delete(column.id);
+        setBoard((current) =>
+          current && current.id === boardId
+            ? {
+                ...current,
+                columns: current.columns.filter(
+                  (item) => item.id !== column.id,
+                ),
+              }
+            : current,
+        );
+        setLeavingColumnIds((current) => {
+          const next = new Set(current);
+          next.delete(column.id);
+          return next;
+        });
+      }, 320),
+    );
+    void request(`/boards/${boardId}/columns/${column.id}/archive`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    })
+      .then(() => {
+        pushToast(
+          `Column “${column.name}” archived${
+            column.cards.length
+              ? ` with ${column.cards.length} card${column.cards.length === 1 ? "" : "s"}`
+              : ""
+          }.`,
+          {
+            label: "Undo",
+            run: () =>
+              void restoreColumnById(boardId, column.id, column.name).catch(
+                () => {
+                  pushToast("Could not restore the column. Board refreshed.");
+                  if (boardRef.current?.id === boardId)
+                    void loadBoard(boardId).catch(() => undefined);
+                },
+              ),
+          },
+        );
+      })
+      .catch((error: unknown) => {
+        pushToast(
+          error instanceof Error
+            ? error.message
+            : "Could not archive the column. Board refreshed.",
+        );
+        if (boardRef.current?.id === boardId)
+          void loadBoard(boardId).catch(() => undefined);
+      })
+      .finally(() => archivingIds.current.delete(column.id));
   }
 
   async function createCard(column: Column, title: string) {
@@ -1090,33 +1150,75 @@ export default function BoardApp() {
     }
   }
 
-  function deleteCard(card: Card) {
-    if (!board) return;
-    if (pendingDeletes.current.has(card.id)) return;
+  function archiveCard(card: Card) {
+    if (!board || archivingIds.current.has(card.id)) return;
     const boardId = board.id;
+    archivingIds.current.add(card.id);
     setSelectedCard(null);
-    setBoard((current) =>
-      current && current.id === boardId
-        ? {
-            ...current,
-            columns: current.columns.map((item) => ({
-              ...item,
-              cards: item.cards.filter((entry) => entry.id !== card.id),
-            })),
-          }
-        : current,
-    );
-    schedulePendingDelete(
-      "card",
-      boardId,
+    setLeavingCardIds((current) => new Set(current).add(card.id));
+    leavingTimers.current.set(
       card.id,
-      `Card “${card.title}” deleted.`,
-      () => {
-        markNewCard(card.id);
+      setTimeout(() => {
+        leavingTimers.current.delete(card.id);
+        setBoard((current) =>
+          current && current.id === boardId
+            ? {
+                ...current,
+                columns: current.columns.map((item) => ({
+                  ...item,
+                  cards: item.cards.filter((entry) => entry.id !== card.id),
+                })),
+              }
+            : current,
+        );
+        setLeavingCardIds((current) => {
+          const next = new Set(current);
+          next.delete(card.id);
+          return next;
+        });
+      }, 220),
+    );
+    void request(`/boards/${boardId}/cards/${card.id}/archive`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    })
+      .then(() => {
+        pushToast(`Card “${card.title}” archived.`, {
+          label: "Undo",
+          run: () =>
+            void restoreCardById(boardId, card.id, card.title).catch(() => {
+              pushToast("Could not restore the card. Board refreshed.");
+              if (boardRef.current?.id === boardId)
+                void loadBoard(boardId).catch(() => undefined);
+            }),
+        });
+      })
+      .catch((error: unknown) => {
+        pushToast(
+          error instanceof Error
+            ? error.message
+            : "Could not archive the card. Board refreshed.",
+        );
         if (boardRef.current?.id === boardId)
           void loadBoard(boardId).catch(() => undefined);
-      },
-    );
+      })
+      .finally(() => archivingIds.current.delete(card.id));
+  }
+
+  async function deleteArchivedCard(card: { id: string; title: string }) {
+    if (!board) return;
+    await request(`/boards/${board.id}/cards/${card.id}`, {
+      method: "DELETE",
+    });
+    pushToast(`Card “${card.title}” permanently deleted.`);
+  }
+
+  async function deleteArchivedColumn(column: { id: string; name: string }) {
+    if (!board) return;
+    await request(`/boards/${board.id}/columns/${column.id}`, {
+      method: "DELETE",
+    });
+    pushToast(`Column “${column.name}” permanently deleted.`);
   }
 
   async function createLabel(name: string, color: string) {
@@ -1453,6 +1555,7 @@ export default function BoardApp() {
             onNewBoard={() => setBoardDialog("create")}
             onInvite={() => setInviteOpen(true)}
             onOpenActivity={() => setActivityOpen(true)}
+            onOpenArchived={() => setArchivedOpen(true)}
             onToggleTheme={toggleTheme}
             onLogout={() => void logout()}
           />
@@ -1537,13 +1640,15 @@ export default function BoardApp() {
                         isNew={column.id === newColumnId}
                         isLeaving={leavingColumnIds.has(column.id)}
                         newCardId={newCardId}
+                        leavingCardIds={leavingCardIds}
                         onOpenCard={(card) => {
                           setCardError("");
                           setSelectedCard(card);
                         }}
+                        onArchiveCard={archiveCard}
                         onCreateCard={createCard}
                         onRename={renameColumn}
-                        onDeleteRequest={setDeleteColumnTarget}
+                        onArchiveRequest={setArchiveColumnTarget}
                       />
                     ))}
                   </SortableContext>
@@ -1591,6 +1696,23 @@ export default function BoardApp() {
         </section>
       </main>
 
+      <ArchivedPanel
+        boardId={board?.id ?? null}
+        boardName={board?.name ?? ""}
+        open={archivedOpen && board !== null}
+        readOnly={readOnly}
+        labels={labels}
+        liveVersion={archivedVersion}
+        onClose={() => setArchivedOpen(false)}
+        onRestoreCard={async (card) => {
+          if (board) await restoreCardById(board.id, card.id, card.title);
+        }}
+        onRestoreColumn={async (column) => {
+          if (board) await restoreColumnById(board.id, column.id, column.name);
+        }}
+        onDeleteCard={deleteArchivedCard}
+        onDeleteColumn={deleteArchivedColumn}
+      />
       <ActivityPanel
         boardId={board?.id ?? null}
         boardName={board?.name ?? ""}
@@ -1615,7 +1737,7 @@ export default function BoardApp() {
         onClose={() => setSelectedCard(null)}
         onSave={saveCard}
         onCreateLabel={createLabel}
-        onDelete={selectedCard ? () => deleteCard(selectedCard) : undefined}
+        onArchive={selectedCard ? () => archiveCard(selectedCard) : undefined}
         onCommentCount={updateCommentCount}
         onChecklistProgress={updateChecklistProgress}
       />
@@ -1671,17 +1793,18 @@ export default function BoardApp() {
         }}
       />
       <ConfirmDialog
-        open={deleteColumnTarget !== null}
-        title={`Delete “${deleteColumnTarget?.name}”?`}
+        open={archiveColumnTarget !== null}
+        title={`Archive “${archiveColumnTarget?.name}”?`}
         message={
-          deleteColumnTarget?.cards.length
-            ? `This column has ${deleteColumnTarget.cards.length} card${deleteColumnTarget.cards.length === 1 ? "" : "s"}. They will be deleted with it. You will have a few seconds to undo.`
-            : "This empty column will be removed. You will have a few seconds to undo."
+          archiveColumnTarget?.cards.length
+            ? `This column and its ${archiveColumnTarget.cards.length} card${archiveColumnTarget.cards.length === 1 ? "" : "s"} will leave the board and wait in Archived items, ready to restore exactly as they are.`
+            : "This empty column will leave the board and wait in Archived items, ready to restore."
         }
-        confirmLabel="Delete column"
-        onCancel={() => setDeleteColumnTarget(null)}
+        confirmLabel="Archive column"
+        tone="primary"
+        onCancel={() => setArchiveColumnTarget(null)}
         onConfirm={() => {
-          if (deleteColumnTarget) deleteColumn(deleteColumnTarget);
+          if (archiveColumnTarget) archiveColumn(archiveColumnTarget);
         }}
       />
       <InviteDialog

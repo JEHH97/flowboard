@@ -120,37 +120,9 @@ describe("applyBoardEvent", () => {
           },
         ],
       }),
-      new Set(),
     );
     expect(next.board?.columns[0]?.cards).toHaveLength(0);
     expect(next.board?.columns[1]?.cards[0]?.version).toBe(3);
-  });
-
-  it("never resurrects a card inside its undo window", () => {
-    const state = baseState();
-    state.board!.columns[0]!.cards = [];
-    const next = applyBoardEvent(
-      state,
-      event({
-        type: "card.updated",
-        card: {
-          id: cardId,
-          columnId,
-          title: "Card",
-          description: null,
-          order: 1024,
-          version: 3,
-          assigneeId: null,
-          dueDate: null,
-          labels: [],
-          commentCount: 0,
-          checklistDone: 1,
-          checklistTotal: 3,
-        },
-      }),
-      new Set([cardId]),
-    );
-    expect(next.board?.columns[0]?.cards).toHaveLength(0);
   });
 
   it("never rolls a card back to a stale version", () => {
@@ -173,7 +145,6 @@ describe("applyBoardEvent", () => {
           checklistTotal: 3,
         },
       }),
-      new Set(),
     );
     expect(next.board?.columns[0]?.cards[0]?.title).toBe("Card");
   });
@@ -186,7 +157,6 @@ describe("applyBoardEvent", () => {
         labelId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         name: "Bug",
       }),
-      new Set(),
     );
     expect(next.labels).toHaveLength(0);
     expect(next.board?.columns[0]?.cards[0]?.labels).toEqual([]);
@@ -199,7 +169,6 @@ describe("applyBoardEvent", () => {
         type: "board.updated",
         board: { id: boardId, name: "Sprint 25" },
       }),
-      new Set(),
     );
     expect(next.board?.name).toBe("Sprint 25");
     expect(next.boards[0]?.name).toBe("Sprint 25");
@@ -221,7 +190,6 @@ describe("applyBoardEvent", () => {
     const created = applyBoardEvent(
       baseState(),
       event({ type: "comment.created", comment, commentCount: 3 }),
-      new Set(),
     );
     expect(created.board?.columns[0]?.cards[0]?.commentCount).toBe(3);
     expect(created.board?.columns[0]?.cards[0]?.title).toBe("Card");
@@ -234,12 +202,11 @@ describe("applyBoardEvent", () => {
         cardId,
         commentCount: 2,
       }),
-      new Set(),
     );
     expect(deleted.board?.columns[0]?.cards[0]?.commentCount).toBe(2);
   });
 
-  it("never resurrects an undo-window card for a comment event", () => {
+  it("never resurrects an archived card for a comment event", () => {
     const state = baseState();
     state.board!.columns[0]!.cards = [];
     const next = applyBoardEvent(
@@ -250,7 +217,6 @@ describe("applyBoardEvent", () => {
         cardId,
         commentCount: 0,
       }),
-      new Set([cardId]),
     );
     expect(next.board?.columns[0]?.cards).toHaveLength(0);
   });
@@ -265,7 +231,6 @@ describe("applyBoardEvent", () => {
         checklistDone: 3,
         checklistTotal: 3,
       }),
-      new Set(),
     );
     expect(next.board?.columns[0]?.cards[0]?.checklistDone).toBe(3);
     expect(next.board?.columns[0]?.cards[0]?.checklistTotal).toBe(3);
@@ -273,7 +238,7 @@ describe("applyBoardEvent", () => {
     expect(next.board?.columns[0]?.cards[0]?.commentCount).toBe(2);
   });
 
-  it("never resurrects an undo-window card for a checklist event", () => {
+  it("never resurrects an archived card for a checklist event", () => {
     const state = baseState();
     state.board!.columns[0]!.cards = [];
     const next = applyBoardEvent(
@@ -285,9 +250,88 @@ describe("applyBoardEvent", () => {
         checklistDone: 1,
         checklistTotal: 2,
       }),
-      new Set([cardId]),
     );
     expect(next.board?.columns[0]?.cards).toHaveLength(0);
+  });
+
+  it("archives and restores a card incrementally", () => {
+    const archived = applyBoardEvent(
+      baseState(),
+      event({ type: "card.archived", cardId, columnId }),
+    );
+    expect(archived.board?.columns[0]?.cards).toHaveLength(0);
+    const restored = applyBoardEvent(
+      archived,
+      event({
+        type: "card.restored",
+        card: {
+          id: cardId,
+          columnId,
+          title: "Card",
+          description: null,
+          order: 1024,
+          version: 4,
+          assigneeId: null,
+          dueDate: null,
+          labels: ["Bug"],
+          commentCount: 2,
+          checklistDone: 1,
+          checklistTotal: 3,
+        },
+        ordering: [{ cardId, columnId, order: 1024, version: 4 }],
+      }),
+    );
+    expect(restored.board?.columns[0]?.cards[0]?.id).toBe(cardId);
+    expect(restored.board?.columns[0]?.cards[0]?.version).toBe(4);
+  });
+
+  it("archives and restores a whole column with its cards", () => {
+    const archived = applyBoardEvent(
+      baseState(),
+      event({
+        type: "column.archived",
+        columnId,
+        cardIds: [cardId],
+      }),
+    );
+    expect(archived.board?.columns.map((column) => column.id)).toEqual([
+      otherColumnId,
+    ]);
+    const restored = applyBoardEvent(
+      archived,
+      event({
+        type: "column.restored",
+        column: {
+          id: columnId,
+          boardId,
+          name: "Backlog",
+          order: 1024,
+          version: 5,
+        },
+        cards: [
+          {
+            id: cardId,
+            columnId,
+            title: "Card",
+            description: null,
+            order: 1024,
+            version: 2,
+            assigneeId: null,
+            dueDate: null,
+            labels: ["Bug"],
+            commentCount: 2,
+            checklistDone: 1,
+            checklistTotal: 3,
+          },
+        ],
+        ordering: [
+          { columnId, order: 1024, version: 5 },
+          { columnId: otherColumnId, order: 2048, version: 1 },
+        ],
+      }),
+    );
+    expect(restored.board?.columns[0]?.id).toBe(columnId);
+    expect(restored.board?.columns[0]?.cards[0]?.id).toBe(cardId);
   });
 
   it("keeps checklist progress when a card event lands", () => {
@@ -310,7 +354,6 @@ describe("applyBoardEvent", () => {
           checklistTotal: 3,
         },
       }),
-      new Set(),
     );
     expect(next.board?.columns[0]?.cards[0]?.checklistDone).toBe(2);
     expect(next.board?.columns[0]?.cards[0]?.checklistTotal).toBe(3);

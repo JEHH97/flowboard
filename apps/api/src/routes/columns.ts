@@ -7,7 +7,7 @@ import {
 } from "@flowboard/shared";
 import { db } from "../db/index.js";
 import { boards, columns } from "../db/schema.js";
-import { conflict, notFound } from "../errors.js";
+import { archivedColumnConflict, conflict, notFound } from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -19,6 +19,7 @@ import {
   publishMutationWithActivity,
   recordActivity,
 } from "../services/activity.js";
+import { deleteColumnPermanently } from "../services/archive.js";
 import { allocateBoardSeq, type RealtimeHub } from "../services/realtime.js";
 
 export function registerColumnRoutes(
@@ -92,10 +93,11 @@ export function registerColumnRoutes(
       const { version, ...patch } = parsed;
       const { updated, seq, activity } = await db.transaction(async (tx) => {
         const [previous] = await tx
-          .select({ name: columns.name })
+          .select({ name: columns.name, archivedAt: columns.archivedAt })
           .from(columns)
           .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
           .limit(1);
+        if (previous?.archivedAt) throw archivedColumnConflict();
         const [updated] = await tx
           .update(columns)
           .set({ ...patch, version: sql`${columns.version} + 1` })
@@ -178,6 +180,8 @@ export function registerColumnRoutes(
     },
   );
 
+  // Permanent deletion only, like cards: active columns answer 409
+  // (archive first); archived columns go for good with their cards.
   app.delete(
     "/boards/:boardId/columns/:columnId",
     authenticate,
@@ -188,25 +192,11 @@ export function registerColumnRoutes(
       };
       const actor = userId(request);
       await requireRole(actor, boardId, "delete");
-      const { seq, activity } = await db.transaction(async (tx) => {
-        const [removed] = await tx
-          .delete(columns)
-          .where(and(eq(columns.id, columnId), eq(columns.boardId, boardId)))
-          .returning({ id: columns.id, name: columns.name });
-        if (!removed) throw notFound("Column not found");
-        const seq = await allocateBoardSeq(tx, boardId, 2);
-        if (seq === null) throw notFound("Board not found");
-        const activity = await recordActivity(tx, {
-          boardId,
-          actorId: actor,
-          entityType: "column",
-          entityId: removed.id,
-          action: "column.deleted",
-          metadata: { name: removed.name },
-          seq: seq + 1,
-        });
-        return { seq, activity };
-      });
+      const { seq, activity } = await deleteColumnPermanently(
+        boardId,
+        columnId,
+        actor,
+      );
       await publishMutationWithActivity(
         realtime,
         boardId,

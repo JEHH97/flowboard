@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { buildApp } from "@api/app";
 import { db } from "@api/db/index";
 import {
@@ -13,6 +13,8 @@ import {
   workspaces,
 } from "@api/db/schema";
 import {
+  DEMO_ARCHIVED_CARDS,
+  DEMO_ARCHIVED_COLUMN,
   DEMO_BOARD_NAME,
   DEMO_CARDS,
   DEMO_COLUMNS,
@@ -42,16 +44,24 @@ suite("demo sprint seed", () => {
   let otherCardId: string;
 
   async function boardSnapshot(boardId: string) {
+    // Active board only, like the API snapshot: the canonical trash
+    // (Phase 3d) is asserted in the archive integration tests.
     const boardColumns = await db
       .select()
       .from(columns)
-      .where(eq(columns.boardId, boardId))
+      .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
       .orderBy(columns.order);
     const boardCards = await db
       .select({ card: cards, columnName: columns.name })
       .from(cards)
       .innerJoin(columns, eq(columns.id, cards.columnId))
-      .where(eq(columns.boardId, boardId))
+      .where(
+        and(
+          eq(columns.boardId, boardId),
+          isNull(columns.archivedAt),
+          isNull(cards.archivedAt),
+        ),
+      )
       .orderBy(columns.order, cards.order);
     const labels = await db
       .select()
@@ -449,6 +459,136 @@ suite("demo sprint seed", () => {
         });
         expect(login.statusCode).toBe(401);
       }
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+  it("seeds the canonical trash without touching visitor archives", async () => {
+    const app = await buildApp();
+    try {
+      // A fresh editor on the demo board: parallel seed suites rotate
+      // the demo password, so logging in as demo would race them.
+      const registered = await app.inject({
+        method: "POST",
+        url: "/auth/register",
+        payload: {
+          email: `trash-${crypto.randomUUID()}@example.com`,
+          password: "safe-test-password",
+          displayName: "Trash Visitor",
+        },
+      });
+      expect(registered.statusCode).toBe(201);
+      await db.insert(memberships).values({
+        userId: (registered.json() as { id: string }).id,
+        boardId: legacyBoardId,
+        role: "editor",
+      });
+      const raw = registered.headers["set-cookie"];
+      const cookie = (Array.isArray(raw) ? raw : raw ? [raw as string] : [])
+        .map((value) => value.split(";")[0])
+        .join("; ");
+      const headers = { cookie };
+      const getArchived = async () => {
+        const response = await app.inject({
+          method: "GET",
+          url: `/boards/${legacyBoardId}/archived`,
+          headers,
+        });
+        expect(response.statusCode).toBe(200);
+        return response.json() as {
+          cards: Array<{ id: string; title: string; commentCount: number }>;
+          columns: Array<{
+            id: string;
+            name: string;
+            cards: Array<{ id: string }>;
+          }>;
+        };
+      };
+
+      // Canonical trash: two cards + the Sprint 23 column, while the
+      // visible board keeps its active sprint cards.
+      const trash = await getArchived();
+      expect(trash.cards.map((card) => card.id).sort()).toEqual(
+        DEMO_ARCHIVED_CARDS.filter((card) => card.column !== "archived-column")
+          .map((card) => card.id)
+          .sort(),
+      );
+      expect(trash.columns).toHaveLength(1);
+      expect(trash.columns[0]?.id).toBe(DEMO_ARCHIVED_COLUMN.id);
+      expect(trash.columns[0]?.cards).toHaveLength(2);
+      expect(
+        trash.cards.find((card) => card.id === DEMO_ARCHIVED_CARDS[0]?.id)
+          ?.commentCount,
+      ).toBe(1);
+
+      // Visitor behaviour: restore one canonical card, permanently
+      // delete the other, archive a card of their own.
+      const restoredId = DEMO_ARCHIVED_CARDS[0]?.id as string;
+      const deletedId = DEMO_ARCHIVED_CARDS[1]?.id as string;
+      expect(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/boards/${legacyBoardId}/cards/${restoredId}/restore`,
+            headers,
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await app.inject({
+            method: "DELETE",
+            url: `/boards/${legacyBoardId}/cards/${deletedId}`,
+            headers,
+          })
+        ).statusCode,
+      ).toBe(204);
+      const snapshot = await boardSnapshot(legacyBoardId);
+      const backlog = snapshot.boardColumns.find(
+        (column) => column.name === "Backlog",
+      );
+      const visitorCard = await app.inject({
+        method: "POST",
+        url: `/boards/${legacyBoardId}/cards`,
+        headers,
+        payload: {
+          title: "Visitor archived idea",
+          columnId: backlog?.id,
+          labels: [],
+        },
+      });
+      const visitorCardId = (visitorCard.json() as { id: string }).id;
+      await app.inject({
+        method: "POST",
+        url: `/boards/${legacyBoardId}/cards/${visitorCardId}/archive`,
+        headers,
+        payload: {},
+      });
+
+      await seedDemoSprint({
+        demoPassword: "flowboard-demo-password",
+        now: new Date(now.getTime() + 4 * DAY),
+      });
+
+      // Canonical archived state is restored, the permanently
+      // deleted canonical card is NOT resurrected, and the
+      // visitor's own archived card is untouched.
+      const after = await getArchived();
+      const afterIds = after.cards.map((card) => card.id);
+      expect(afterIds).toContain(restoredId);
+      expect(afterIds).not.toContain(deletedId);
+      expect(afterIds).toContain(visitorCardId);
+      expect(after.columns[0]?.id).toBe(DEMO_ARCHIVED_COLUMN.id);
+      const active = await boardSnapshot(legacyBoardId);
+      expect(active.boardCards.some(({ card }) => card.id === restoredId)).toBe(
+        false,
+      );
+      expect(
+        active.boardCards.filter(({ card }) =>
+          DEMO_CARDS.some((demo) => demo.id === card.id),
+        ),
+      ).toHaveLength(DEMO_CARDS.length);
     } finally {
       await app.close();
     }

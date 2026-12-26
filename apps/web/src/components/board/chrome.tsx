@@ -3,6 +3,7 @@
 import type React from "react";
 
 import {
+  Archive,
   CalendarClock,
   History,
   LayoutDashboard,
@@ -115,6 +116,7 @@ export function TopBar({
   onNewBoard,
   onInvite,
   onOpenActivity,
+  onOpenArchived,
   onToggleTheme,
   onLogout,
 }: {
@@ -127,6 +129,7 @@ export function TopBar({
   onNewBoard: () => void;
   onInvite: () => void;
   onOpenActivity: () => void;
+  onOpenArchived: () => void;
   onToggleTheme: () => void;
   onLogout: () => void;
 }) {
@@ -222,6 +225,17 @@ export function TopBar({
         >
           <History size={14} aria-hidden="true" />{" "}
           <span className="hidden sm:inline">Activity</span>
+        </button>
+      )}
+      {board && (
+        <button
+          type="button"
+          className="btn btn-soft shrink-0 !px-3.5"
+          aria-label="Open archived items"
+          onClick={onOpenArchived}
+        >
+          <Archive size={14} aria-hidden="true" />{" "}
+          <span className="hidden sm:inline">Archived</span>
         </button>
       )}
       {board?.role === "owner" && (

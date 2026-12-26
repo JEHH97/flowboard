@@ -199,6 +199,8 @@ const cardRecordSchema = z.object({
   commentCount: z.number().int().min(0),
   checklistDone: z.number().int().min(0),
   checklistTotal: z.number().int().min(0),
+  archivedAt: z.union([z.string().datetime(), z.date()]).nullable().optional(),
+  archivedBy: z.string().uuid().nullable().optional(),
 });
 const columnRecordSchema = z.object({
   id: z.string().uuid(),
@@ -206,7 +208,41 @@ const columnRecordSchema = z.object({
   name: z.string(),
   order: z.number(),
   version: z.number().int().min(1),
+  archivedAt: z.union([z.string().datetime(), z.date()]).nullable().optional(),
+  archivedBy: z.string().uuid().nullable().optional(),
 });
+
+/**
+ * Phase 3d archive / trash payloads. The archived list is the board's
+ * trash: individually archived cards (their column is still active)
+ * plus archived columns with the cards they took with them. Counts
+ * let the confirmation copy say exactly what permanent deletion
+ * would lose before anyone confirms it.
+ */
+export const archivedCardRecordSchema = cardRecordSchema.extend({
+  columnName: z.string(),
+  archivedAt: z.string().datetime(),
+  archivedBy: z.string().uuid().nullable(),
+  archivedByName: z.string().max(100).nullable(),
+});
+export type ArchivedCardRecord = z.infer<typeof archivedCardRecordSchema>;
+export const archivedColumnRecordSchema = columnRecordSchema.extend({
+  archivedAt: z.string().datetime(),
+  archivedBy: z.string().uuid().nullable(),
+  archivedByName: z.string().max(100).nullable(),
+  cards: z.array(
+    cardRecordSchema.extend({
+      archivedAt: z.string().datetime().nullable(),
+      archivedBy: z.string().uuid().nullable(),
+    }),
+  ),
+});
+export type ArchivedColumnRecord = z.infer<typeof archivedColumnRecordSchema>;
+export const archivedBoardSchema = z.object({
+  cards: z.array(archivedCardRecordSchema),
+  columns: z.array(archivedColumnRecordSchema),
+});
+export type ArchivedBoard = z.infer<typeof archivedBoardSchema>;
 const labelRecordSchema = z.object({
   id: z.string().uuid(),
   boardId: z.string().uuid(),
@@ -225,10 +261,14 @@ export const activityActionSchema = z.enum([
   "card.updated",
   "card.moved",
   "card.deleted",
+  "card.archived",
+  "card.restored",
   "column.created",
   "column.updated",
   "column.moved",
   "column.deleted",
+  "column.archived",
+  "column.restored",
   "board.updated",
   "label.created",
   "label.deleted",
@@ -342,6 +382,32 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     type: z.literal("card.deleted"),
     cardId: z.string().uuid(),
   }),
+  // Phase 3d (additive, still v2): archiving removes the card from
+  // the active board; restoring carries the full card (exact order
+  // and version after any collision rebalance) so clients reinsert
+  // it incrementally. card.deleted now means permanent deletion
+  // from the trash only.
+  z.object({
+    ...sequenced,
+    type: z.literal("card.archived"),
+    cardId: z.string().uuid(),
+    columnId: z.string().uuid(),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("card.restored"),
+    card: cardRecordSchema,
+    // Full destination ordering, like card.moved: a restore that
+    // collided with a newer sibling may have rebalanced the column.
+    ordering: z.array(
+      z.object({
+        cardId: z.string().uuid(),
+        columnId: z.string().uuid(),
+        order: z.number(),
+        version: z.number().int().min(1),
+      }),
+    ),
+  }),
   z.object({
     ...sequenced,
     type: z.literal("column.created"),
@@ -368,6 +434,27 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     ...sequenced,
     type: z.literal("column.deleted"),
     columnId: z.string().uuid(),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("column.archived"),
+    columnId: z.string().uuid(),
+    cardIds: z.array(z.string().uuid()),
+  }),
+  z.object({
+    ...sequenced,
+    type: z.literal("column.restored"),
+    column: columnRecordSchema,
+    // The column's active cards exactly as they left, so a client
+    // that never held them (joined while archived) restores whole.
+    cards: z.array(cardRecordSchema),
+    ordering: z.array(
+      z.object({
+        columnId: z.string().uuid(),
+        order: z.number(),
+        version: z.number().int().min(1),
+      }),
+    ),
   }),
   z.object({
     ...sequenced,

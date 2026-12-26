@@ -7,7 +7,12 @@ import {
 } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { cards, columns, memberships, users } from "../db/schema.js";
-import { conflict, notFound } from "../errors.js";
+import {
+  archivedCardConflict,
+  archivedColumnConflict,
+  conflict,
+  notFound,
+} from "../errors.js";
 import {
   authenticate,
   parseBody,
@@ -25,6 +30,7 @@ import {
   publishMutationWithActivity,
   recordActivity,
 } from "../services/activity.js";
+import { deleteCardPermanently } from "../services/archive.js";
 import { allocateBoardSeq, type RealtimeHub } from "../services/realtime.js";
 
 async function assertAssignee(
@@ -67,7 +73,11 @@ export function registerCardRoutes(
     await requireRole(actor, boardId, "create");
     const { card, seq, activity } = await db.transaction(async (tx) => {
       const [column] = await tx
-        .select({ id: columns.id, name: columns.name })
+        .select({
+          id: columns.id,
+          name: columns.name,
+          archivedAt: columns.archivedAt,
+        })
         .from(columns)
         .where(
           and(eq(columns.id, parsed.columnId), eq(columns.boardId, boardId)),
@@ -75,6 +85,7 @@ export function registerCardRoutes(
         .limit(1)
         .for("update");
       if (!column) throw notFound("Column not found");
+      if (column.archivedAt) throw archivedColumnConflict();
       await assertAssignee(tx, boardId, parsed.assigneeId);
       const labelIds = await resolveLabelIds(tx, boardId, parsed.labels);
       const [created] = await tx
@@ -143,6 +154,8 @@ export function registerCardRoutes(
           dueDate: cards.dueDate,
           columnId: cards.columnId,
           columnName: columns.name,
+          archivedAt: cards.archivedAt,
+          columnArchivedAt: columns.archivedAt,
         })
         .from(cards)
         .innerJoin(columns, eq(cards.columnId, columns.id))
@@ -150,6 +163,8 @@ export function registerCardRoutes(
         .limit(1)
         .for("update");
       if (!existing) throw notFound("Card not found");
+      if (existing.archivedAt || existing.columnArchivedAt)
+        throw archivedCardConflict();
       if (parsed.version !== undefined && parsed.version !== existing.version)
         throw conflict("Card changed elsewhere. Reopen it to see the latest.");
       await assertAssignee(tx, boardId, parsed.assigneeId);
@@ -229,6 +244,9 @@ export function registerCardRoutes(
     return updated;
   });
 
+  // Permanent deletion only: active cards answer 409 (archive
+  // first), archived cards are deleted for good with their comments
+  // and checklist, and card.deleted is the event/activity for it.
   app.delete(
     "/boards/:boardId/cards/:cardId",
     authenticate,
@@ -239,39 +257,11 @@ export function registerCardRoutes(
       };
       const actor = userId(request);
       await requireRole(actor, boardId, "delete");
-      const { seq, activity } = await db.transaction(async (tx) => {
-        const [existing] = await tx
-          .select({
-            id: cards.id,
-            title: cards.title,
-            columnId: cards.columnId,
-            columnName: columns.name,
-          })
-          .from(cards)
-          .innerJoin(columns, eq(cards.columnId, columns.id))
-          .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
-          .limit(1)
-          .for("update");
-        if (!existing) throw notFound("Card not found");
-        await tx.delete(cards).where(eq(cards.id, cardId));
-        const seq = await allocateBoardSeq(tx, boardId, 2);
-        if (seq === null) throw notFound("Board not found");
-        // Snapshot title/column now: the row is gone, the history is not.
-        const activity = await recordActivity(tx, {
-          boardId,
-          actorId: actor,
-          entityType: "card",
-          entityId: existing.id,
-          action: "card.deleted",
-          metadata: {
-            title: existing.title,
-            columnId: existing.columnId,
-            columnName: existing.columnName,
-          },
-          seq: seq + 1,
-        });
-        return { seq, activity };
-      });
+      const { seq, activity } = await deleteCardPermanently(
+        boardId,
+        cardId,
+        actor,
+      );
       await publishMutationWithActivity(
         realtime,
         boardId,

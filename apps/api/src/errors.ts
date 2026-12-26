@@ -22,6 +22,11 @@ export const notFound = (message: string) =>
   new ApiError(404, "NOT_FOUND", message);
 export const conflict = (message: string) =>
   new ApiError(409, "CONFLICT", message);
+/** Phase 3d: archived content is read-only until restored. */
+export const archivedCardConflict = () =>
+  conflict("This card is archived. Restore it before making changes.");
+export const archivedColumnConflict = () =>
+  conflict("This column is archived. Restore it before making changes.");
 
 interface ErrorBody {
   error: string;

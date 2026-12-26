@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   orderBetween,
   type ActivityEntry,
@@ -15,7 +15,13 @@ import {
   checklistItems,
   columns,
 } from "../db/schema.js";
-import { badRequest, conflict, notFound } from "../errors.js";
+import {
+  archivedCardConflict,
+  archivedColumnConflict,
+  badRequest,
+  conflict,
+  notFound,
+} from "../errors.js";
 import { recordActivity } from "./activity.js";
 import { allocateBoardSeq } from "./realtime.js";
 
@@ -106,7 +112,9 @@ export async function nextCardOrder(
   const [row] = await executor
     .select({ max: sql<number | null>`max(${cards.order})` })
     .from(cards)
-    .where(eq(cards.columnId, columnId));
+    // Archived cards keep their order for restore; new cards append
+    // after the active tail (a restore collision is absorbed then).
+    .where(and(eq(cards.columnId, columnId), isNull(cards.archivedAt)));
   return (row?.max ?? 0) + 1024;
 }
 
@@ -117,7 +125,7 @@ export async function nextColumnOrder(
   const [row] = await executor
     .select({ max: sql<number | null>`max(${columns.order})` })
     .from(columns)
-    .where(eq(columns.boardId, boardId));
+    .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)));
   return (row?.max ?? 0) + 1024;
 }
 
@@ -183,24 +191,38 @@ export async function moveCard(
 ): Promise<MoveCardResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ columnId: cards.columnId, title: cards.title })
+      .select({
+        columnId: cards.columnId,
+        title: cards.title,
+        archivedAt: cards.archivedAt,
+      })
       .from(cards)
       .innerJoin(columns, eq(cards.columnId, columns.id))
       .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
       .limit(1);
     if (!existing) throw notFound("Card not found");
+    if (existing.archivedAt) throw archivedCardConflict();
 
     // Lock source and destination columns in id order to serialize moves
     // and avoid deadlocks between opposite-direction moves.
     const columnIds = [...new Set([existing.columnId, input.columnId])].sort();
     const locked = await tx
-      .select({ id: columns.id, name: columns.name })
+      .select({
+        id: columns.id,
+        name: columns.name,
+        archivedAt: columns.archivedAt,
+      })
       .from(columns)
       .where(and(eq(columns.boardId, boardId), inArray(columns.id, columnIds)))
       .orderBy(asc(columns.id))
       .for("update");
-    if (!locked.some((column) => column.id === input.columnId))
-      throw notFound("Column not found");
+    const destinationColumn = locked.find(
+      (column) => column.id === input.columnId,
+    );
+    if (!destinationColumn) throw notFound("Column not found");
+    if (destinationColumn.archivedAt) throw archivedColumnConflict();
+    if (locked.some((column) => column.archivedAt))
+      throw archivedColumnConflict();
 
     const [card] = await tx
       .select()
@@ -209,6 +231,7 @@ export async function moveCard(
       .limit(1)
       .for("update");
     if (!card) throw notFound("Card not found");
+    if (card.archivedAt) throw archivedCardConflict();
     if (card.version !== input.version)
       throw conflict("Card was modified by someone else; reload the board");
 
@@ -216,7 +239,9 @@ export async function moveCard(
       await tx
         .select({ id: cards.id, order: cards.order })
         .from(cards)
-        .where(eq(cards.columnId, input.columnId))
+        .where(
+          and(eq(cards.columnId, input.columnId), isNull(cards.archivedAt)),
+        )
         .orderBy(asc(cards.order), asc(cards.id))
     ).filter((item) => item.id !== cardId);
 
@@ -273,7 +298,9 @@ export async function moveCard(
           version: cards.version,
         })
         .from(cards)
-        .where(eq(cards.columnId, input.columnId))
+        .where(
+          and(eq(cards.columnId, input.columnId), isNull(cards.archivedAt)),
+        )
         .orderBy(asc(cards.order), asc(cards.id))
     ).map((row) => ({ ...row }));
     const seq = await allocateBoardSeq(tx, boardId, 2);
@@ -329,6 +356,7 @@ export async function moveColumn(
       .limit(1)
       .for("update");
     if (!column) throw notFound("Column not found");
+    if (column.archivedAt) throw archivedColumnConflict();
     if (column.version !== input.version)
       throw conflict("Column was modified by someone else; reload the board");
 
@@ -336,7 +364,7 @@ export async function moveColumn(
       await tx
         .select({ id: columns.id, order: columns.order })
         .from(columns)
-        .where(eq(columns.boardId, boardId))
+        .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
         .orderBy(asc(columns.order), asc(columns.id))
     ).filter((item) => item.id !== columnId);
 
@@ -380,7 +408,7 @@ export async function moveColumn(
           version: columns.version,
         })
         .from(columns)
-        .where(eq(columns.boardId, boardId))
+        .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
         .orderBy(asc(columns.order), asc(columns.id))
     ).map((row) => ({ ...row }));
     const seq = await allocateBoardSeq(tx, boardId, 2);

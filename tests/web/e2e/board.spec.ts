@@ -10,7 +10,25 @@ async function enterDemo(page: Page) {
   });
 }
 
-test("demo, ghost column, composer, sync, filters, delete undo, themes", async ({
+/** Permanent deletion only happens from the trash: archive, then delete. */
+async function purge(
+  page: Page,
+  boardId: string,
+  cookieHeader: string,
+  kind: "cards" | "columns",
+  id: string,
+) {
+  await page.request.post(
+    `http://localhost:3001/api/boards/${boardId}/${kind}/${id}/archive`,
+    { headers: { cookie: cookieHeader }, data: {} },
+  );
+  await page.request.delete(
+    `http://localhost:3001/api/boards/${boardId}/${kind}/${id}`,
+    { headers: { cookie: cookieHeader } },
+  );
+}
+
+test("demo, ghost column, composer, sync, filters, archive undo, themes", async ({
   browser,
   page,
 }) => {
@@ -56,10 +74,7 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   };
   for (const column of boardData.columns) {
     if (column.name === columnName) {
-      await page.request.delete(
-        `http://localhost:3001/api/boards/${demoBoard.id}/columns/${column.id}`,
-        { headers: { cookie: cookieHeader } },
-      );
+      await purge(page, demoBoard.id, cookieHeader, "columns", column.id);
       continue;
     }
     for (const card of column.cards) {
@@ -68,13 +83,30 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
         card.title.startsWith("Review onboarding ") ||
         card.title === "Launch with confidence"
       ) {
-        await page.request.delete(
-          `http://localhost:3001/api/boards/${demoBoard.id}/cards/${card.id}`,
-          { headers: { cookie: cookieHeader } },
-        );
+        await purge(page, demoBoard.id, cookieHeader, "cards", card.id);
       }
     }
   }
+  const archivedData = (await (
+    await page.request.get(
+      `http://localhost:3001/api/boards/${demoBoard.id}/archived`,
+      { headers: { cookie: cookieHeader } },
+    )
+  ).json()) as {
+    cards: Array<{ id: string; title: string }>;
+    columns: Array<{ id: string; name: string }>;
+  };
+  for (const column of archivedData.columns)
+    if (column.name === columnName)
+      await purge(page, demoBoard.id, cookieHeader, "columns", column.id);
+  for (const card of archivedData.cards)
+    if (
+      card.title === cardTitle ||
+      card.title === "Keyboard probe" ||
+      card.title === "Resync probe" ||
+      card.title === "Launch with confidence"
+    )
+      await purge(page, demoBoard.id, cookieHeader, "cards", card.id);
   await page.reload();
   await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
     timeout: 30000,
@@ -234,17 +266,17 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
       .getByText("Due Dec 31"),
   ).toBeVisible();
 
-  // Delete the column with confirmation, then undo from the toast.
+  // Archive the column with confirmation, then undo from the toast.
   await page
     .getByRole("button", { name: `Column options for ${columnName}` })
     .click();
-  await page.getByRole("menuitem", { name: "Delete column" }).click();
+  await page.getByRole("menuitem", { name: "Archive column" }).click();
   const confirm = page.getByRole("dialog", {
-    name: `Delete “${columnName}”?`,
+    name: `Archive “${columnName}”?`,
   });
   await expect(confirm).toBeVisible();
   await expect(confirm.getByText(/1 card/)).toBeVisible();
-  await confirm.getByRole("button", { name: "Delete column" }).click();
+  await confirm.getByRole("button", { name: "Archive column" }).click();
   await expect(page.getByRole("heading", { name: columnName })).toBeHidden({
     timeout: 15000,
   });
@@ -292,31 +324,86 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
       "Open card: Launch with confidence",
     ]);
 
-  // A card inside its undo window must not resurrect when a realtime
-  // event reloads the board, and Undo must still restore it.
+  // Archiving is immediate on the server: the second context sees
+  // the card leave live, and Undo restores it for both.
   await page.getByRole("button", { name: "Open card: Keyboard probe" }).click();
-  await page.getByRole("button", { name: /Delete card/ }).click();
+  await page.getByRole("button", { name: /Archive card/ }).click();
   await expect(
     page.getByRole("button", { name: "Open card: Keyboard probe" }),
   ).toHaveCount(0);
-  await second
-    .getByRole("button", { name: `Add card to ${columnName}` })
-    .click();
-  await second
-    .getByLabel(`New card title in ${columnName}`)
-    .fill("Resync probe");
-  await second.keyboard.press("Enter");
-  await expect(page.getByText("Resync probe")).toBeVisible({
-    timeout: 15000,
-  });
-  await page.waitForTimeout(1000);
   await expect(
-    page.getByRole("button", { name: "Open card: Keyboard probe" }),
-  ).toHaveCount(0);
+    second.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toHaveCount(0, { timeout: 15000 });
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(
     page.getByRole("button", { name: "Open card: Keyboard probe" }),
   ).toBeVisible({ timeout: 15000 });
+  await expect(
+    second.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toBeVisible({ timeout: 15000 });
+
+  // Archive again from the card menu, then restore from the trash
+  // drawer in the second context; the first sees it return live.
+  await page.getByRole("button", { name: "Open card: Keyboard probe" }).hover();
+  await page
+    .getByRole("button", { name: "Card options for Keyboard probe" })
+    .click();
+  await page.getByRole("menuitem", { name: "Archive card" }).click();
+  await expect(
+    second.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toHaveCount(0, { timeout: 15000 });
+  await second.getByRole("button", { name: "Open archived items" }).click();
+  const trash = second.getByRole("dialog", {
+    name: `Archived items on ${DEMO_BOARD}`,
+  });
+  await expect(trash).toBeVisible();
+  // The canonical Sprint 23 column waits in the demo trash.
+  await expect(trash.getByText("Sprint 23")).toBeVisible({ timeout: 15000 });
+  await trash.getByLabel("Search archived items").fill("Keyboard probe");
+  await expect(trash.getByText("Keyboard probe")).toBeVisible();
+  await trash
+    .getByRole("button", { name: "Restore card Keyboard probe" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(trash.getByText("No archived items match")).toBeVisible({
+    timeout: 15000,
+  });
+  await trash.getByLabel("Search archived items").fill("");
+  await second.keyboard.press("Escape");
+  await expect(trash).toBeHidden();
+
+  // Archive the whole column and restore it from the trash: cards
+  // come back exactly as they left, live in both contexts.
+  await page
+    .getByRole("button", { name: `Column options for ${columnName}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Archive column" }).click();
+  const archiveConfirm = page.getByRole("dialog", {
+    name: `Archive “${columnName}”?`,
+  });
+  await archiveConfirm.getByRole("button", { name: "Archive column" }).click();
+  await expect(second.getByRole("heading", { name: columnName })).toBeHidden({
+    timeout: 15000,
+  });
+  await second.getByRole("button", { name: "Open archived items" }).click();
+  await expect(trash).toBeVisible();
+  await trash.getByLabel("Search archived items").fill(columnName);
+  await trash
+    .getByRole("button", { name: `Restore column ${columnName}` })
+    .click();
+  await expect(page.getByRole("heading", { name: columnName })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("button", { name: "Open card: Launch with confidence" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open card: Keyboard probe" }),
+  ).toBeVisible();
+  await second.keyboard.press("Escape");
+  await expect(trash).toBeHidden();
 
   // Leave the shared demo pristine: remove the e2e column and label.
   const cleanupCookies = await page.context().cookies("http://localhost:3001");
@@ -332,10 +419,7 @@ test("demo, ghost column, composer, sync, filters, delete undo, themes", async (
   };
   for (const column of finalBoard.columns) {
     if (column.name === columnName)
-      await page.request.delete(
-        `http://localhost:3001/api/boards/${demoBoard.id}/columns/${column.id}`,
-        { headers: { cookie: cleanupHeader } },
-      );
+      await purge(page, demoBoard.id, cleanupHeader, "columns", column.id);
   }
   const finalLabels = (await (
     await page.request.get(
@@ -438,10 +522,7 @@ test("activity panel updates live across contexts and filters per card", async (
   for (const column of boardData.columns)
     for (const card of column.cards)
       if (card.title === probeTitle)
-        await page.request.delete(
-          `http://localhost:3001/api/boards/${demoBoard.id}/cards/${card.id}`,
-          { headers: { cookie: cookieHeader } },
-        );
+        await purge(page, demoBoard.id, cookieHeader, "cards", card.id);
   await second.close();
 });
 

@@ -21,6 +21,7 @@ try {
       `(${result.initialized ? "seeded" : "refreshed"}, ` +
       `${result.columns} columns, ${result.cards} cards, ` +
       `${result.comments} comments, ${result.checklistItems} checklist items, ` +
+      `${result.archivedCards} archived cards in ${result.archivedColumns} archived columns, ` +
       `${result.labels} labels, ${result.members} members).`,
   );
 } finally {

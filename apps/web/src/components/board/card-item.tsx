@@ -1,13 +1,16 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   AlignLeft,
+  Archive,
   CalendarDays,
   CheckCircle2,
   ListChecks,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
 } from "lucide-react";
 import Avatar from "./avatar";
@@ -178,7 +181,9 @@ export default function CardItem({
   readOnly,
   dragDisabled,
   isNew,
+  isLeaving,
   onOpen,
+  onArchive,
 }: {
   card: Card;
   columnId: string;
@@ -187,7 +192,9 @@ export default function CardItem({
   readOnly: boolean;
   dragDisabled?: boolean;
   isNew?: boolean;
+  isLeaving?: boolean;
   onOpen: (card: Card) => void;
+  onArchive: (card: Card) => void;
 }) {
   const {
     attributes,
@@ -201,6 +208,24 @@ export default function CardItem({
     data: { type: "card", card, columnId },
     disabled: readOnly || dragDisabled,
   });
+  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  function toggleMenu() {
+    if (menu) {
+      setMenu(null);
+      return;
+    }
+    // Fixed positioning: the column body scrolls and clips, so an
+    // absolutely positioned menu would be cut off at its edges.
+    const rect = menuButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenu({
+      top: Math.min(rect.bottom + 6, window.innerHeight - 120),
+      left: Math.max(8, Math.min(rect.right - 176, window.innerWidth - 184)),
+    });
+  }
+
   return (
     <article
       ref={setNodeRef}
@@ -210,7 +235,7 @@ export default function CardItem({
       }}
       className={`group relative touch-none ${isDragging ? "opacity-35" : ""} ${
         isNew ? "animate-card-in" : ""
-      }`}
+      } ${isLeaving ? "pointer-events-none opacity-0 transition-opacity duration-200" : ""}`}
       aria-label={`Open card: ${card.title}`}
       {...attributes}
       {...listeners}
@@ -229,18 +254,75 @@ export default function CardItem({
       }}
     >
       <CardFace card={card} labels={labels} members={members} />
-      <button
-        type="button"
-        aria-label={`Edit card: ${card.title}`}
-        className="icon-btn absolute top-2 right-2 h-7 w-7 bg-raised opacity-0 shadow-card transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:group-hover/card:opacity-100"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpen(card);
-        }}
-      >
-        <Pencil size={13} aria-hidden="true" />
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          ref={menuButtonRef}
+          aria-label={`Card options for ${card.title}`}
+          aria-haspopup="menu"
+          aria-expanded={menu !== null}
+          className="icon-btn absolute top-2 right-2 h-7 w-7 bg-raised opacity-0 shadow-card transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-70"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleMenu();
+          }}
+        >
+          <MoreHorizontal size={14} aria-hidden="true" />
+        </button>
+      )}
+      {menu && (
+        <>
+          <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="fixed inset-0 z-40 cursor-default"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMenu(null);
+            }}
+          />
+          <div
+            role="menu"
+            aria-label={`Actions for ${card.title}`}
+            className="animate-pop-in fixed z-50 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+            style={{ top: menu.top, left: menu.left }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setMenu(null);
+                menuButtonRef.current?.focus();
+              }
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
+              onClick={() => {
+                setMenu(null);
+                onOpen(card);
+              }}
+            >
+              <Pencil size={14} aria-hidden="true" /> Open card
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
+              onClick={() => {
+                setMenu(null);
+                onArchive(card);
+              }}
+            >
+              <Archive size={14} aria-hidden="true" /> Archive card
+            </button>
+          </div>
+        </>
+      )}
     </article>
   );
 }

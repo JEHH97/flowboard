@@ -9,11 +9,11 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  Archive,
   GripVertical,
   MoreHorizontal,
   Pencil,
   Plus,
-  Trash2,
   X,
 } from "lucide-react";
 import CardItem from "./card-item";
@@ -40,10 +40,12 @@ export default function BoardColumn({
   isNew,
   isLeaving,
   newCardId,
+  leavingCardIds,
   onOpenCard,
+  onArchiveCard,
   onCreateCard,
   onRename,
-  onDeleteRequest,
+  onArchiveRequest,
 }: {
   column: Column;
   index: number;
@@ -56,10 +58,12 @@ export default function BoardColumn({
   isNew?: boolean;
   isLeaving?: boolean;
   newCardId?: string | null;
+  leavingCardIds?: Set<string>;
   onOpenCard: (card: Card) => void;
+  onArchiveCard: (card: Card) => void;
   onCreateCard: (column: Column, title: string) => Promise<void>;
   onRename: (column: Column, name: string) => Promise<void>;
-  onDeleteRequest: (column: Column) => void;
+  onArchiveRequest: (column: Column) => void;
 }) {
   const {
     attributes,
@@ -242,13 +246,13 @@ export default function BoardColumn({
                   <button
                     type="button"
                     role="menuitem"
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-danger transition hover:bg-danger-soft"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
                     onClick={() => {
                       setMenuOpen(false);
-                      onDeleteRequest(column);
+                      onArchiveRequest(column);
                     }}
                   >
-                    <Trash2 size={14} aria-hidden="true" /> Delete column
+                    <Archive size={14} aria-hidden="true" /> Archive column
                   </button>
                 </div>
               </>
@@ -277,7 +281,9 @@ export default function BoardColumn({
               readOnly={readOnly}
               dragDisabled={dragDisabled || movingIds?.has(card.id)}
               isNew={card.id === newCardId}
+              isLeaving={leavingCardIds?.has(card.id)}
               onOpen={onOpenCard}
+              onArchive={onArchiveCard}
             />
           ))}
           {column.cards.length === 0 && (

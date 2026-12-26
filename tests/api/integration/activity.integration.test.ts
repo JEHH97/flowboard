@@ -170,10 +170,24 @@ suite("board activity (phase 3a)", () => {
       url: `/boards/${boardId}/labels/${labelId}`,
       headers: { cookie: owner.cookie },
     });
+    // Permanent deletion only happens from the trash (Phase 3d):
+    // archive first, then delete for good.
+    await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards/${cardBody.id}/archive`,
+      headers: { cookie: owner.cookie },
+      payload: {},
+    });
     await app.inject({
       method: "DELETE",
       url: `/boards/${boardId}/cards/${cardBody.id}`,
       headers: { cookie: owner.cookie },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/columns/${columnId}/archive`,
+      headers: { cookie: owner.cookie },
+      payload: {},
     });
     await app.inject({
       method: "DELETE",
@@ -184,7 +198,9 @@ suite("board activity (phase 3a)", () => {
     const page = await activity(owner.cookie, boardId, "?limit=100");
     expect(page.items.map((item) => item.action)).toEqual([
       "column.deleted",
+      "column.archived",
       "card.deleted",
+      "card.archived",
       "label.deleted",
       "board.updated",
       "column.moved",
@@ -233,6 +249,7 @@ suite("board activity (phase 3a)", () => {
     );
     expect(cardPage.items.map((item) => item.action)).toEqual([
       "card.deleted",
+      "card.archived",
       "card.moved",
       "card.updated",
       "card.created",

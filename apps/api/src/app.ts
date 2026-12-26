@@ -11,6 +11,7 @@ import { loadConfig, type ApiConfig } from "./config.js";
 import { db } from "./db/index.js";
 import { ApiError, errorHandler, notFoundHandler } from "./errors.js";
 import { loggerOptions } from "./logger.js";
+import { registerArchiveRoutes } from "./routes/archive.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBoardRoutes } from "./routes/boards.js";
 import { registerCardRoutes } from "./routes/cards.js";
@@ -155,6 +156,7 @@ export async function buildApp(
 
   registerAuthRoutes(app, config);
   registerBoardRoutes(app, realtime);
+  registerArchiveRoutes(app, realtime);
   registerColumnRoutes(app, realtime);
   registerCardRoutes(app, realtime);
   registerCommentRoutes(app, realtime);
