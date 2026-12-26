@@ -6,8 +6,7 @@ maintainer decides the version, tags, and only then do images publish.
 
 ## Choosing the version
 
-Existing tags are `v1.0.0` and `v1.0.1`; every `package.json` still
-says `1.0.0`. Since `v1.0.1` the app gained a redesign, scalable
+Tags before this release were `v1.0.0` and `v1.0.1`. Since `v1.0.1` the app gained a redesign, scalable
 realtime, activity, comments, checklists, archive, templates and
 automations — and a few breaking changes:
 
@@ -18,11 +17,9 @@ automations — and a few breaking changes:
 - Access tokens minted before Phase 4 are rejected once (clients
   refresh transparently into session-bound tokens).
 
-**Proposed next version: `v2.0.0`.** A minor bump (`v1.1.0`, floated
-earlier) would undersell two breaking surfaces and six feature areas;
-semver reserves major for exactly this. If continuity with the 1.x
-line matters more, `v1.1.0` is the fallback — but pick one and use it
-everywhere below.
+**Chosen version: `v2.0.0`** (2026-12-25). A minor bump (`v1.1.0`,
+floated earlier) would undersell two breaking surfaces and six
+feature areas; semver reserves major for exactly this.
 
 ## Cutting the release (maintainer)
 

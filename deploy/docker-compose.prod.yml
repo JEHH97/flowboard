@@ -40,7 +40,7 @@ services:
       - flowboard
 
   api:
-    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v1.0.1}
+    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v2.0.0}
     restart: unless-stopped
     logging: *default-logging
     environment:
@@ -116,7 +116,7 @@ services:
       - flowboard
 
   web:
-    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v1.0.1}
+    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v2.0.0}
     restart: unless-stopped
     logging: *default-logging
     environment:

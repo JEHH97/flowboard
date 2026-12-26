@@ -6,12 +6,12 @@ Flowboard publishes two prebuilt images to GitHub Container Registry (GHCR):
 - `ghcr.io/jehh97/flowboard-web`
 
 The API and web images are built for `linux/amd64`. A release tag such as
-`v1.0.1` publishes
+`v2.0.0` publishes
 the version tag and `sha-<short-commit>`; manual workflow runs publish only the
 commit tag. There is no floating `latest` tag. The workflow scans each local
 image for vulnerabilities and secrets before publishing: fixable CRITICAL
 findings block release, and HIGH findings are reported. Pin both services to the
-same release with `FLOWBOARD_VERSION` (default `v1.0.1`) for reproducible
+same release with `FLOWBOARD_VERSION` (default `v2.0.0`) for reproducible
 upgrades. No secrets are included in image layers, build
 arguments, or the published image configuration; credentials are supplied only
 when the containers start.
@@ -69,7 +69,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 
 | Variable                                            | Purpose                                                                                                                                                  |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v1.0.1`.                                                                                                          |
+| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v2.0.0`.                                                                                                          |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL account and database; database data persists in a named volume.                                                                               |
 | `JWT_SECRET`, `REFRESH_TOKEN_SECRET`                | Independent API signing keys.                                                                                                                            |
 | `WEB_ORIGIN`                                        | Exact public web origin including scheme, with no trailing slash; used for CORS and WebSocket origin checks.                                             |
