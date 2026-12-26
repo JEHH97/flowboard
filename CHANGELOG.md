@@ -7,6 +7,8 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-25
+
 ### Added
 
 - **Member management:** the Share dialog is now a member panel —
