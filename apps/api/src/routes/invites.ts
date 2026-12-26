@@ -11,6 +11,7 @@ import {
   parseBody,
   requireRole,
   userId,
+  verifyAccessSession,
 } from "../http/helpers.js";
 import { sha256 } from "../services/tokens.js";
 import {
@@ -49,7 +50,7 @@ export function registerInviteRoutes(
     const { token } = request.params as { token: string };
     if (token.length > 128) throw badRequest("Invalid invitation");
     try {
-      await request.jwtVerify();
+      await verifyAccessSession(request);
     } catch {
       // Anonymous invitee is the normal first step, not a console 401.
       // With a refresh cookie, answer 401 so the client refreshes first.
