@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { request } from "./api";
 import { ConfirmDialog } from "./dialogs";
+import { useFocusTrap } from "./focus-trap";
 import type { BoardLabel } from "./types";
 
 /** Accent-insensitive, case-insensitive folding for search. */
@@ -105,6 +106,8 @@ export default function ArchivedPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef, open);
   const requestSeq = useRef(0);
 
   const fetchArchived = useCallback(async () => {
@@ -236,6 +239,7 @@ export default function ArchivedPanel({
         onClick={onClose}
       />
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Archived items on ${boardName}`}

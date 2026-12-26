@@ -233,7 +233,7 @@ export default function CardItem({
         transform: CSS.Transform.toString(transform),
         transition,
       }}
-      className={`group relative touch-none ${isDragging ? "opacity-35" : ""} ${
+      className={`group relative touch-manipulation ${isDragging ? "opacity-35" : ""} ${
         isNew ? "animate-card-in" : ""
       } ${isLeaving ? "pointer-events-none opacity-0 transition-opacity duration-200" : ""}`}
       aria-label={`Open card: ${card.title}`}
