@@ -73,6 +73,7 @@ const cards = Array.from({ length: targetCards }, (_, i) => ({
 // single-board test, so seed through repeated card creation in batches
 // when target exceeds the import cap.
 let board;
+let seedColumnId;
 if (targetCards <= 2000) {
   const imported = await call("/boards/import", {
     method: "POST",
@@ -98,6 +99,7 @@ if (targetCards <= 2000) {
   board = created.body;
   const loaded = await call(`/boards/${board.id}`);
   const columnId = loaded.body.columns[0].id;
+  seedColumnId = columnId;
   for (let start = 0; start < targetCards; start += 100) {
     await Promise.all(
       cards.slice(start, start + 100).map((card) =>
@@ -155,11 +157,16 @@ await Promise.all(
   }),
 );
 const loadedBoard = await call(`/boards/${board.id}`);
+if (loadedBoard.status >= 400)
+  throw new Error(
+    `snapshot failed: ${loadedBoard.status} ${JSON.stringify(loadedBoard.body).slice(0, 200)}`,
+  );
+const fanoutColumnId = seedColumnId ?? loadedBoard.body.columns[0].id;
 fanoutStart.value = performance.now();
 await call(`/boards/${board.id}/cards`, {
   method: "POST",
   body: JSON.stringify({
-    columnId: loadedBoard.body.columns[0].id,
+    columnId: fanoutColumnId,
     title: "Fanout probe",
   }),
 });
@@ -180,7 +187,7 @@ for (let i = 0; i < totalMutations; i += 1) {
   const result = await call(`/boards/${board.id}/cards`, {
     method: "POST",
     body: JSON.stringify({
-      columnId: loadedBoard.body.columns[0].id,
+      columnId: fanoutColumnId,
       title: `Mutation ${i}`,
     }),
   });

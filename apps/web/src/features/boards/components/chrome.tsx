@@ -162,7 +162,7 @@ export function TopBar({
   const toggleTheme = onToggleTheme;
   const logout = onLogout;
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:px-6">
+    <header className="scrollbar-thin sticky top-0 z-30 flex items-center gap-2 overflow-x-auto border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:gap-3 sm:px-6">
       <span className="md:hidden">
         <LogoMark size={32} />
       </span>
@@ -193,7 +193,7 @@ export function TopBar({
           <Plus size={16} />
         </button>
       </nav>
-      <div className="hidden min-w-0 flex-1 items-center gap-2 text-sm text-muted md:flex">
+      <div className="hidden min-w-0 flex-1 items-center gap-2 text-sm text-muted 2xl:flex">
         <span>{t("Boards")}</span>
         <span aria-hidden="true">/</span>
         <strong className="truncate text-ink">
@@ -222,7 +222,7 @@ export function TopBar({
         </span>
       </span>
       <div
-        className="hidden -space-x-2 sm:flex"
+        className="hidden -space-x-2 2xl:flex"
         aria-label={`Active viewers: ${activeViewers.map((v) => v.displayName).join(", ")}`}
       >
         {activeViewers.slice(0, 4).map((viewer) => (
@@ -247,7 +247,7 @@ export function TopBar({
           onClick={onOpenActivity}
         >
           <History size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">{t("Activity")}</span>
+          <span className="hidden 2xl:inline">{t("Activity")}</span>
         </button>
       )}
       {board && (
@@ -258,7 +258,7 @@ export function TopBar({
           onClick={onOpenArchived}
         >
           <Archive size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">{t("Archived")}</span>
+          <span className="hidden 2xl:inline">{t("Archived")}</span>
         </button>
       )}
       {board && (
@@ -269,7 +269,7 @@ export function TopBar({
           onClick={onOpenAutomations}
         >
           <Zap size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">{t("Automations")}</span>
+          <span className="hidden 2xl:inline">{t("Automations")}</span>
         </button>
       )}
       {board && (
@@ -286,7 +286,7 @@ export function TopBar({
           onClick={() => setInviteOpen(true)}
         >
           <Share2 size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">
+          <span className="hidden 2xl:inline">
             {board.role === "owner" ? t("Share") : t("Members")}
           </span>
         </button>

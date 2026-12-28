@@ -24,6 +24,8 @@ export interface ApiConfig {
   /** Fail startup instead of degrading when Redis is unreachable. */
   redisRequired: boolean;
   metricsEnabled: boolean;
+  /** Global per-IP request ceiling per minute (load tests raise it). */
+  rateLimitMax: number;
   activityRetentionDays: number | null;
   eventLogRetentionHours: number;
   webhooksEnabled: boolean;
@@ -212,6 +214,7 @@ export function loadConfig(
     redisUrl,
     redisRequired,
     metricsEnabled: env.METRICS_ENABLED === "true",
+    rateLimitMax: Math.max(1, Number(env.RATE_LIMIT_MAX ?? 600) || 600),
     activityRetentionDays: env.ACTIVITY_RETENTION_DAYS
       ? Number(env.ACTIVITY_RETENTION_DAYS)
       : null,

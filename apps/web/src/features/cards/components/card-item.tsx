@@ -102,7 +102,7 @@ export function CardFace({
         checklistTotal > 0 ||
         (card.attachmentCount ?? 0) > 0 ||
         (card.openBlockerCount ?? 0) > 0) && (
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
           {card.description && (
             <span
               className="inline-flex items-center gap-1 text-xs text-muted"
@@ -174,14 +174,14 @@ export function CardFace({
           )}
           {due && (
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${DUE_TONES[due.tone]}`}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${DUE_TONES[due.tone]}`}
             >
               <CalendarDays size={12} aria-hidden="true" />
               {due.label}
             </span>
           )}
           {assignee && (
-            <span className="ml-auto">
+            <span className="ml-auto shrink-0">
               <Avatar
                 name={assignee.displayName}
                 seed={assignee.id}

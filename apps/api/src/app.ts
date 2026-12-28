@@ -141,7 +141,10 @@ export async function buildApp(
   // Generous global ceiling: a realtime board legitimately makes several
   // requests per remote event and per client, and demo visitors may share
   // an IP. Credential endpoints keep their own strict limit (10/5min).
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  await app.register(rateLimit, {
+    max: config.rateLimitMax,
+    timeWindow: "1 minute",
+  });
   await app.register(websocket);
 
   // Realtime hub: in-memory single-instance by default, Redis pub/sub +
