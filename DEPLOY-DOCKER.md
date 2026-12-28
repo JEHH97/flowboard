@@ -7,8 +7,10 @@ Flowboard publishes two prebuilt images to GitHub Container Registry (GHCR):
 
 The API and web images are built for `linux/amd64`. A release tag such as
 `v2.1.0` publishes
-the version tag and `sha-<short-commit>`; manual workflow runs publish only the
-commit tag. There is no floating `latest` tag. The workflow scans each local
+the version tag and `sha-<short-commit>`, and moves `latest` to that
+release: `latest` always tracks the newest stable release, while
+pre-releases and manual branch runs (which publish only the commit tag)
+never move it. The workflow scans each local
 image for vulnerabilities and secrets before publishing: fixable CRITICAL
 findings block release, and HIGH findings are reported. Pin both services to the
 same release with `FLOWBOARD_VERSION` (default `v2.1.0`) for reproducible
