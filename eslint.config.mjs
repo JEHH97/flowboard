@@ -10,6 +10,7 @@ export default tseslint.config(
       "**/coverage/**",
       "playwright-report/**",
       "test-results/**",
+      ".local-artifacts/**",
       "apps/web/next-env.d.ts",
       "**/*.tsbuildinfo",
     ],
