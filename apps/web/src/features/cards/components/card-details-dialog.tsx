@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Archive, X } from "lucide-react";
+import { Archive, LayoutTemplate, X } from "lucide-react";
 import {
   toDateInputValue,
   type ActivityEntry,
   type AutomationEffect,
+  type ChecklistState,
 } from "@flowboard/shared";
+import { request } from "../../../shared/lib/board-api";
+import { useI18n } from "../../../shared/lib/i18n";
 import CardChecklistSection, {
   type LiveChecklistEvent,
 } from "../../checklists/components/card-checklist";
@@ -18,7 +21,15 @@ import {
   CardDescriptionSection,
 } from "./card-dialog-sections";
 import CardLinks from "./card-links";
-import type { BoardLabel, BoardMember } from "../../../shared/lib/board-types";
+import CardButtons from "./card-buttons";
+import CardRichSections from "../../rich-cards/components/card-rich-sections";
+import type {
+  BoardLabel,
+  BoardMember,
+  Card,
+  Column,
+  CustomField,
+} from "../../../shared/lib/board-types";
 
 export type { BoardLabel, BoardMember };
 
@@ -74,6 +85,9 @@ export default function CardDetailsDialog({
   onCommentCount,
   onChecklistProgress,
   onAutomations,
+  columns = [],
+  customFields = [],
+  onRichChanged,
 }: {
   card: EditableCard | null;
   boardId: string | null;
@@ -95,6 +109,9 @@ export default function CardDetailsDialog({
   onCommentCount: (cardId: string, count: number) => void;
   onChecklistProgress: (cardId: string, done: number, total: number) => void;
   onAutomations?: (effects: AutomationEffect[]) => void;
+  columns?: Column[];
+  customFields?: CustomField[];
+  onRichChanged?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -110,6 +127,10 @@ export default function CardDetailsDialog({
   const [creatingLabel, setCreatingLabel] = useState(false);
   const [labelError, setLabelError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [templateStatus, setTemplateStatus] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
+  const { t } = useI18n();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -124,6 +145,7 @@ export default function CardDetailsDialog({
   const cardId = card?.id;
   useEffect(() => {
     setDirty(false);
+    setTemplateStatus("idle");
   }, [cardId]);
   useEffect(() => {
     if (!card || dirty) return;
@@ -169,6 +191,46 @@ export default function CardDetailsDialog({
       );
     } finally {
       setCreatingLabel(false);
+    }
+  }
+
+  async function saveAsTemplate() {
+    if (!boardId || !card || readOnly || templateStatus === "saving") return;
+    const cardTitle = title.trim().slice(0, 180);
+    if (!cardTitle) return;
+    setTemplateStatus("saving");
+    try {
+      const checklist = await request<ChecklistState>(
+        `/boards/${boardId}/cards/${card.id}/checklist`,
+      );
+      await request("/templates", {
+        method: "POST",
+        body: JSON.stringify({
+          scope: "private",
+          payload: {
+            format: "flowboard-template/v1",
+            kind: "card",
+            name: cardTitle.slice(0, 100),
+            description: "",
+            card: {
+              title: cardTitle,
+              description: description.trim().slice(0, 4000),
+              labels: selectedLabels
+                .map((label) => label.trim().slice(0, 32))
+                .filter(Boolean)
+                .slice(0, 12),
+              priority,
+              checklist: checklist.items
+                .map((item) => item.title.trim().slice(0, 200))
+                .filter(Boolean)
+                .slice(0, 100),
+            },
+          },
+        }),
+      });
+      setTemplateStatus("saved");
+    } catch {
+      setTemplateStatus("error");
     }
   }
 
@@ -332,7 +394,20 @@ export default function CardDetailsDialog({
           onAutomations={onAutomations}
         />
         {boardId && card && (
+          <CardButtons boardId={boardId} cardId={card.id} readOnly={readOnly} />
+        )}
+        {boardId && card && (
           <CardLinks boardId={boardId} cardId={card.id} readOnly={readOnly} />
+        )}
+        {boardId && card && (
+          <CardRichSections
+            boardId={boardId}
+            card={card as Card}
+            columns={columns}
+            customFields={customFields}
+            readOnly={readOnly}
+            onChanged={onRichChanged}
+          />
         )}
         <CardCommentsSection
           boardId={boardId}
@@ -350,6 +425,20 @@ export default function CardDetailsDialog({
           liveActivity={liveActivity}
           open={open}
         />
+        {(templateStatus === "saved" || templateStatus === "error") && (
+          <p
+            className={
+              templateStatus === "saved"
+                ? "text-sm font-medium text-accent-strong"
+                : "text-sm font-medium text-danger"
+            }
+            role={templateStatus === "saved" ? "status" : "alert"}
+          >
+            {templateStatus === "saved"
+              ? t("Template saved")
+              : t("Could not save template")}
+          </p>
+        )}
         <footer className="sticky bottom-0 -mx-5 flex items-center gap-1.5 border-t border-line bg-raised px-5 py-3 sm:-mx-6 sm:gap-2 sm:px-6">
           {!readOnly && onArchive && (
             <button
@@ -360,6 +449,24 @@ export default function CardDetailsDialog({
             >
               <Archive size={14} aria-hidden="true" />
               <span className="hidden sm:inline">Archive card</span>
+            </button>
+          )}
+          {!readOnly && boardId && (
+            <button
+              className="btn btn-soft shrink-0 px-2.5 sm:px-4"
+              type="button"
+              aria-label={t("Save as template")}
+              disabled={templateStatus === "saving" || !title.trim()}
+              onClick={() => void saveAsTemplate()}
+            >
+              <LayoutTemplate size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {templateStatus === "saving"
+                  ? t("Saving…")
+                  : templateStatus === "saved"
+                    ? t("Template saved")
+                    : t("Save as template")}
+              </span>
             </button>
           )}
           <button

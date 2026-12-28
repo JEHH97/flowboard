@@ -30,6 +30,10 @@ services:
       # With the redis profile: REDIS_URL=redis://redis:6379
       REDIS_URL: ${REDIS_URL:-}
       REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
+      UPLOAD_DIR: /data/uploads
+      ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-true}
+    volumes:
+      - flowboard-uploads:/data/uploads
     ports:
       - "4000:4000"
     healthcheck:
@@ -107,3 +111,4 @@ services:
         condition: service_healthy
 volumes:
   flowboard-data:
+  flowboard-uploads:

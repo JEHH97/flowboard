@@ -5,6 +5,7 @@ import type {
   BoardMember,
   Card,
   Column,
+  CustomField,
 } from "../../../../shared/lib/board-types";
 import { useI18n } from "../../../../shared/lib/i18n";
 
@@ -25,6 +26,8 @@ export default function TableView({
   readOnly,
   onOpenCard,
   onUpdateCard,
+  customFields = [],
+  onCustomValue,
 }: {
   columns: Column[];
   members: BoardMember[];
@@ -32,6 +35,12 @@ export default function TableView({
   readOnly: boolean;
   onOpenCard: (card: Card) => void;
   onUpdateCard: (card: Card, patch: Partial<Card>) => void;
+  customFields?: CustomField[];
+  onCustomValue?: (
+    card: Card,
+    fieldId: string,
+    value: string | number | null,
+  ) => void;
 }) {
   const { t, formatDate } = useI18n();
   const [sort, setSort] = useState<SortKey>("due");
@@ -103,6 +112,11 @@ export default function TableView({
               {header("priority", "Priority")}
               {header("due", "Due date")}
               {header("checklist", "Checklist")}
+              {customFields.map((f) => (
+                <th key={f.id} className="px-3 py-2 text-left font-bold">
+                  {f.name}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -191,6 +205,55 @@ export default function TableView({
                     ? `${card.checklistDone ?? 0}/${card.checklistTotal}`
                     : "—"}
                 </td>
+                {customFields.map((field) => {
+                  const value = card.customValues?.[field.id] ?? "";
+                  const save = (next: string) =>
+                    onCustomValue?.(
+                      card,
+                      field.id,
+                      next === ""
+                        ? null
+                        : field.type === "number"
+                          ? Number(next)
+                          : next,
+                    );
+                  return (
+                    <td key={field.id} className="px-3 py-2">
+                      {field.type === "select" ? (
+                        <select
+                          className="bg-transparent"
+                          disabled={readOnly}
+                          value={String(value)}
+                          onChange={(e) => save(e.target.value)}
+                        >
+                          <option value="">—</option>
+                          {field.options.map((o) => (
+                            <option key={o} value={o}>
+                              {o}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          className="w-28 bg-transparent outline-none focus:underline"
+                          disabled={readOnly}
+                          type={
+                            field.type === "number"
+                              ? "number"
+                              : field.type === "date"
+                                ? "date"
+                                : "text"
+                          }
+                          defaultValue={String(value)}
+                          onBlur={(e) => {
+                            if (e.target.value !== String(value))
+                              save(e.target.value);
+                          }}
+                        />
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

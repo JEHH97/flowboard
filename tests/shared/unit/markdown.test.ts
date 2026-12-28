@@ -19,7 +19,7 @@ describe("safe markdown", () => {
   it("keeps structured mentions", () => {
     const blocks = parseMarkdown("Hi @Ana Torres", [
       {
-        userId: "00000000-0000-4000-8000-000000000001",
+        userId: "abcdefab-cdef-4abc-8def-abcdefabcdef",
         displayName: "Ana Torres",
       },
     ]);

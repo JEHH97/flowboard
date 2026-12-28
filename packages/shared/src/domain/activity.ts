@@ -285,6 +285,48 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
         detail: parts.join(" \u00b7 ") || null,
       };
     }
+    case "attachment.created":
+      return {
+        actor,
+        lead: "attached file",
+        subject: text(entry, "name"),
+        detail: title ? `to ${title}` : null,
+      };
+    case "attachment.deleted":
+      return {
+        actor,
+        lead: "removed attachment",
+        subject: text(entry, "name"),
+        detail: title ? `from ${title}` : null,
+      };
+    case "dependency.created":
+      return {
+        actor,
+        lead: "marked card as blocked by",
+        subject: text(entry, "dependsOnTitle"),
+        detail: title,
+      };
+    case "dependency.deleted":
+      return {
+        actor,
+        lead: "removed a blocker from card",
+        subject: title,
+        detail: text(entry, "dependsOnTitle"),
+      };
+    case "custom_field.created":
+    case "custom_field.updated":
+    case "custom_field.deleted":
+      return {
+        actor,
+        lead:
+          entry.action === "custom_field.created"
+            ? "created custom field"
+            : entry.action === "custom_field.updated"
+              ? "updated custom field"
+              : "deleted custom field",
+        subject: text(entry, "name"),
+        detail: title,
+      };
     case "member.joined":
       return {
         actor: text(entry, "memberName") ?? actor,

@@ -30,16 +30,19 @@ import {
 import {
   CheckCircle2,
   GripVertical,
+  LayoutTemplate,
   ListChecks,
   Plus,
   Trash2,
 } from "lucide-react";
 import { ApiError, request } from "../../../shared/lib/board-api";
+import { useI18n } from "../../../shared/lib/i18n";
 import Avatar from "../../../shared/ui/avatar";
 
 /** Latest checklist mutation seen on the realtime stream, per card. */
 export interface LiveChecklistEvent {
   cardId: string;
+  groups?: ChecklistState["groups"];
   items: ChecklistItemRecord[];
   checklistDone: number;
   checklistTotal: number;
@@ -246,6 +249,9 @@ export default function CardChecklistSection({
   onAutomations?: (effects: AutomationEffect[]) => void;
 }) {
   const [items, setItems] = useState<ChecklistItemRecord[]>([]);
+  const [groups, setGroups] = useState<ChecklistState["groups"]>([]);
+  const [targetGroup, setTargetGroup] = useState("");
+  const [newGroup, setNewGroup] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -254,6 +260,10 @@ export default function CardChecklistSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const [templateStatus, setTemplateStatus] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
+  const { t } = useI18n();
   const addInputRef = useRef<HTMLInputElement>(null);
   const requestSeq = useRef(0);
   const lastSeq = useRef(0);
@@ -289,7 +299,10 @@ export default function CardChecklistSection({
       const state = await request<ChecklistState>(path);
       if (seq !== requestSeq.current) return;
       // A live event that landed during the fetch is newer than it.
-      if (lastLiveAt.current <= startedAt) setItems(state.items);
+      if (lastLiveAt.current <= startedAt) {
+        setItems(state.items);
+        setGroups(state.groups ?? []);
+      }
       setLoaded(true);
     } catch {
       if (seq !== requestSeq.current) return;
@@ -319,6 +332,7 @@ export default function CardChecklistSection({
       ...event.items,
       ...current.filter((item) => isTemp(item)),
     ]);
+    if (event.groups) setGroups(event.groups);
     setLoaded(true);
   }, [liveEvents, cardId]);
 
@@ -338,6 +352,7 @@ export default function CardChecklistSection({
       ...result.items,
       ...current.filter((item) => isTemp(item)),
     ]);
+    if (result.groups) setGroups(result.groups);
     setLoaded(true);
   }
 
@@ -416,7 +431,7 @@ export default function CardChecklistSection({
       try {
         const result = await request<ChecklistResponse>(path, {
           method: "POST",
-          body: JSON.stringify({ title }),
+          body: JSON.stringify({ title, checklistId: targetGroup || null }),
         });
         setItems((current) => current.filter((entry) => entry.id !== temp.id));
         applyResponse(result);
@@ -496,6 +511,43 @@ export default function CardChecklistSection({
     );
   }
 
+  // A saved/error note describes the items as they were; once they
+  // change, the button goes back to offering a fresh save.
+  useEffect(() => {
+    setTemplateStatus((current) => (current === "saving" ? current : "idle"));
+  }, [items]);
+
+  async function saveAsTemplate() {
+    const titles = items
+      .map((item) => item.title.trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, 100);
+    if (!titles.length || templateStatus === "saving") return;
+    const name =
+      (groups.length === 1 ? groups[0]?.title : undefined)
+        ?.trim()
+        .slice(0, 100) || "Checklist";
+    setTemplateStatus("saving");
+    try {
+      await request("/templates", {
+        method: "POST",
+        body: JSON.stringify({
+          scope: "private",
+          payload: {
+            format: "flowboard-template/v1",
+            kind: "checklist",
+            name,
+            description: "",
+            checklist: { title: name, items: titles },
+          },
+        }),
+      });
+      setTemplateStatus("saved");
+    } catch {
+      setTemplateStatus("error");
+    }
+  }
+
   function onDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -525,11 +577,38 @@ export default function CardChecklistSection({
           </>
         )}
         {loaded && progress.total >= CHECKLIST_MAX_ITEMS - 5 && (
-          <span className="tnum ml-auto text-xs text-muted">
+          <span className="tnum text-xs text-muted">
             {progress.total}/{CHECKLIST_MAX_ITEMS} max
           </span>
         )}
+        <button
+          type="button"
+          className="btn btn-soft ml-auto shrink-0 px-2.5 py-1.5 text-xs"
+          disabled={
+            !loaded || items.length === 0 || templateStatus === "saving"
+          }
+          onClick={() => void saveAsTemplate()}
+        >
+          <LayoutTemplate size={14} aria-hidden="true" />
+          {templateStatus === "saving"
+            ? t("Saving…")
+            : templateStatus === "saved"
+              ? t("Template saved")
+              : t("Save as template")}
+        </button>
       </div>
+      {(templateStatus === "saved" || templateStatus === "error") && (
+        <p
+          className={`mb-3 text-sm font-medium ${
+            templateStatus === "saved" ? "text-accent-strong" : "text-danger"
+          }`}
+          role={templateStatus === "saved" ? "status" : "alert"}
+        >
+          {templateStatus === "saved"
+            ? t("Template saved")
+            : t("Could not save template")}
+        </p>
+      )}
 
       {loaded && progress.total > 0 && (
         <div
@@ -597,32 +676,62 @@ export default function CardChecklistSection({
             strategy={verticalListSortingStrategy}
           >
             <ul className="grid gap-0.5" aria-label="Checklist items">
-              {items.map((item) => (
-                <ChecklistRow
-                  key={item.id}
-                  item={item}
-                  readOnly={readOnly}
-                  busy={busyIds.has(item.id)}
-                  editing={editingId === item.id}
-                  editDraft={editDraft}
-                  onToggle={toggle}
-                  onStartRename={startRename}
-                  onEditDraftChange={setEditDraft}
-                  onSaveRename={saveRename}
-                  onCancelRename={() => {
-                    renameGuard.current = item.id;
-                    setEditingId(null);
-                  }}
-                  onDelete={remove}
-                  onMoveBy={(entry, delta) =>
-                    moveTo(
-                      entry,
-                      items.findIndex(
-                        (candidate) => candidate.id === entry.id,
-                      ) + delta,
-                    )
-                  }
-                />
+              {items.map((item, index) => (
+                <>
+                  {(index === 0 ||
+                    items[index - 1]?.checklistId !== item.checklistId) &&
+                    groups.length > 1 && (
+                      <li
+                        key={`group-${item.checklistId ?? "default"}`}
+                        className="mt-3 mb-1 flex items-center justify-between px-1.5 text-xs font-bold tracking-wide text-muted uppercase"
+                      >
+                        <span>
+                          {groups.find((g) => g.id === item.checklistId)
+                            ?.title ?? "Checklist"}
+                        </span>
+                        {!readOnly && item.checklistId && (
+                          <button
+                            type="button"
+                            className="normal-case text-danger hover:underline"
+                            onClick={async () => {
+                              await request(
+                                `/boards/${boardId}/cards/${cardId}/checklist-groups/${item.checklistId}`,
+                                { method: "DELETE" },
+                              );
+                              await load();
+                            }}
+                          >
+                            Delete checklist
+                          </button>
+                        )}
+                      </li>
+                    )}
+                  <ChecklistRow
+                    key={item.id}
+                    item={item}
+                    readOnly={readOnly}
+                    busy={busyIds.has(item.id)}
+                    editing={editingId === item.id}
+                    editDraft={editDraft}
+                    onToggle={toggle}
+                    onStartRename={startRename}
+                    onEditDraftChange={setEditDraft}
+                    onSaveRename={saveRename}
+                    onCancelRename={() => {
+                      renameGuard.current = item.id;
+                      setEditingId(null);
+                    }}
+                    onDelete={remove}
+                    onMoveBy={(entry, delta) =>
+                      moveTo(
+                        entry,
+                        items.findIndex(
+                          (candidate) => candidate.id === entry.id,
+                        ) + delta,
+                      )
+                    }
+                  />
+                </>
               ))}
             </ul>
           </SortableContext>
@@ -640,6 +749,50 @@ export default function CardChecklistSection({
         </p>
       )}
 
+      {!readOnly && loaded && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {groups.length > 0 && (
+            <select
+              className="input w-44"
+              aria-label="Checklist for new item"
+              value={targetGroup}
+              onChange={(e) => setTargetGroup(e.target.value)}
+            >
+              <option value="">{groups[0]?.title ?? "Checklist"}</option>
+              {groups.slice(1).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.title}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            className="input min-w-36 flex-1"
+            placeholder="New checklist name"
+            value={newGroup}
+            onChange={(e) => setNewGroup(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-soft"
+            disabled={!newGroup.trim()}
+            onClick={async () => {
+              const g = await request<ChecklistState["groups"][number]>(
+                `/boards/${boardId}/cards/${cardId}/checklist-groups`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({ title: newGroup.trim() }),
+                },
+              );
+              setGroups((c) => [...c, g]);
+              setTargetGroup(g.id);
+              setNewGroup("");
+            }}
+          >
+            Add checklist
+          </button>
+        </div>
+      )}
       {!readOnly && (
         <div className="mt-3.5 flex items-center gap-2">
           <div className="relative min-w-0 flex-1">

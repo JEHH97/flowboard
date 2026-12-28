@@ -52,6 +52,7 @@ export default function BoardColumn({
   onCreateCard,
   onRename,
   onWipLimit,
+  onLoadMoreCards,
   onArchiveRequest,
   automationCount = 0,
 }: {
@@ -72,6 +73,7 @@ export default function BoardColumn({
   onCreateCard: (column: Column, title: string) => Promise<void>;
   onRename: (column: Column, name: string) => Promise<void>;
   onWipLimit?: (column: Column, wipLimit: number | null) => Promise<void>;
+  onLoadMoreCards?: (column: Column) => Promise<void>;
   onArchiveRequest: (column: Column) => void;
   /** Enabled automation rules referencing this column (Phase 3f). */
   automationCount?: number;
@@ -342,13 +344,25 @@ export default function BoardColumn({
               onArchive={onArchiveCard}
             />
           ))}
-          {column.cards.length > visibleCount && (
+          {(column.cards.length > visibleCount || column.hasMoreCards) && (
             <button
               type="button"
               className="btn btn-soft shrink-0"
-              onClick={() => setVisibleCount((count) => count + 100)}
+              onClick={() => {
+                if (column.cards.length > visibleCount)
+                  setVisibleCount((count) => count + 100);
+                else if (onLoadMoreCards)
+                  void onLoadMoreCards(column).then(() =>
+                    setVisibleCount((count) => count + 200),
+                  );
+              }}
             >
-              Load more ({column.cards.length - visibleCount})
+              Load more (
+              {Math.max(
+                0,
+                (column.totalCards ?? column.cards.length) - visibleCount,
+              )}
+              )
             </button>
           )}
           {column.cards.length === 0 && (

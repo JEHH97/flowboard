@@ -11,3 +11,4 @@ export * from "./domain/templates.js";
 export * from "./domain/members.js";
 export * from "./domain/markdown.js";
 export * from "./domain/collaboration.js";
+export * from "./domain/rich-cards.js";

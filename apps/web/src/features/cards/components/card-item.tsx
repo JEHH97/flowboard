@@ -99,7 +99,9 @@ export function CardFace({
         due ||
         assignee ||
         commentCount > 0 ||
-        checklistTotal > 0) && (
+        checklistTotal > 0 ||
+        (card.attachmentCount ?? 0) > 0 ||
+        (card.openBlockerCount ?? 0) > 0) && (
         <div className="mt-3 flex items-center gap-2">
           {card.description && (
             <span
@@ -136,6 +138,19 @@ export function CardFace({
               <span className="sr-only">
                 comment{commentCount === 1 ? "" : "s"}
               </span>
+            </span>
+          )}
+          {(card.openBlockerCount ?? 0) > 0 && (
+            <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-danger">
+              Blocked {card.openBlockerCount}
+            </span>
+          )}
+          {(card.attachmentCount ?? 0) > 0 && (
+            <span
+              className="text-xs text-muted"
+              title={`${card.attachmentCount} attachments`}
+            >
+              📎 {card.attachmentCount}
             </span>
           )}
           {card.priority && card.priority !== "none" && (
