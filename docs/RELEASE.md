@@ -47,12 +47,18 @@ feature areas; semver reserves major for exactly this.
    Trivy findings (vulnerabilities or secrets), and pushes
    `ghcr.io/jehh97/flowboard-api:vX.Y.Z`,
    `ghcr.io/jehh97/flowboard-web:vX.Y.Z` plus `sha-<short-commit>`
-   tags. There is deliberately **no `latest` tag**. Publishing uses
+   tags, and moves `latest` to the new release: `latest` always tracks
+   the newest stable release for convenience, while hosts still pin the
+   exact tag below. Publishing uses
    the workflow's built-in `GITHUB_TOKEN` (`packages: write`); no
    registry secrets are stored anywhere.
 
-7. Verify both packages show the new tag on GHCR, then hand the host
-   the checklist below with the exact tag.
+7. Verify both packages show the new tag on GHCR and that `latest`
+   resolves to the same digest, then hand the host the checklist below
+   with the exact tag. (To point `latest` at an already-published
+   release without rebuilding, run this workflow manually with
+   `retag_latest_from` set to that release tag, or push a branch named
+   `retag-latest/vX.Y.Z` and delete it once the run is green.)
 
 ## Host upgrade checklist (demo host)
 

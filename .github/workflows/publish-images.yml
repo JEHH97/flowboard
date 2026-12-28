@@ -4,14 +4,29 @@ on:
   push:
     tags:
       - "v*.*.*"
+    # Pushing retag-latest/vX.Y.Z points latest at that published
+    # release without rebuilding (see the retag-latest job).
+    branches:
+      - "retag-latest/v*.*.*"
   workflow_dispatch:
-    # A branch dispatch emits only sha-*; only stable version tags update latest.
+    inputs:
+      retag_latest_from:
+        description: >-
+          Existing stable release tag (e.g. v2.1.0) to also publish as
+          latest, without rebuilding. Leave empty to build and publish
+          from the selected ref (a branch dispatch emits only sha-*).
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   publish:
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' &&
+      inputs.retag_latest_from == '')
     permissions:
       contents: read
       packages: write
@@ -36,7 +51,9 @@ jobs:
         uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0 (Node 24)
         with:
           images: ghcr.io/jehh97/${{ matrix.image }}
-          flavor: latest=false
+          # latest=auto: only a stable semver tag moves latest
+          # (pre-releases and branch dispatches never do).
+          flavor: latest=auto
           tags: |
             type=semver,pattern=v{{version}}
             type=sha,format=short,prefix=sha-
@@ -97,3 +114,54 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
+
+  retag-latest:
+    # Points latest at an already-published stable release by copying its
+    # manifest byte for byte through the registry API, so latest keeps the
+    # exact digest of that release. Nothing is rebuilt.
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+      inputs.retag_latest_from != '') ||
+      (github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/heads/retag-latest/'))
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [flowboard-api, flowboard-web]
+    env:
+      IMAGE: jehh97/${{ matrix.image }}
+      RETAG_FROM: ${{ inputs.retag_latest_from || github.ref_name }}
+      GH_ACTOR: ${{ github.actor }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Retag ${{ inputs.retag_latest_from }} as latest
+        run: |
+          set -euo pipefail
+          RETAG_FROM="${RETAG_FROM#retag-latest/}"
+          if ! [[ "$RETAG_FROM" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "retag_latest_from must be a stable release tag like v2.1.0" >&2
+            exit 1
+          fi
+          token="$(curl -fsSL -u "$GH_ACTOR:$GH_TOKEN" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:${IMAGE}:pull,push" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+          accept="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+          curl -fsSL -H "Authorization: Bearer $token" -H "Accept: $accept" \
+            -D source-headers.txt -o manifest.json \
+            "https://ghcr.io/v2/${IMAGE}/manifests/${RETAG_FROM}"
+          content_type="$(grep -i '^content-type:' source-headers.txt | tr -d '\r' | cut -d' ' -f2)"
+          source_digest="$(grep -i '^docker-content-digest:' source-headers.txt | tr -d '\r' | cut -d' ' -f2)"
+          curl -fsSL -X PUT -H "Authorization: Bearer $token" \
+            -H "Content-Type: $content_type" --data-binary @manifest.json \
+            "https://ghcr.io/v2/${IMAGE}/manifests/latest" > /dev/null
+          latest_digest="$(curl -fsSL -I -H "Authorization: Bearer $token" \
+            -H "Accept: $accept" \
+            "https://ghcr.io/v2/${IMAGE}/manifests/latest" \
+            | grep -i '^docker-content-digest:' | tr -d '\r' | cut -d' ' -f2)"
+          echo "${IMAGE}:${RETAG_FROM} = ${source_digest}"
+          echo "${IMAGE}:latest = ${latest_digest}"
+          test "$latest_digest" = "$source_digest"

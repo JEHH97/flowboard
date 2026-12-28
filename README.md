@@ -173,7 +173,8 @@ regenerates the screenshots in `docs/`.
 
 - **Docker / GHCR (the demo host's route):** prebuilt
   `ghcr.io/jehh97/flowboard-api` and `ghcr.io/jehh97/flowboard-web`
-  images pinned by exact release tag — never a floating `latest`.
+  images. `latest` tracks the newest stable release for convenience,
+  but deployments pin the exact release tag.
   Full guide: [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). Release procedure
   and host checklist: [docs/RELEASE.md](docs/RELEASE.md).
 - **Vercel + Render + Neon:** [DEPLOY.md](DEPLOY.md).

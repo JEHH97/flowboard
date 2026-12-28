@@ -7,6 +7,16 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **GHCR `latest` now tracks the newest stable release.** The publish
+  workflow uses `flavor: latest=auto`, so only a stable `vX.Y.Z` tag
+  moves `latest` (pre-releases and manual branch runs never do), and a
+  manual `retag_latest_from` dispatch can point `latest` at an
+  already-published release without rebuilding it. Deployments still
+  pin the exact release tag; `latest` is a convenience pointer, not a
+  deployment target.
+
 ## [2.1.0] - 2026-12-25
 
 ### Added
