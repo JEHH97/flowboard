@@ -665,6 +665,7 @@ const ES: Record<string, string> = {
   "The ZIP includes attachment files (up to 500 files / 100 MB). JSON and CSV carry attachment metadata only — name, type, size and sha256, no file bytes. For a full server backup, also copy the uploads volume.":
     "El ZIP incluye los archivos adjuntos (hasta 500 archivos / 100 MB). JSON y CSV solo llevan metadatos de adjuntos: nombre, tipo, tamaño y sha256, sin los bytes. Para una copia completa del servidor, copia también el volumen de subidas.",
   done: "hechos",
+  Archive: "Archivar",
 };
 
 interface I18nValue {

@@ -209,7 +209,7 @@ export default function ShareDialog({
     <>
       <Dialog
         open={open}
-        title={`${t("Share “")} ${boardName}”`}
+        title={`${t("Share")} “${boardName}”`}
         eyebrow={t("Members")}
         wide
         onClose={onClose}

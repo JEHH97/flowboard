@@ -2447,7 +2447,7 @@ function BoardAppInner({
       />
       <ConfirmDialog
         open={archiveColumnTarget !== null}
-        title={`${t("Archive “")} ${archiveColumnTarget?.name}”?`}
+        title={`${t("Archive")} “${archiveColumnTarget?.name}”?`}
         message={
           archiveColumnTarget?.cards.length
             ? `This column and its ${archiveColumnTarget.cards.length} card${archiveColumnTarget.cards.length === 1 ? "" : "s"} will leave the board and wait in Archived items, ready to restore exactly as they are.`
