@@ -5,6 +5,8 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+name: flowboard
+
 services:
   postgres:
     image: flowboard-postgres:17.12-alpine3.24
@@ -179,7 +181,9 @@ services:
 
 volumes:
   flowboard-postgres:
+    name: flowboard-postgres
   flowboard-uploads:
+    name: flowboard-uploads
 
 networks:
   flowboard:

@@ -1,3 +1,5 @@
+name: flowboard
+
 services:
   db:
     image: postgres:17.12-alpine3.24@sha256:b1a82bbd00d3a590fa07ae000cf6043af30b41589fe4d1bfc758239d5ea610d7
@@ -112,4 +114,6 @@ services:
         condition: service_healthy
 volumes:
   flowboard-data:
+    name: flowboard-data
   flowboard-uploads:
+    name: flowboard-uploads
