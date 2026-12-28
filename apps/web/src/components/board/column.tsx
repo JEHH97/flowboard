@@ -46,6 +46,7 @@ export default function BoardColumn({
   onArchiveCard,
   onCreateCard,
   onRename,
+  onWipLimit,
   onArchiveRequest,
   automationCount = 0,
 }: {
@@ -65,6 +66,7 @@ export default function BoardColumn({
   onArchiveCard: (card: Card) => void;
   onCreateCard: (column: Column, title: string) => Promise<void>;
   onRename: (column: Column, name: string) => Promise<void>;
+  onWipLimit?: (column: Column, wipLimit: number | null) => Promise<void>;
   onArchiveRequest: (column: Column) => void;
   /** Enabled automation rules referencing this column (Phase 3f). */
   automationCount?: number;
@@ -91,6 +93,7 @@ export default function BoardColumn({
   const [composing, setComposing] = useState(false);
   const [cardTitle, setCardTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(100);
   const nameRef = useRef<HTMLInputElement>(null);
   const renameSubmitted = useRef(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -209,10 +212,12 @@ export default function BoardColumn({
           </span>
         )}
         <span
-          className="tnum rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line"
-          aria-label={`${column.cards.length} cards`}
+          className={`tnum rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${column.wipLimit && (column.totalCards ?? column.cards.length) > column.wipLimit ? "bg-danger-soft text-danger ring-danger/30" : "bg-surface text-muted ring-line"}`}
+          aria-label={`${column.totalCards ?? column.cards.length} cards${column.wipLimit ? `, WIP limit ${column.wipLimit}` : ""}`}
+          title={column.wipLimit ? `WIP limit ${column.wipLimit}` : undefined}
         >
-          {column.cards.length}
+          {column.totalCards ?? column.cards.length}
+          {column.wipLimit ? `/${column.wipLimit}` : ""}
         </span>
         {!readOnly && (
           <div className="relative">
@@ -257,6 +262,38 @@ export default function BoardColumn({
                   >
                     <Pencil size={14} aria-hidden="true" /> Rename column
                   </button>
+                  {onWipLimit && (
+                    <form
+                      className="px-2.5 py-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const data = new FormData(event.currentTarget);
+                        const raw = String(data.get("wip") ?? "").trim();
+                        setMenuOpen(false);
+                        void onWipLimit(column, raw ? Number(raw) : null);
+                      }}
+                    >
+                      <label className="text-xs font-semibold text-muted">
+                        WIP limit
+                        <input
+                          name="wip"
+                          type="number"
+                          min="1"
+                          max="10000"
+                          defaultValue={column.wipLimit ?? ""}
+                          placeholder="No limit"
+                          className="input mt-1 !py-1.5"
+                          aria-label={`WIP limit for ${column.name}`}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className="btn btn-soft mt-2 w-full !py-1.5"
+                      >
+                        Save WIP
+                      </button>
+                    </form>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
@@ -285,7 +322,7 @@ export default function BoardColumn({
             isOver ? "rounded-b-2xl bg-accent-soft/60" : ""
           }`}
         >
-          {column.cards.map((card) => (
+          {column.cards.slice(0, visibleCount).map((card) => (
             <CardItem
               key={card.id}
               card={card}
@@ -300,6 +337,15 @@ export default function BoardColumn({
               onArchive={onArchiveCard}
             />
           ))}
+          {column.cards.length > visibleCount && (
+            <button
+              type="button"
+              className="btn btn-soft shrink-0"
+              onClick={() => setVisibleCount((count) => count + 100)}
+            >
+              Load more ({column.cards.length - visibleCount})
+            </button>
+          )}
           {column.cards.length === 0 && (
             <div
               className={`grid flex-1 place-items-center rounded-xl border border-dashed px-4 py-6 text-center text-xs leading-relaxed whitespace-pre-line transition ${

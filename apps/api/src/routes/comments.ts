@@ -14,6 +14,7 @@ import {
   updateComment,
 } from "../services/comments.js";
 import type { RealtimeHub } from "../services/realtime.js";
+import { publishNotifications } from "../services/notifications.js";
 
 interface CommentParams {
   boardId: string;
@@ -59,12 +60,8 @@ export function registerCommentRoutes(
       );
       const actor = userId(request);
       await requireRole(actor, boardId, "comment");
-      const { comment, commentCount, seq, activity } = await createComment(
-        boardId,
-        cardId,
-        actor,
-        parsed,
-      );
+      const { comment, commentCount, seq, activity, notifications } =
+        await createComment(boardId, cardId, actor, parsed);
       await publishMutationWithActivity(
         realtime,
         boardId,
@@ -77,6 +74,7 @@ export function registerCommentRoutes(
         },
         activity,
       );
+      await publishNotifications(realtime, notifications);
       return reply.code(201).send(comment);
     },
   );
@@ -94,13 +92,8 @@ export function registerCommentRoutes(
       );
       const actor = userId(request);
       await requireRole(actor, boardId, "comment");
-      const { comment, commentCount, seq, activity } = await updateComment(
-        boardId,
-        cardId,
-        commentId,
-        actor,
-        parsed,
-      );
+      const { comment, commentCount, seq, activity, notifications } =
+        await updateComment(boardId, cardId, commentId, actor, parsed);
       // A no-op edit publishes nothing and records nothing.
       if (seq !== null)
         await publishMutationWithActivity(
@@ -115,6 +108,7 @@ export function registerCommentRoutes(
           },
           activity,
         );
+      await publishNotifications(realtime, notifications);
       return comment;
     },
   );

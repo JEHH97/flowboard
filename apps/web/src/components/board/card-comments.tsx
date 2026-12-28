@@ -13,7 +13,6 @@ import {
   filterMentionMembers,
   findMentionQuery,
   formatRelativeTime,
-  parseCommentBody,
   resolveMentionIds,
   type CommentPage,
   type CommentRecord,
@@ -21,6 +20,7 @@ import {
 import { MessageSquare, Pencil, SendHorizontal, Trash2 } from "lucide-react";
 import { request } from "./api";
 import Avatar from "./avatar";
+import Markdown from "./markdown";
 import type { BoardMember } from "./types";
 
 /** Comment mutations seen on the realtime stream this session. */
@@ -67,38 +67,9 @@ function mergeComments(
   );
 }
 
-/** Plain text in, safe React nodes out — never raw HTML. */
+/** Safe Markdown subset in, React nodes out — never raw HTML. */
 export function CommentBody({ comment }: { comment: CommentRecord }) {
-  const segments = parseCommentBody(comment.body, comment.mentions);
-  return (
-    <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-ink-soft">
-      {segments.map((segment, index) => {
-        if (segment.type === "mention")
-          return (
-            <span
-              key={index}
-              className="-mx-0.5 rounded-md bg-accent-soft px-1 py-px font-semibold text-accent-strong"
-              title={`Mentioned ${segment.displayName}`}
-            >
-              {segment.text}
-            </span>
-          );
-        if (segment.type === "link")
-          return (
-            <a
-              key={index}
-              href={segment.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium break-all text-accent-strong underline decoration-accent/40 underline-offset-2 transition hover:decoration-accent"
-            >
-              {segment.text}
-            </a>
-          );
-        return <span key={index}>{segment.text}</span>;
-      })}
-    </p>
-  );
+  return <Markdown text={comment.body} mentions={comment.mentions} />;
 }
 
 interface MentionState {

@@ -1312,6 +1312,14 @@ export async function seedDemoSprint(options: {
           boardId,
           name: column.name,
           order: (index + 1) * 1024,
+          wipLimit:
+            column.key === "in-progress"
+              ? 5
+              : column.key === "in-review"
+                ? 4
+                : column.key === "qa"
+                  ? 3
+                  : null,
         })
         .onConflictDoNothing()
         .returning({ id: columns.id });
@@ -1354,12 +1362,25 @@ export async function seedDemoSprint(options: {
 
     for (const demoCard of DEMO_CARDS) {
       const dueDate = demoDueDate(now, demoCard.dueOffsetDays);
+      const startDate = dueDate
+        ? new Date(dueDate.getTime() - 2 * 86_400_000)
+        : null;
+      const priority = demoCard.labels.includes("Urgent")
+        ? ("urgent" as const)
+        : demoCard.labels.includes("Bug") ||
+            demoCard.labels.includes("Security")
+          ? ("high" as const)
+          : demoCard.column === "in-progress"
+            ? ("medium" as const)
+            : ("low" as const);
       if (existingCardIds.has(demoCard.id)) {
         const canonicalColumnId = columnIds.get(demoCard.column);
         await tx
           .update(cards)
           .set({
             dueDate,
+            startDate,
+            priority,
             ...(canonicalColumnId
               ? {
                   columnId: canonicalColumnId,
@@ -1393,6 +1414,8 @@ export async function seedDemoSprint(options: {
           order: position * 1024,
           assigneeId,
           dueDate,
+          startDate,
+          priority,
         })
         .onConflictDoNothing()
         .returning({ id: cards.id });

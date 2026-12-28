@@ -4,10 +4,13 @@ import type React from "react";
 
 import {
   Archive,
+  Bell,
   CalendarClock,
+  Command,
   History,
   LayoutDashboard,
   ListFilter,
+  ListTodo,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -23,6 +26,7 @@ import {
 import Avatar from "./avatar";
 import Logo, { LogoMark } from "./logo";
 import Select from "./select";
+import { useI18n, type Locale } from "./i18n";
 import type {
   Board,
   BoardLabel,
@@ -50,6 +54,7 @@ export function Sidebar({
   onNewBoard: () => void;
   onLogout: () => void;
 }) {
+  const { t } = useI18n();
   const loadBoard = onSelectBoard;
   const setBoardDialog: (dialog: BoardDialog) => void = () => onNewBoard();
   const logout = onLogout;
@@ -58,7 +63,7 @@ export function Sidebar({
       <a href="#home" className="px-2" aria-label="Flowboard home">
         <Logo size={34} />
       </a>
-      <p className="eyebrow mt-10 mb-2 px-2 !text-muted">Your boards</p>
+      <p className="eyebrow mt-10 mb-2 px-2 !text-muted">{t("Your boards")}</p>
       <nav
         className="scrollbar-thin flex min-h-0 flex-col gap-1 overflow-y-auto"
         aria-label="Boards"
@@ -85,7 +90,7 @@ export function Sidebar({
         className="mt-2 flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-muted transition hover:bg-hover hover:text-ink"
         onClick={() => setBoardDialog("create")}
       >
-        <Plus size={15} aria-hidden="true" /> New board
+        <Plus size={15} aria-hidden="true" /> {t("New board")}
       </button>
       <div className="mt-auto flex items-center gap-3 border-t border-line px-2 pt-4">
         <Avatar name={user.displayName} seed={user.id} />
@@ -96,8 +101,8 @@ export function Sidebar({
         <button
           type="button"
           className="icon-btn shrink-0"
-          aria-label="Sign out"
-          title="Sign out"
+          aria-label={t("Sign out")}
+          title={t("Sign out")}
           onClick={() => void logout()}
         >
           <LogOut size={16} />
@@ -119,6 +124,12 @@ export function TopBar({
   onOpenActivity,
   onOpenArchived,
   onOpenAutomations,
+  onOpenNotifications,
+  onOpenMyTasks,
+  onOpenPalette,
+  unreadNotifications = 0,
+  locale = "en",
+  onLocaleChange,
   onToggleTheme,
   onLogout,
 }: {
@@ -133,9 +144,16 @@ export function TopBar({
   onOpenActivity: () => void;
   onOpenArchived: () => void;
   onOpenAutomations: () => void;
+  onOpenNotifications?: () => void;
+  onOpenMyTasks?: () => void;
+  onOpenPalette?: () => void;
+  unreadNotifications?: number;
+  locale?: Locale;
+  onLocaleChange?: (locale: Locale) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
 }) {
+  const { t } = useI18n();
   const loadBoard = onSelectBoard;
   const setBoardDialog: (dialog: BoardDialog) => void = () => onNewBoard();
   const setInviteOpen: (open: boolean) => void = () => onInvite();
@@ -174,10 +192,10 @@ export function TopBar({
         </button>
       </nav>
       <div className="hidden min-w-0 flex-1 items-center gap-2 text-sm text-muted md:flex">
-        <span>Boards</span>
+        <span>{t("Boards")}</span>
         <span aria-hidden="true">/</span>
         <strong className="truncate text-ink">
-          {board?.name ?? "No board"}
+          {board?.name ?? t("No board")}
         </strong>
         {board && (
           <span className="rounded-full bg-muted-surface px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase ring-1 ring-line">
@@ -198,7 +216,7 @@ export function TopBar({
           aria-hidden="true"
         />
         <span className="hidden sm:inline">
-          {connected ? "Live" : "Connecting"}
+          {connected ? t("Live") : t("Connecting")}
         </span>
       </span>
       <div
@@ -227,7 +245,7 @@ export function TopBar({
           onClick={onOpenActivity}
         >
           <History size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">Activity</span>
+          <span className="hidden sm:inline">{t("Activity")}</span>
         </button>
       )}
       {board && (
@@ -238,7 +256,7 @@ export function TopBar({
           onClick={onOpenArchived}
         >
           <Archive size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">Archived</span>
+          <span className="hidden sm:inline">{t("Archived")}</span>
         </button>
       )}
       {board && (
@@ -249,7 +267,7 @@ export function TopBar({
           onClick={onOpenAutomations}
         >
           <Zap size={14} aria-hidden="true" />{" "}
-          <span className="hidden sm:inline">Automations</span>
+          <span className="hidden sm:inline">{t("Automations")}</span>
         </button>
       )}
       {board && (
@@ -267,14 +285,58 @@ export function TopBar({
         >
           <Share2 size={14} aria-hidden="true" />{" "}
           <span className="hidden sm:inline">
-            {board.role === "owner" ? "Share" : "Members"}
+            {board.role === "owner" ? t("Share") : t("Members")}
           </span>
         </button>
       )}
       <button
         type="button"
+        className="icon-btn relative shrink-0"
+        aria-label={t("Notifications")}
+        title={t("Notifications")}
+        onClick={onOpenNotifications}
+      >
+        <Bell size={16} />
+        {unreadNotifications > 0 && (
+          <span className="tnum absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
+            {Math.min(99, unreadNotifications)}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        className="btn btn-soft shrink-0 !px-3 max-lg:hidden"
+        onClick={onOpenMyTasks}
+      >
+        <ListTodo size={14} /> {t("My tasks")}
+      </button>
+      <button
+        type="button"
+        className="icon-btn shrink-0 max-sm:hidden"
+        aria-label={t("Command palette")}
+        title={`${t("Command palette")} (Ctrl/⌘ K)`}
+        onClick={onOpenPalette}
+      >
+        <Command size={16} />
+      </button>
+      <label className="sr-only" htmlFor="locale-select">
+        {t("Language")}
+      </label>
+      <Select
+        id="locale-select"
+        wrapperClassName="shrink-0 max-sm:hidden"
+        className="w-[5.5rem] !py-2"
+        value={locale}
+        onChange={(event) => onLocaleChange?.(event.target.value as Locale)}
+        aria-label={t("Language")}
+      >
+        <option value="en">EN</option>
+        <option value="es">ES</option>
+      </Select>
+      <button
+        type="button"
         className="icon-btn shrink-0"
-        aria-label="Toggle color theme"
+        aria-label={t("Toggle color theme")}
         onClick={toggleTheme}
       >
         {dark ? <Sun size={16} /> : <Moon size={16} />}
@@ -318,6 +380,7 @@ export function BoardHeading({
   onBoardMenuOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
   onBoardDialog: (dialog: BoardDialog) => void;
 }) {
+  const { t } = useI18n();
   const setFilters = onFiltersChange;
   const setBoardMenuOpen = onBoardMenuOpenChange;
   const setBoardDialog = onBoardDialog;
@@ -330,7 +393,7 @@ export function BoardHeading({
             {board.name}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            A little progress adds up. Keep the momentum going.
+            {t("A little progress adds up. Keep the momentum going.")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -338,13 +401,13 @@ export function BoardHeading({
             <strong className="font-display text-base font-bold text-ink">
               {stats.total}
             </strong>{" "}
-            cards
+            {t("cards")}
           </span>
           <span className="tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-semibold text-muted ring-1 ring-line">
             <strong className="font-display text-base font-bold text-ink">
               {stats.dueToday}
             </strong>{" "}
-            due today
+            {t("due today")}
           </span>
           <span
             className={`tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold ring-1 ${
@@ -356,7 +419,7 @@ export function BoardHeading({
             <strong className="font-display text-base font-bold">
               {stats.overdue}
             </strong>{" "}
-            overdue
+            {t("overdue")}
           </span>
           {board.role !== "viewer" && (
             <div className="relative">
@@ -395,7 +458,8 @@ export function BoardHeading({
                         setBoardDialog("rename");
                       }}
                     >
-                      <Pencil size={14} aria-hidden="true" /> Rename board
+                      <Pencil size={14} aria-hidden="true" />{" "}
+                      {t("Rename board")}
                     </button>
                     {board.role === "owner" && (
                       <button
@@ -407,7 +471,8 @@ export function BoardHeading({
                           setBoardDialog("delete");
                         }}
                       >
-                        <Trash2 size={14} aria-hidden="true" /> Delete board
+                        <Trash2 size={14} aria-hidden="true" />{" "}
+                        {t("Delete board")}
                       </button>
                     )}
                   </div>
@@ -428,8 +493,8 @@ export function BoardHeading({
           <input
             className="input !pl-9"
             value={filters.query}
-            placeholder="Search cards…"
-            aria-label="Search cards"
+            placeholder={t("Search cards…")}
+            aria-label={t("Search cards")}
             onChange={(event) =>
               setFilters((f) => ({ ...f, query: event.target.value }))
             }
@@ -447,7 +512,7 @@ export function BoardHeading({
             setFilters((f) => ({ ...f, label: event.target.value }))
           }
         >
-          <option value="">All labels</option>
+          <option value="">{t("All labels")}</option>
           {labels.map((label) => (
             <option key={label.id} value={label.name}>
               {label.name}
@@ -469,12 +534,31 @@ export function BoardHeading({
             }))
           }
         >
-          <option value="">Everyone</option>
+          <option value="">{t("Everyone")}</option>
           {members.map((member) => (
             <option key={member.id} value={member.id}>
               {member.displayName}
             </option>
           ))}
+        </Select>
+        <label className="sr-only" htmlFor="filter-priority">
+          Filter by priority
+        </label>
+        <Select
+          id="filter-priority"
+          wrapperClassName="shrink-0"
+          className="w-[9.5rem]"
+          value={filters.priority}
+          onChange={(event) =>
+            setFilters((f) => ({ ...f, priority: event.target.value }))
+          }
+        >
+          <option value="">All priorities</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="none">None</option>
         </Select>
         <button
           type="button"
@@ -488,7 +572,7 @@ export function BoardHeading({
             setFilters((f) => ({ ...f, overdueOnly: !f.overdueOnly }))
           }
         >
-          <CalendarClock size={14} aria-hidden="true" /> Overdue
+          <CalendarClock size={14} aria-hidden="true" /> {t("Overdue")}
         </button>
         {filtersActive && (
           <button
@@ -496,7 +580,7 @@ export function BoardHeading({
             className="btn btn-soft"
             onClick={() => onClearFilters()}
           >
-            <X size={14} aria-hidden="true" /> Clear
+            <X size={14} aria-hidden="true" /> {t("Clear")}
             <span className="text-muted">
               ({stats.visible}/{stats.total})
             </span>
@@ -505,7 +589,7 @@ export function BoardHeading({
         {filtersActive && (
           <span className="inline-flex items-center gap-1 text-xs text-muted">
             <ListFilter size={13} aria-hidden="true" />
-            Dragging pauses while filters are on.
+            {t("Dragging pauses while filters are on.")}
           </span>
         )}
       </div>

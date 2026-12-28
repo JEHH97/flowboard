@@ -27,6 +27,8 @@ import {
 import { getRole } from "../http/helpers.js";
 import { recordActivity } from "./activity.js";
 import { allocateBoardSeq } from "./realtime.js";
+import { notifyMany } from "./notifications.js";
+import type { NotificationRecord } from "@flowboard/shared";
 
 /**
  * Anti-spam ceiling for the public demo: at most this many new
@@ -102,6 +104,7 @@ export async function countCardComments(
 interface CardContext {
   cardId: string;
   title: string;
+  assigneeId: string | null;
 }
 
 /**
@@ -117,6 +120,7 @@ async function lockCard(
     .select({
       id: cards.id,
       title: cards.title,
+      assigneeId: cards.assigneeId,
       archivedAt: cards.archivedAt,
       columnArchivedAt: columns.archivedAt,
     })
@@ -129,7 +133,7 @@ async function lockCard(
   // Archived cards are read-only: the conversation stays readable
   // (listComments) but nobody posts/edits/deletes until restored.
   if (card.archivedAt || card.columnArchivedAt) throw archivedCardConflict();
-  return { cardId: card.id, title: card.title };
+  return { cardId: card.id, title: card.title, assigneeId: card.assigneeId };
 }
 
 async function requireCommentRole(
@@ -284,6 +288,7 @@ export interface CommentMutationResult {
   commentCount: number;
   seq: number;
   activity: ActivityEntry;
+  notifications: NotificationRecord[];
 }
 
 export async function createComment(
@@ -341,7 +346,40 @@ export async function createComment(
       },
       seq: seq + 1,
     });
-    return { comment, commentCount, seq, activity };
+    const participants = await tx
+      .select({ authorId: cardComments.authorId })
+      .from(cardComments)
+      .where(eq(cardComments.cardId, cardId));
+    const mentionNotifications = await notifyMany(tx, mentionIds, {
+      boardId,
+      cardId,
+      actorId,
+      type: "mention",
+      title: "You were mentioned",
+      body: card.title,
+      groupKey: `mention:${cardId}`,
+    });
+    const commentRecipients = new Set<string>([
+      ...(card.assigneeId ? [card.assigneeId] : []),
+      ...participants.map((row) => row.authorId),
+    ]);
+    for (const id of mentionIds) commentRecipients.delete(id);
+    const commentNotifications = await notifyMany(tx, commentRecipients, {
+      boardId,
+      cardId,
+      actorId,
+      type: "comment",
+      title: "New comment",
+      body: card.title,
+      groupKey: `comment:${cardId}`,
+    });
+    return {
+      comment,
+      commentCount,
+      seq,
+      activity,
+      notifications: [...mentionNotifications, ...commentNotifications],
+    };
   });
 }
 
@@ -351,6 +389,7 @@ export interface CommentUpdateResult {
   /** Null when the edit changed nothing: no event, no activity. */
   seq: number | null;
   activity: ActivityEntry | null;
+  notifications: NotificationRecord[];
 }
 
 export async function updateComment(
@@ -400,6 +439,7 @@ export async function updateComment(
         commentCount,
         seq: null,
         activity: null,
+        notifications: [],
       };
     const now = new Date();
     const [row] = await tx
@@ -426,7 +466,17 @@ export async function updateComment(
       },
       seq: seq + 1,
     });
-    return { comment, commentCount, seq, activity };
+    const newMentions = mentionIds.filter((id) => !currentIds.includes(id));
+    const notifications = await notifyMany(tx, newMentions, {
+      boardId,
+      cardId,
+      actorId,
+      type: "mention",
+      title: "You were mentioned",
+      body: card.title,
+      groupKey: `mention:${cardId}`,
+    });
+    return { comment, commentCount, seq, activity, notifications };
   });
 }
 

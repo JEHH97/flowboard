@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { automationRecordSchema } from "./domain/automations.js";
+import { cardPrioritySchema } from "./domain/collaboration.js";
 
 export const credentialsSchema = z.object({
   email: z.string().email().max(254),
@@ -27,23 +28,34 @@ export const updateBoardSchema = z
   .refine((value) => Object.keys(value).length > 0);
 export const createColumnSchema = z.object({
   name: z.string().trim().min(1).max(80),
+  wipLimit: z.number().int().min(1).max(10000).nullable().optional(),
 });
 export const updateColumnSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
+    wipLimit: z.number().int().min(1).max(10000).nullable().optional(),
     version: z.number().int().min(1).optional(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
-export const createCardSchema = z.object({
+const createCardObjectSchema = z.object({
   title: z.string().trim().min(1).max(180),
   description: z.string().max(4000).optional(),
   columnId: z.string().uuid(),
+  startDate: z.string().datetime().nullable().optional(),
   dueDate: z.string().datetime().nullable().optional(),
+  priority: cardPrioritySchema.optional(),
   assigneeId: z.string().uuid().nullable().optional(),
   labels: z.array(z.string().trim().min(1).max(32)).max(12).default([]),
 });
-export const updateCardSchema = createCardSchema
+export const createCardSchema = createCardObjectSchema.refine(
+  (value) =>
+    !value.startDate ||
+    !value.dueDate ||
+    new Date(value.startDate) <= new Date(value.dueDate),
+  { message: "startDate must be before dueDate" },
+);
+export const updateCardSchema = createCardObjectSchema
   .partial()
   .extend({
     labels: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
@@ -53,7 +65,14 @@ export const updateCardSchema = createCardSchema
     version: z.number().int().min(1).optional(),
   })
   .omit({ columnId: true })
-  .refine((value) => Object.keys(value).length > 0);
+  .refine((value) => Object.keys(value).length > 0)
+  .refine(
+    (value) =>
+      !value.startDate ||
+      !value.dueDate ||
+      new Date(value.startDate) <= new Date(value.dueDate),
+    { message: "startDate must be before dueDate" },
+  );
 export const createBoardLabelSchema = z.object({
   name: z.string().trim().min(1).max(32),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
@@ -259,6 +278,8 @@ const cardRecordSchema = z.object({
   order: z.number(),
   version: z.number().int().min(1),
   assigneeId: z.string().uuid().nullable(),
+  priority: cardPrioritySchema.optional(),
+  startDate: z.union([z.string().datetime(), z.date()]).nullable().optional(),
   dueDate: z.union([z.string().datetime(), z.date()]).nullable(),
   labels: z.array(z.string()),
   commentCount: z.number().int().min(0),
@@ -343,6 +364,9 @@ export const activityActionSchema = z.enum([
   "member.removed",
   "member.left",
   "invitation.revoked",
+  "ownership.requested",
+  "ownership.transferred",
+  "ownership.cancelled",
   "comment.created",
   "comment.updated",
   "comment.deleted",

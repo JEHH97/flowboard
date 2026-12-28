@@ -7,6 +7,8 @@ export type Card = {
   version: number;
   labels: string[];
   dueDate?: string | null;
+  startDate?: string | null;
+  priority?: "none" | "low" | "medium" | "high" | "urgent";
   assigneeId?: string | null;
   commentCount?: number;
   checklistDone?: number;
@@ -19,6 +21,9 @@ export type Column = {
   name: string;
   order: number;
   version: number;
+  wipLimit?: number | null;
+  totalCards?: number;
+  hasMoreCards?: boolean;
   archivedAt?: string | null;
   cards: Card[];
 };
@@ -73,5 +78,6 @@ export type Filters = {
   query: string;
   label: string;
   assignee: string;
+  priority: string;
   overdueOnly: boolean;
 };

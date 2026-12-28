@@ -7,6 +7,15 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Collaboration loop:** grouped in-app notifications for mentions,
+  assignments, participating-card comments and due dates; My tasks
+  across boards; safe Markdown in descriptions and comments; soft
+  column WIP limits; card priority and start date; ownership transfer
+  with acceptance and a demo guard; onboarding checklist; command
+  palette; English/Spanish interface.
+
 ### Changed
 
 - **Repository presentation cleanup.** README badges and corrected

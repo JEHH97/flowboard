@@ -29,6 +29,8 @@ export type EditableCard = {
   assigneeId?: string | null;
   labels: string[];
   dueDate?: string | null;
+  startDate?: string | null;
+  priority?: "none" | "low" | "medium" | "high" | "urgent";
   commentCount?: number;
   checklistDone?: number;
   checklistTotal?: number;
@@ -40,6 +42,8 @@ type CardChanges = {
   assigneeId: string | null;
   labels: string[];
   dueDate: string | null;
+  startDate: string | null;
+  priority: "none" | "low" | "medium" | "high" | "urgent";
 };
 
 /**
@@ -98,6 +102,8 @@ export default function CardDetailsDialog({
   const [assigneeId, setAssigneeId] = useState("");
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [dueDate, setDueDate] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [priority, setPriority] = useState("none");
   const [newLabel, setNewLabel] = useState("");
   const [newColor, setNewColor] = useState("#7aa58a");
   const [creatingLabel, setCreatingLabel] = useState(false);
@@ -128,6 +134,8 @@ export default function CardDetailsDialog({
     setAssigneeId(card.assigneeId ?? "");
     setSelectedLabels(card.labels);
     setDueDate(toDateInputValue(card.dueDate));
+    setStartDate(toDateInputValue(card.startDate));
+    setPriority(card.priority ?? "none");
     setLabelError("");
   }, [card, dirty]);
 
@@ -175,6 +183,10 @@ export default function CardDetailsDialog({
       dueDate: dueDate
         ? new Date(`${dueDate}T23:59:59.999`).toISOString()
         : null,
+      startDate: startDate
+        ? new Date(`${startDate}T00:00:00.000`).toISOString()
+        : null,
+      priority: priority as CardChanges["priority"],
     });
   }
 
@@ -265,6 +277,8 @@ export default function CardDetailsDialog({
           assigneeId={assigneeId}
           selectedLabels={selectedLabels}
           dueDate={dueDate}
+          startDate={startDate}
+          priority={priority}
           members={members}
           labels={labels}
           readOnly={readOnly}
@@ -285,6 +299,14 @@ export default function CardDetailsDialog({
           onDueDateChange={(value) => {
             setDirty(true);
             setDueDate(value);
+          }}
+          onStartDateChange={(value) => {
+            setDirty(true);
+            setStartDate(value);
+          }}
+          onPriorityChange={(value) => {
+            setDirty(true);
+            setPriority(value);
           }}
           onNewLabelChange={setNewLabel}
           onNewColorChange={setNewColor}

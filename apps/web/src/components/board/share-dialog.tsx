@@ -85,6 +85,13 @@ export default function ShareDialog({
   const [inviting, setInviting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
+  const [transfer, setTransfer] = useState<{
+    id: string;
+    toUserId: string;
+    toName: string;
+    expiresAt: string;
+  } | null>(null);
+  const [transferTarget, setTransferTarget] = useState("");
   const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -99,6 +106,10 @@ export default function ShareDialog({
       if (seq !== loadSeq.current) return;
       setPanel(data);
       onMembersChange(data.members);
+      const ownership = await request<{ transfer: typeof transfer }>(
+        `/boards/${boardId}/ownership-transfer`,
+      ).catch(() => ({ transfer: null }));
+      setTransfer(ownership.transfer);
     } catch (err) {
       if (seq !== loadSeq.current) return;
       setError(err instanceof Error ? err.message : "Could not load members");
@@ -443,6 +454,105 @@ export default function ShareDialog({
               )}
             </section>
           )}
+
+          <section
+            aria-label="Ownership"
+            className="rounded-2xl border border-line bg-muted-surface/60 p-3.5"
+          >
+            <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
+              <Crown size={15} /> Ownership
+            </h3>
+            {transfer ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+                <span className="flex-1">
+                  Offered to{" "}
+                  <strong className="text-ink">{transfer.toName}</strong> until{" "}
+                  {new Date(transfer.expiresAt).toLocaleDateString()}.
+                </span>
+                {transfer.toUserId === currentUser.id && (
+                  <button
+                    type="button"
+                    className="btn btn-primary !py-1.5"
+                    onClick={async () => {
+                      await request(
+                        `/boards/${boardId}/ownership-transfer/${transfer.id}/accept`,
+                        { method: "POST", body: "{}" },
+                      );
+                      onToast("You are now the board owner.");
+                      setTransfer(null);
+                      void load();
+                    }}
+                  >
+                    Accept ownership
+                  </button>
+                )}
+                {(isOwner || transfer.toUserId === currentUser.id) && (
+                  <button
+                    type="button"
+                    className="btn btn-soft !py-1.5"
+                    onClick={async () => {
+                      await request(
+                        `/boards/${boardId}/ownership-transfer/${transfer.id}`,
+                        { method: "DELETE" },
+                      );
+                      setTransfer(null);
+                      onToast("Ownership offer cancelled.");
+                    }}
+                  >
+                    Cancel offer
+                  </button>
+                )}
+              </div>
+            ) : isOwner ? (
+              <form
+                className="mt-2 flex flex-wrap gap-2"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (!transferTarget) return;
+                  const created = await request<typeof transfer>(
+                    `/boards/${boardId}/ownership-transfer`,
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ toUserId: transferTarget }),
+                    },
+                  );
+                  setTransfer(created);
+                  onToast("Ownership offer sent. It expires in 7 days.");
+                }}
+              >
+                <Select
+                  wrapperClassName="min-w-48 flex-1"
+                  aria-label="New owner"
+                  value={transferTarget}
+                  onChange={(event) => setTransferTarget(event.target.value)}
+                >
+                  <option value="">Choose a member…</option>
+                  {members
+                    .filter((member) => member.role !== "owner")
+                    .map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.displayName} · {member.role}
+                      </option>
+                    ))}
+                </Select>
+                <button
+                  type="submit"
+                  className="btn btn-soft"
+                  disabled={!transferTarget}
+                >
+                  Transfer ownership
+                </button>
+                <p className="w-full text-xs text-muted">
+                  You stay owner until they accept. The demo account cannot
+                  transfer or receive ownership.
+                </p>
+              </form>
+            ) : (
+              <p className="mt-1 text-sm text-muted">
+                Only the owner can offer ownership.
+              </p>
+            )}
+          </section>
 
           {error && (
             <div

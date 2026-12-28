@@ -22,6 +22,7 @@ import { registerColumnRoutes } from "./routes/columns.js";
 import { registerInviteRoutes } from "./routes/invites.js";
 import { registerLiveRoutes } from "./routes/live.js";
 import { registerMemberRoutes } from "./routes/members.js";
+import { registerCollaborationRoutes } from "./routes/collaboration.js";
 import { RealtimeHub } from "./services/realtime.js";
 
 export interface BuildAppOptions {
@@ -82,6 +83,8 @@ export async function buildApp(
     "automationId",
     "userId",
     "invitationId",
+    "notificationId",
+    "transferId",
   ];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -169,6 +172,7 @@ export async function buildApp(
   registerAutomationRoutes(app, realtime);
   registerInviteRoutes(app, config, realtime);
   registerMemberRoutes(app, realtime);
+  registerCollaborationRoutes(app, realtime);
   registerLiveRoutes(app, config, realtime);
 
   return app;

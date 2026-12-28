@@ -327,6 +327,27 @@ export function describeActivity(entry: ActivityEntry): ActivityDescription {
           ? `for ${text(entry, "role") === "editor" ? "an" : "a"} ${text(entry, "role")} invitation`
           : null,
       };
+    case "ownership.requested":
+      return {
+        actor,
+        lead: "offered ownership to",
+        subject: text(entry, "toName"),
+        detail: null,
+      };
+    case "ownership.transferred":
+      return {
+        actor,
+        lead: "transferred ownership to",
+        subject: text(entry, "toName"),
+        detail: null,
+      };
+    case "ownership.cancelled":
+      return {
+        actor,
+        lead: "cancelled an ownership transfer",
+        subject: null,
+        detail: null,
+      };
   }
 }
 

@@ -11,8 +11,11 @@ Cards and columns drag with mouse, touch long-press or keyboard.
 Ordering is fractional and server-computed with optimistic-concurrency
 versions, so simultaneous moves conflict cleanly instead of losing
 updates. Search is accent-insensitive and combines with label,
-assignee and overdue filters. Labels are board-scoped and coloured;
-due dates render as overdue / today / tomorrow in local time.
+assignee, priority and overdue filters. Labels are board-scoped and coloured;
+cards carry priority, start date and due date, and columns can carry a
+soft WIP limit that warns without blocking work. The interface is
+available in English and Spanish, with a command palette (Ctrl/⌘ K),
+an onboarding checklist and a personal My tasks view across boards.
 
 ## Activity log
 
@@ -30,9 +33,13 @@ changes are recorded the same way: nothing happens silently.
 Every role can comment, viewers included; editing cards stays
 editor/owner. Only the author edits a comment; the author or the
 board owner deletes one. Mentions are structured data validated
-against board membership, highlighted in place, and carry no
-notifications. Comments are plain text with safely detected links:
-no markdown and no HTML injection surface. Length and rate limits
+against board membership and highlighted in place. Mentions,
+assignments, comments on cards you participate in, and due-soon or
+overdue assigned cards create grouped in-app notifications in the
+same transaction, delivered live to open windows. Descriptions and
+comments support a safe Markdown subset (headings, emphasis, lists,
+checklists, code, quotes and http(s) links); raw HTML stays inert
+text and there is no HTML injection surface. Length and rate limits
 keep a public board from becoming a spam target, and long threads
 paginate by cursor.
 
@@ -137,3 +144,11 @@ markdown, threads or reactions, mention notifications, card
 dependencies ("blocked by"), more than one checklist per card, and
 ownership transfer. Each is a design decision to revisit explicitly,
 not an omission.
+
+## Ownership transfer
+
+The owner can offer ownership to a current member. The offer expires
+in seven days, can be cancelled by either side, and ownership only
+changes when the recipient accepts; the previous owner becomes an
+editor. The demo account can neither transfer nor receive ownership,
+so a public demo can never end up with two owners or a hijacked seed.

@@ -3,6 +3,8 @@
 import type { ActivityEntry } from "@flowboard/shared";
 import { ActivityFeedBody, useActivityFeed } from "./activity-panel";
 import Select from "./select";
+import Markdown from "./markdown";
+import { useI18n } from "./i18n";
 import type { BoardLabel, BoardMember } from "./types";
 
 /**
@@ -16,6 +18,8 @@ export function CardDescriptionSection({
   assigneeId,
   selectedLabels,
   dueDate,
+  startDate,
+  priority,
   members,
   labels,
   readOnly,
@@ -28,6 +32,8 @@ export function CardDescriptionSection({
   onAssigneeChange,
   onToggleLabel,
   onDueDateChange,
+  onStartDateChange,
+  onPriorityChange,
   onNewLabelChange,
   onNewColorChange,
   onCreateLabel,
@@ -36,6 +42,8 @@ export function CardDescriptionSection({
   assigneeId: string;
   selectedLabels: string[];
   dueDate: string;
+  startDate: string;
+  priority: string;
   members: BoardMember[];
   labels: BoardLabel[];
   readOnly: boolean;
@@ -48,13 +56,16 @@ export function CardDescriptionSection({
   onAssigneeChange: (value: string) => void;
   onToggleLabel: (labelName: string) => void;
   onDueDateChange: (value: string) => void;
+  onStartDateChange: (value: string) => void;
+  onPriorityChange: (value: string) => void;
   onNewLabelChange: (value: string) => void;
   onNewColorChange: (value: string) => void;
   onCreateLabel: () => void;
 }) {
+  const { t } = useI18n();
   return (
-    <section aria-label="Description" className="grid gap-4">
-      <h3 className="eyebrow">Description</h3>
+    <section aria-label={t("Description")} className="grid gap-4">
+      <h3 className="eyebrow">{t("Description")}</h3>
       <label className="field-label">
         <span className="sr-only">Description</span>
         <textarea
@@ -68,9 +79,17 @@ export function CardDescriptionSection({
           disabled={readOnly || saving}
         />
       </label>
+      {description.trim() && (
+        <div
+          className="rounded-xl bg-muted-surface/60 p-3"
+          aria-label="Description preview"
+        >
+          <Markdown text={description} />
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="field-label">
-          Assignee
+          {t("Assignee")}
           <Select
             wrapperClassName="w-full"
             aria-label="Assignee"
@@ -78,7 +97,7 @@ export function CardDescriptionSection({
             onChange={(event) => onAssigneeChange(event.target.value)}
             disabled={readOnly || saving}
           >
-            <option value="">Unassigned</option>
+            <option value="">{t("Unassigned")}</option>
             {members.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.displayName} · {member.role}
@@ -87,7 +106,35 @@ export function CardDescriptionSection({
           </Select>
         </label>
         <label className="field-label">
-          Due date
+          {t("Priority")}
+          <Select
+            wrapperClassName="w-full"
+            aria-label={t("Priority")}
+            value={priority}
+            onChange={(event) => onPriorityChange(event.target.value)}
+            disabled={readOnly || saving}
+          >
+            <option value="none">{t("None")}</option>
+            <option value="low">{t("Low")}</option>
+            <option value="medium">{t("Medium")}</option>
+            <option value="high">{t("High")}</option>
+            <option value="urgent">{t("Urgent")}</option>
+          </Select>
+        </label>
+        <label className="field-label">
+          {t("Start date")}
+          <input
+            aria-label={t("Start date")}
+            className="input"
+            type="date"
+            value={startDate}
+            max={dueDate || undefined}
+            onChange={(event) => onStartDateChange(event.target.value)}
+            disabled={readOnly || saving}
+          />
+        </label>
+        <label className="field-label">
+          {t("Due date")}
           <input
             aria-label="Due date"
             className="input"
@@ -99,7 +146,7 @@ export function CardDescriptionSection({
         </label>
       </div>
       <fieldset className="field-label" disabled={readOnly || saving}>
-        <legend>Labels</legend>
+        <legend>{t("Labels")}</legend>
         <div className="flex flex-wrap gap-2">
           {labels.map((label) => (
             <label

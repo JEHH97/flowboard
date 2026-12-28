@@ -27,6 +27,8 @@ import {
   type ActivityEntry,
   type AutomationEffect,
   type AutomationRecord,
+  type MyTask,
+  type NotificationRecord,
   type SequencedBoardEvent,
 } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
@@ -46,6 +48,12 @@ import ArchivedPanel from "./board/archived-panel";
 import { BoardHeading, Sidebar, TopBar } from "./board/chrome";
 import GhostColumn from "./board/ghost-column";
 import Toasts, { BoardSkeleton } from "./board/toasts";
+import CollaborationPanel, {
+  CommandPalette,
+  OnboardingCard,
+  type CollaborationTab,
+} from "./board/collaboration-panel";
+import { I18nProvider, useI18n, type Locale } from "./board/i18n";
 import {
   applyBoardEvent,
   decideSeq,
@@ -69,6 +77,7 @@ const EMPTY_FILTERS: Filters = {
   query: "",
   label: "",
   assignee: "",
+  priority: "",
   overdueOnly: false,
 };
 
@@ -92,6 +101,38 @@ function localDayKey(date: Date): string {
 }
 
 export default function BoardApp() {
+  const [locale, setLocale] = useState<Locale>(() =>
+    typeof window !== "undefined" &&
+    (window.localStorage.getItem("flowboard-locale") === "es" ||
+      (!window.localStorage.getItem("flowboard-locale") &&
+        window.navigator.language.toLowerCase().startsWith("es")))
+      ? "es"
+      : "en",
+  );
+  return (
+    <I18nProvider
+      initialLocale={locale}
+      onLocaleChange={(next) => {
+        setLocale(next);
+        void request("/preferences", {
+          method: "PATCH",
+          body: JSON.stringify({ locale: next }),
+        }).catch(() => undefined);
+      }}
+    >
+      <BoardAppInner locale={locale} setLocale={setLocale} />
+    </I18nProvider>
+  );
+}
+
+function BoardAppInner({
+  locale,
+  setLocale,
+}: {
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+}) {
+  const { t, formatDate } = useI18n();
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [boards, setBoards] = useState<BoardSummary[]>([]);
@@ -144,6 +185,17 @@ export default function BoardApp() {
   const [liveChecklists, setLiveChecklists] = useState<LiveChecklistEvent[]>(
     [],
   );
+  const [collaborationOpen, setCollaborationOpen] = useState(false);
+  const [collaborationTab, setCollaborationTab] =
+    useState<CollaborationTab>("notifications");
+  const [liveNotification, setLiveNotification] =
+    useState<NotificationRecord | null>(null);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [onboarding, setOnboarding] = useState<{
+    dismissed: boolean;
+    steps: Record<string, boolean>;
+  }>({ dismissed: false, steps: {} });
 
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
@@ -769,6 +821,20 @@ export default function BoardApp() {
             } catch {
               return;
             }
+            const rawRecord = raw as {
+              type?: string;
+              notification?: NotificationRecord;
+            };
+            if (
+              rawRecord.type === "notification.created" &&
+              rawRecord.notification
+            ) {
+              setLiveNotification(rawRecord.notification);
+              if (!rawRecord.notification.readAt)
+                setUnreadNotifications((count) => count + 1);
+              pushToast(rawRecord.notification.title);
+              return;
+            }
             const parsed = boardEventSchema.safeParse(raw);
             if (!parsed.success) return;
             const message = parsed.data;
@@ -852,11 +918,41 @@ export default function BoardApp() {
     };
   }, [board?.id, scheduleReload, pushToast, applySequencedEvent, loadBoard]);
 
+  useEffect(() => {
+    if (!user) return;
+    void request<{
+      dismissed: boolean;
+      steps: Record<string, boolean>;
+      locale: Locale;
+    }>("/preferences")
+      .then((prefs) => {
+        setOnboarding({ dismissed: prefs.dismissed, steps: prefs.steps });
+        if (prefs.locale !== locale) setLocale(prefs.locale);
+      })
+      .catch(() => undefined);
+    void request<{ unread: number }>("/notifications?limit=1")
+      .then((page) => setUnreadNotifications(page.unread))
+      .catch(() => undefined);
+    // Locale is intentionally read once per signed-in user.
+  }, [user?.id]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const readOnly = board?.role === "viewer";
   const filtersActive =
     filters.query.trim() !== "" ||
     filters.label !== "" ||
     filters.assignee !== "" ||
+    filters.priority !== "" ||
     filters.overdueOnly;
 
   const visibleColumns = useMemo<Column[]>(() => {
@@ -877,6 +973,8 @@ export default function BoardApp() {
         }
         if (filters.label && !card.labels.includes(filters.label)) return false;
         if (filters.assignee && card.assigneeId !== filters.assignee)
+          return false;
+        if (filters.priority && (card.priority ?? "none") !== filters.priority)
           return false;
         if (filters.overdueOnly && !(card.dueDate && isOverdue(card.dueDate)))
           return false;
@@ -1257,6 +1355,8 @@ export default function BoardApp() {
     assigneeId: string | null;
     labels: string[];
     dueDate: string | null;
+    startDate: string | null;
+    priority: "none" | "low" | "medium" | "high" | "urgent";
   }) {
     if (!board || !selectedCard) return;
     const boardId = board.id;
@@ -1657,13 +1757,11 @@ export default function BoardApp() {
       </div>
     );
 
-  const todayLabel = new Date()
-    .toLocaleDateString(undefined, {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-    })
-    .toUpperCase();
+  const todayLabel = formatDate(new Date(), {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).toUpperCase();
   const activeViewers = viewers.length
     ? viewers
     : [{ userId: user.id, displayName: user.displayName }];
@@ -1692,6 +1790,18 @@ export default function BoardApp() {
             onOpenActivity={() => setActivityOpen(true)}
             onOpenArchived={() => setArchivedOpen(true)}
             onOpenAutomations={() => setAutomationsOpen(true)}
+            onOpenNotifications={() => {
+              setCollaborationTab("notifications");
+              setCollaborationOpen(true);
+            }}
+            onOpenMyTasks={() => {
+              setCollaborationTab("my-tasks");
+              setCollaborationOpen(true);
+            }}
+            onOpenPalette={() => setPaletteOpen(true)}
+            unreadNotifications={unreadNotifications}
+            locale={locale}
+            onLocaleChange={setLocale}
             onToggleTheme={toggleTheme}
             onLogout={() => void logout()}
           />
@@ -1731,6 +1841,25 @@ export default function BoardApp() {
                 onClearFilters={() => setFilters(EMPTY_FILTERS)}
                 onBoardMenuOpenChange={setBoardMenuOpen}
                 onBoardDialog={setBoardDialog}
+              />
+              <OnboardingCard
+                steps={onboarding.steps}
+                dismissed={onboarding.dismissed}
+                onStep={(step, done) => {
+                  const steps = { ...onboarding.steps, [step]: done };
+                  setOnboarding((current) => ({ ...current, steps }));
+                  void request("/preferences", {
+                    method: "PATCH",
+                    body: JSON.stringify({ onboardingSteps: { [step]: done } }),
+                  }).catch(() => undefined);
+                }}
+                onDismiss={() => {
+                  setOnboarding((current) => ({ ...current, dismissed: true }));
+                  void request("/preferences", {
+                    method: "PATCH",
+                    body: JSON.stringify({ onboardingDismissed: true }),
+                  }).catch(() => undefined);
+                }}
               />
               {/* Board */}
               <DndContext
@@ -1784,6 +1913,25 @@ export default function BoardApp() {
                         onArchiveCard={archiveCard}
                         onCreateCard={createCard}
                         onRename={renameColumn}
+                        onWipLimit={async (column, wipLimit) => {
+                          if (!board) return;
+                          await request(
+                            `/boards/${board.id}/columns/${column.id}`,
+                            {
+                              method: "PATCH",
+                              body: JSON.stringify({
+                                wipLimit,
+                                version: column.version,
+                              }),
+                            },
+                          );
+                          await loadBoard(board.id);
+                          pushToast(
+                            wipLimit
+                              ? `WIP limit set to ${wipLimit}.`
+                              : "WIP limit removed.",
+                          );
+                        }}
                         onArchiveRequest={setArchiveColumnTarget}
                         automationCount={
                           automations.filter(
@@ -2008,6 +2156,89 @@ export default function BoardApp() {
           await loadBoard().catch(() => undefined);
         }}
         onToast={pushToast}
+      />
+      <CollaborationPanel
+        open={collaborationOpen}
+        tab={collaborationTab}
+        onTabChange={setCollaborationTab}
+        onClose={() => setCollaborationOpen(false)}
+        liveNotification={liveNotification}
+        onOpenTask={async (task: MyTask) => {
+          setCollaborationOpen(false);
+          if (boardRef.current?.id !== task.boardId)
+            await loadBoard(task.boardId);
+          const card = boardRef.current?.columns
+            .flatMap((column) => column.cards)
+            .find((item) => item.id === task.id);
+          if (card) setSelectedCard(card);
+        }}
+      />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={[
+          {
+            id: "new-board",
+            label: t("New board"),
+            run: () => setBoardDialog("create"),
+          },
+          {
+            id: "notifications",
+            label: t("Notifications"),
+            run: () => {
+              setCollaborationTab("notifications");
+              setCollaborationOpen(true);
+            },
+          },
+          {
+            id: "my-tasks",
+            label: t("My tasks"),
+            run: () => {
+              setCollaborationTab("my-tasks");
+              setCollaborationOpen(true);
+            },
+          },
+          {
+            id: "activity",
+            label: t("Activity"),
+            run: () => setActivityOpen(true),
+          },
+          {
+            id: "archived",
+            label: t("Archived"),
+            run: () => setArchivedOpen(true),
+          },
+          {
+            id: "automations",
+            label: t("Automations"),
+            run: () => setAutomationsOpen(true),
+          },
+          { id: "theme", label: t("Toggle color theme"), run: toggleTheme },
+          {
+            id: "language",
+            label: locale === "es" ? "English" : "Español",
+            run: () => setLocale(locale === "es" ? "en" : "es"),
+          },
+          ...(board?.columns[0] && !readOnly
+            ? [
+                {
+                  id: "new-card",
+                  label: t("Create a card"),
+                  hint: board.columns[0].name,
+                  run: () => {
+                    const column = board.columns[0];
+                    if (column) void createCard(column, t("Create a card"));
+                  },
+                },
+              ]
+            : []),
+          ...boards.map((item) => ({
+            id: `board-${item.id}`,
+            label: item.name,
+            hint: t("Boards"),
+            run: () => selectBoard(item.id),
+          })),
+        ]}
       />
       <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>

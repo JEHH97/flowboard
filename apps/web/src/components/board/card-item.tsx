@@ -90,6 +90,8 @@ export function CardFace({
         {card.title}
       </p>
       {(card.description ||
+        (card.priority && card.priority !== "none") ||
+        card.startDate ||
         due ||
         assignee ||
         commentCount > 0 ||
@@ -130,6 +132,25 @@ export function CardFace({
               <span className="sr-only">
                 comment{commentCount === 1 ? "" : "s"}
               </span>
+            </span>
+          )}
+          {card.priority && card.priority !== "none" && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold capitalize ${card.priority === "urgent" ? "bg-danger-soft text-danger" : card.priority === "high" ? "bg-warning-soft text-warning" : "bg-muted-surface text-muted"}`}
+            >
+              {card.priority}
+            </span>
+          )}
+          {card.startDate && (
+            <span
+              className="inline-flex items-center gap-1 text-xs text-muted"
+              title={`Starts ${new Date(card.startDate).toLocaleDateString()}`}
+            >
+              <CalendarDays size={12} aria-hidden="true" />
+              {new Date(card.startDate).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
             </span>
           )}
           {due && (

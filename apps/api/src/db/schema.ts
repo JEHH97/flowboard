@@ -101,6 +101,7 @@ export const columns = pgTable(
     name: text("name").notNull(),
     order: doublePrecision("order").notNull(),
     version: integer("version").notNull().default(1),
+    wipLimit: integer("wip_limit"),
     // Phase 3d: archived columns leave the active board with their
     // cards untouched, so restoring brings the whole column back.
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -130,6 +131,11 @@ export const cards = pgTable(
     order: doublePrecision("order").notNull(),
     version: integer("version").notNull().default(1),
     assigneeId: uuid("assignee_id").references(() => users.id),
+    priority: text("priority")
+      .$type<"none" | "low" | "medium" | "high" | "urgent">()
+      .notNull()
+      .default("none"),
+    startDate: timestamp("start_date", { withTimezone: true }),
     dueDate: timestamp("due_date"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     // Phase 3d: archived cards keep order/comments/checklist/labels
@@ -359,3 +365,90 @@ export const boardAutomations = pgTable(
     ),
   ],
 );
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    boardId: uuid("board_id").references(() => boards.id, {
+      onDelete: "cascade",
+    }),
+    cardId: uuid("card_id").references(() => cards.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorName: text("actor_name"),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    groupKey: text("group_key").notNull(),
+    dedupeKey: text("dedupe_key"),
+    count: integer("count").notNull().default(1),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("notifications_user_unread_idx").on(
+      table.userId,
+      table.readAt,
+      table.updatedAt.desc(),
+      table.id.desc(),
+    ),
+    uniqueIndex("notifications_dedupe_idx").on(table.userId, table.dedupeKey),
+    index("notifications_group_idx").on(
+      table.userId,
+      table.groupKey,
+      table.readAt,
+    ),
+  ],
+);
+export const ownershipTransfers = pgTable(
+  "ownership_transfers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    fromUserId: uuid("from_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    toUserId: uuid("to_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    status: text("status").notNull().default("pending"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("ownership_transfers_to_idx").on(
+      table.toUserId,
+      table.status,
+      table.expiresAt,
+    ),
+  ],
+);
+export const userPreferences = pgTable("user_preferences", {
+  userId: uuid("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .primaryKey(),
+  locale: text("locale").notNull().default("en"),
+  onboardingDismissed: boolean("onboarding_dismissed").notNull().default(false),
+  onboardingSteps: jsonb("onboarding_steps")
+    .$type<Record<string, boolean>>()
+    .notNull()
+    .default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});

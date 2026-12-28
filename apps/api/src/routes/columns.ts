@@ -47,6 +47,7 @@ export function registerColumnRoutes(
         .values({
           boardId,
           name: parsed.name,
+          wipLimit: parsed.wipLimit ?? null,
           order: await nextColumnOrder(tx, boardId),
         })
         .returning();
@@ -129,6 +130,7 @@ export function registerColumnRoutes(
           action: "column.updated",
           metadata: {
             name: updated.name,
+            wipLimit: updated.wipLimit,
             previousName: previous?.name ?? null,
           },
           seq: seq + 1,

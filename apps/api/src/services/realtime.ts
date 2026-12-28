@@ -38,6 +38,7 @@ export type PresenceUser = { userId: string; displayName: string };
 
 const BOARD_EVENTS_CHANNEL = "flowboard:board-events";
 const PRESENCE_CHANNEL = "flowboard:presence";
+const USER_CHANNEL = "flowboard:user-events";
 const DEFAULT_PRESENCE_TTL_MS = 45_000;
 const DEFAULT_HEARTBEAT_MS = 15_000;
 
@@ -331,6 +332,22 @@ export class RealtimeHub {
         );
       }
     });
+    await subscriber.subscribe(USER_CHANNEL, (message) => {
+      try {
+        const envelope = JSON.parse(message) as {
+          origin?: string;
+          userId?: string;
+          event?: unknown;
+        };
+        if (envelope.origin === this.instanceId || !envelope.userId) return;
+        this.deliverLocalUser(envelope.userId, JSON.stringify(envelope.event));
+      } catch (error) {
+        this.logger.warn(
+          { err: error },
+          "ignoring malformed user realtime message",
+        );
+      }
+    });
     this.publisher = publisher;
     this.subscriber = subscriber;
     this.redisReady = true;
@@ -404,6 +421,34 @@ export class RealtimeHub {
       this.logger.warn(
         { err: error, boardId: event.boardId, seq: event.seq },
         "realtime Redis publish failed; other instances will resync on gap",
+      );
+    }
+  }
+
+  private deliverLocalUser(userId: string, payload: string): void {
+    for (const room of this.rooms.values())
+      for (const connection of room) {
+        if (connection.userId !== userId) continue;
+        try {
+          connection.socket.send(payload);
+        } catch {
+          /* dead socket */
+        }
+      }
+  }
+
+  async publishUser(userId: string, event: unknown): Promise<void> {
+    this.deliverLocalUser(userId, JSON.stringify(event));
+    if (!this.publisher) return;
+    try {
+      await this.publisher.publish(
+        USER_CHANNEL,
+        JSON.stringify({ origin: this.instanceId, userId, event }),
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error, userId },
+        "user realtime Redis publish failed",
       );
     }
   }
