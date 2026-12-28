@@ -47,8 +47,9 @@ Personal API tokens (read/write scopes, revocable, rate-limited,
 shown once) authenticate the public `/api/v1` REST API; an OpenAPI
 document lives at `/api/v1/openapi.json`. Board webhooks POST signed
 (`x-flowboard-signature: sha256=…`) HTTPS payloads for activity
-events, with private-address SSRF blocking, timeouts and job-queue
-retries; `WEBHOOKS_ENABLED=false` disables them per instance.
+events, with private-address SSRF blocking, delivery pinned to the
+validated DNS answer (no rebinding window), no redirect following,
+timeouts and job-queue retries; `WEBHOOKS_ENABLED=false` disables them per instance.
 Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`) sends invitation
 mail and a daily unread-notification digest through the job queue;
 the demo never sends mail and the product works without email.
