@@ -23,3 +23,5 @@ specs
 **/playwright.config.*
 **/vitest.config.*
 **/*.md
+
+.local-artifacts
