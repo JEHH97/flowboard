@@ -21,7 +21,10 @@ import type {
   Card,
 } from "../../../shared/lib/board-types";
 
-export function dueState(dueDate: string): {
+export function dueState(
+  dueDate: string,
+  locale: "en" | "es" = "en",
+): {
   label: string;
   tone: "overdue" | "today" | "soon" | "later";
 } {
@@ -31,14 +34,21 @@ export function dueState(dueDate: string): {
   const days = Math.round(
     (startOfDay(due) - startOfDay(new Date())) / 86400000,
   );
-  const formatted = due.toLocaleDateString(undefined, {
+  const es = locale === "es";
+  const formatted = due.toLocaleDateString(es ? "es-MX" : "en-US", {
     month: "short",
     day: "numeric",
   });
-  if (days < 0) return { label: `Overdue · ${formatted}`, tone: "overdue" };
-  if (days === 0) return { label: "Due today", tone: "today" };
-  if (days === 1) return { label: "Due tomorrow", tone: "soon" };
-  return { label: `Due ${formatted}`, tone: "later" };
+  if (days < 0)
+    return {
+      label: `${es ? "Vencida" : "Overdue"} · ${formatted}`,
+      tone: "overdue",
+    };
+  if (days === 0)
+    return { label: es ? "Vence hoy" : "Due today", tone: "today" };
+  if (days === 1)
+    return { label: es ? "Vence mañana" : "Due tomorrow", tone: "soon" };
+  return { label: `${es ? "Vence" : "Due"} ${formatted}`, tone: "later" };
 }
 
 const DUE_TONES = {
@@ -59,9 +69,9 @@ export function CardFace({
   members: BoardMember[];
   overlay?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const assignee = members.find((member) => member.id === card.assigneeId);
-  const due = card.dueDate ? dueState(card.dueDate) : null;
+  const due = card.dueDate ? dueState(card.dueDate, locale) : null;
   const commentCount = card.commentCount ?? 0;
   const checklistDone = card.checklistDone ?? 0;
   const checklistTotal = card.checklistTotal ?? 0;
@@ -160,7 +170,7 @@ export function CardFace({
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-bold capitalize ${card.priority === "urgent" ? "bg-danger-soft text-danger" : card.priority === "high" ? "bg-warning-soft text-warning" : "bg-muted-surface text-muted"}`}
             >
-              {card.priority}
+              {t(card.priority)}
             </span>
           )}
           {card.startDate && (
@@ -169,10 +179,13 @@ export function CardFace({
               title={`${t("Starts")} ${new Date(card.startDate).toLocaleDateString()}`}
             >
               <CalendarDays size={12} aria-hidden="true" />
-              {new Date(card.startDate).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
+              {new Date(card.startDate).toLocaleDateString(
+                locale === "es" ? "es-MX" : "en-US",
+                {
+                  month: "short",
+                  day: "numeric",
+                },
+              )}
             </span>
           )}
           {due && (
@@ -199,7 +212,7 @@ export function CardFace({
         <div
           className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-muted-surface"
           role="progressbar"
-          aria-label={`${t("Checklist progress:")} ${checklistDone} of ${checklistTotal} done`}
+          aria-label={`${t("Checklist progress:")} ${checklistDone} ${t("of")} ${checklistTotal} ${t("done")}`}
           aria-valuemin={0}
           aria-valuemax={checklistTotal}
           aria-valuenow={checklistDone}
