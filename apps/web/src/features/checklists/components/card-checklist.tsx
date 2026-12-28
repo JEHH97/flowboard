@@ -661,6 +661,35 @@ export default function CardChecklistSection({
               maxLength={CHECKLIST_TITLE_MAX_LENGTH}
               disabled={full || !loaded}
               onChange={(event) => setDraft(event.target.value)}
+              onPaste={(event) => {
+                const lines = event.clipboardData
+                  .getData("text")
+                  .split(/\r?\n/)
+                  .map((line) => line.replace(/^[-*]\s+/, "").trim())
+                  .filter(Boolean)
+                  .slice(0, 100);
+                if (lines.length < 2) return;
+                event.preventDefault();
+                void request<ChecklistResponse>(
+                  `/boards/${boardId}/cards/${cardId}/checklist/bulk`,
+                  { method: "POST", body: JSON.stringify({ items: lines }) },
+                )
+                  .then((response) => {
+                    setItems(response.items);
+                    onProgress(
+                      cardId,
+                      response.checklistDone,
+                      response.checklistTotal,
+                    );
+                  })
+                  .catch((error: unknown) =>
+                    setActionError(
+                      error instanceof ApiError
+                        ? error.message
+                        : "Could not add items",
+                    ),
+                  );
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();

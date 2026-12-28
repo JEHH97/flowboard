@@ -167,9 +167,10 @@ export async function applyBoardTemplate(
   const insertedColumns = await executor
     .insert(columns)
     .values(
-      template.columns.map((name, index) => ({
+      template.columns.map((entry, index) => ({
         boardId,
-        name,
+        name: typeof entry === "string" ? entry : entry.name,
+        wipLimit: typeof entry === "string" ? null : (entry.wipLimit ?? null),
         order: (index + 1) * 1024,
       })),
     )
@@ -242,10 +243,17 @@ export async function applyBoardTemplate(
     if (!columnId) throw new Error(`Template column missing: ${card.column}`);
     const order = (nextOrderByColumn.get(card.column) ?? 0) + 1024;
     nextOrderByColumn.set(card.column, order);
+    const offset = (days: number | null | undefined) =>
+      days === null || days === undefined
+        ? null
+        : new Date(Date.now() + days * 86_400_000);
     return {
       columnId,
       title: card.title,
       description: card.description ?? null,
+      priority: card.priority ?? "none",
+      startDate: offset(card.startOffsetDays),
+      dueDate: offset(card.dueOffsetDays),
       order,
     };
   });
@@ -271,6 +279,18 @@ export async function applyBoardTemplate(
   });
   if (cardLabelValues.length)
     await executor.insert(cardLabels).values(cardLabelValues);
+  const checklistValues = template.sampleCards.flatMap((card, index) => {
+    const cardId = insertedCards[index]?.id;
+    if (!cardId) throw new Error("Sample card was not created");
+    return card.checklist.map((title, itemIndex) => ({
+      cardId,
+      boardId,
+      title,
+      order: (itemIndex + 1) * 1024,
+    }));
+  });
+  if (checklistValues.length)
+    await executor.insert(checklistItems).values(checklistValues);
 }
 
 /**
@@ -315,10 +335,15 @@ export async function recordBoardCreated(
   });
 }
 
-export async function createBoardForUser(userId: string, input: CreateBoard) {
+export async function createBoardForUser(
+  userId: string,
+  input: CreateBoard & { templateOverride?: BoardTemplate },
+) {
   // Resolve the template before opening the transaction: an unknown id
   // is one consistent 400 and never leaves a half-seeded board behind.
-  const template = input.templateId ? getBoardTemplate(input.templateId) : null;
+  const template =
+    input.templateOverride ??
+    (input.templateId ? getBoardTemplate(input.templateId) : null);
   if (input.templateId && !template) throw badRequest("Unknown board template");
   const includeSampleCards = template
     ? (input.includeSampleCards ?? true)

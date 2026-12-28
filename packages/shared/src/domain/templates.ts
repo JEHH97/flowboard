@@ -23,10 +23,10 @@ import {
  */
 
 /** Anti-abuse ceilings: a template can never seed an unbounded board. */
-export const TEMPLATE_MAX_COLUMNS = 8;
-export const TEMPLATE_MAX_LABELS = 12;
-export const TEMPLATE_MAX_SAMPLE_CARDS = 12;
-export const TEMPLATE_MAX_AUTOMATIONS = 4;
+export const TEMPLATE_MAX_COLUMNS = 24;
+export const TEMPLATE_MAX_LABELS = 32;
+export const TEMPLATE_MAX_SAMPLE_CARDS = 200;
+export const TEMPLATE_MAX_AUTOMATIONS = 25;
 
 export const boardTemplateIdSchema = z.enum([
   "software-sprint",
@@ -34,6 +34,14 @@ export const boardTemplateIdSchema = z.enum([
   "bug-triage",
   "product-launch",
   "personal",
+  "content-calendar",
+  "hiring-pipeline",
+  "employee-onboarding",
+  "support-tickets",
+  "sales-pipeline",
+  "event-planning",
+  "retrospective",
+  "roadmap-now-next-later",
 ]);
 export type BoardTemplateId = z.infer<typeof boardTemplateIdSchema>;
 
@@ -49,97 +57,112 @@ const templateSampleCardSchema = z.object({
   description: z.string().max(4000).optional(),
   /** Label names, each exactly as listed in `labels`. */
   labels: z.array(z.string().trim().min(1).max(32)).max(12).default([]),
+  priority: z.enum(["none", "low", "medium", "high", "urgent"]).optional(),
+  startOffsetDays: z.number().int().min(-365).max(3650).nullable().optional(),
+  dueOffsetDays: z.number().int().min(-365).max(3650).nullable().optional(),
+  checklist: z.array(z.string().trim().min(1).max(200)).max(100).default([]),
 });
 
-export const boardTemplateSchema = z
-  .object({
-    id: boardTemplateIdSchema,
-    version: z.number().int().min(1),
-    name: z.string().trim().min(1).max(60),
-    description: z.string().trim().min(1).max(160),
-    suggestedBoardName: z.string().trim().min(1).max(100),
-    /** Accent for the gallery preview; board content keeps label colours. */
-    accent: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
-    columns: z
-      .array(z.string().trim().min(1).max(80))
-      .min(1)
-      .max(TEMPLATE_MAX_COLUMNS),
-    labels: z.array(templateLabelSchema).max(TEMPLATE_MAX_LABELS),
-    sampleCards: z
-      .array(templateSampleCardSchema)
-      .max(TEMPLATE_MAX_SAMPLE_CARDS),
-    automations: z
-      .array(templateAutomationSchema)
-      .max(TEMPLATE_MAX_AUTOMATIONS),
-  })
-  .superRefine((template, ctx) => {
-    const unique = (values: string[]) =>
-      new Set(values.map((value) => value.toLowerCase())).size ===
-      values.length;
-    if (!unique(template.columns))
+const boardTemplateObjectSchema = z.object({
+  id: boardTemplateIdSchema,
+  version: z.number().int().min(1),
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(1).max(160),
+  suggestedBoardName: z.string().trim().min(1).max(100),
+  /** Accent for the gallery preview; board content keeps label colours. */
+  accent: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  columns: z
+    .array(
+      z.union([
+        z.string().trim().min(1).max(80),
+        z.object({
+          name: z.string().trim().min(1).max(80),
+          wipLimit: z.number().int().min(1).max(10000).nullable().optional(),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(TEMPLATE_MAX_COLUMNS),
+  labels: z.array(templateLabelSchema).max(TEMPLATE_MAX_LABELS),
+  sampleCards: z.array(templateSampleCardSchema).max(TEMPLATE_MAX_SAMPLE_CARDS),
+  automations: z.array(templateAutomationSchema).max(TEMPLATE_MAX_AUTOMATIONS),
+});
+const refineBoardTemplate = (
+  template: Pick<
+    z.infer<typeof boardTemplateObjectSchema>,
+    "columns" | "labels" | "sampleCards" | "automations"
+  >,
+  ctx: z.RefinementCtx,
+) => {
+  const unique = (values: string[]) =>
+    new Set(values.map((value) => value.toLowerCase())).size === values.length;
+  const columnNames = template.columns.map((c) =>
+    typeof c === "string" ? c : c.name,
+  );
+  if (!unique(columnNames))
+    ctx.addIssue({
+      code: "custom",
+      path: ["columns"],
+      message: "Template columns must be unique",
+    });
+  if (!unique(template.labels.map((label) => label.name)))
+    ctx.addIssue({
+      code: "custom",
+      path: ["labels"],
+      message: "Template labels must be unique",
+    });
+  template.sampleCards.forEach((card, index) => {
+    if (!columnNames.includes(card.column))
       ctx.addIssue({
         code: "custom",
-        path: ["columns"],
-        message: "Template columns must be unique",
+        path: ["sampleCards", index, "column"],
+        message: "Sample card column must be one of the template columns",
       });
-    if (!unique(template.labels.map((label) => label.name)))
-      ctx.addIssue({
-        code: "custom",
-        path: ["labels"],
-        message: "Template labels must be unique",
-      });
-    template.sampleCards.forEach((card, index) => {
-      if (!template.columns.includes(card.column))
+    for (const label of card.labels)
+      if (!template.labels.some((entry) => entry.name === label))
         ctx.addIssue({
           code: "custom",
-          path: ["sampleCards", index, "column"],
-          message: "Sample card column must be one of the template columns",
+          path: ["sampleCards", index, "labels"],
+          message: "Sample card labels must be template labels",
         });
-      for (const label of card.labels)
-        if (!template.labels.some((entry) => entry.name === label))
-          ctx.addIssue({
-            code: "custom",
-            path: ["sampleCards", index, "labels"],
-            message: "Sample card labels must be template labels",
-          });
-    });
-    template.automations.forEach((rule, index) => {
-      const columnRefs = [
-        rule.trigger.type === "card.entered_column"
-          ? rule.trigger.column
-          : null,
-        rule.conditions.column,
-        rule.action.type === "move" ? rule.action.column : null,
-      ].filter((name): name is string => name !== null);
-      for (const name of columnRefs)
-        if (!template.columns.includes(name))
-          ctx.addIssue({
-            code: "custom",
-            path: ["automations", index],
-            message: "Automation columns must be template columns",
-          });
-      const labelRefs = [
-        rule.conditions.label,
-        rule.action.type === "add_label" ? rule.action.label : null,
-      ].filter((name): name is string => name !== null);
-      for (const name of labelRefs)
-        if (!template.labels.some((entry) => entry.name === name))
-          ctx.addIssue({
-            code: "custom",
-            path: ["automations", index],
-            message: "Automation labels must be template labels",
-          });
-    });
   });
+  template.automations.forEach((rule, index) => {
+    const columnRefs = [
+      rule.trigger.type === "card.entered_column" ? rule.trigger.column : null,
+      rule.conditions.column,
+      rule.action.type === "move" ? rule.action.column : null,
+    ].filter((name): name is string => name !== null);
+    for (const name of columnRefs)
+      if (!columnNames.includes(name))
+        ctx.addIssue({
+          code: "custom",
+          path: ["automations", index],
+          message: "Automation columns must be template columns",
+        });
+    const labelRefs = [
+      rule.conditions.label,
+      rule.action.type === "add_label" ? rule.action.label : null,
+    ].filter((name): name is string => name !== null);
+    for (const name of labelRefs)
+      if (!template.labels.some((entry) => entry.name === name))
+        ctx.addIssue({
+          code: "custom",
+          path: ["automations", index],
+          message: "Automation labels must be template labels",
+        });
+  });
+};
+export const boardTemplateSchema =
+  boardTemplateObjectSchema.superRefine(refineBoardTemplate);
 export type BoardTemplate = z.infer<typeof boardTemplateSchema>;
 export type BoardTemplateLabel = z.infer<typeof templateLabelSchema>;
 export type BoardTemplateSampleCard = z.infer<typeof templateSampleCardSchema>;
 export type { TemplateAutomation };
 
-const define = (template: BoardTemplate): BoardTemplate =>
+const define = (template: z.input<typeof boardTemplateSchema>): BoardTemplate =>
   boardTemplateSchema.parse(template);
 
-export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
+export const BOARD_TEMPLATES: BoardTemplate[] = [
   define({
     id: "software-sprint",
     version: 3,
@@ -455,7 +478,263 @@ export const BOARD_TEMPLATES: readonly BoardTemplate[] = [
   }),
 ];
 
+const flow = (
+  id: BoardTemplateId,
+  name: string,
+  description: string,
+  accent: string,
+  columns: string[],
+  labels: Array<[string, string]>,
+  cards: Array<[string, string, string]>,
+): BoardTemplate =>
+  define({
+    id,
+    version: 1,
+    name,
+    description,
+    suggestedBoardName: name,
+    accent,
+    columns: columns.map((column, index) =>
+      index === 1 ? { name: column, wipLimit: 5 } : column,
+    ),
+    labels: labels.map(([label, color]) => ({ name: label, color })),
+    sampleCards: cards.map(([column, title, label], index) => ({
+      column,
+      title,
+      description: `**${title}**\n\n- Clarify the outcome\n- Do the work\n- Verify and share the result`,
+      labels: label ? [label] : [],
+      priority: index === 0 ? "high" : "medium",
+      startOffsetDays: index,
+      dueOffsetDays: index + 3,
+      checklist: index === 1 ? ["Prepare", "Review", "Complete"] : [],
+    })),
+    automations:
+      columns.length > 2
+        ? [
+            {
+              trigger: { type: "checklist.completed" },
+              conditions: { column: columns[1] as string, label: null },
+              action: {
+                type: "move",
+                column: columns[2] as string,
+                position: "bottom",
+              },
+            },
+            {
+              trigger: { type: "checklist.reopened" },
+              conditions: { column: columns[2] as string, label: null },
+              action: {
+                type: "move",
+                column: columns[1] as string,
+                position: "bottom",
+              },
+            },
+          ]
+        : [],
+  });
+
+BOARD_TEMPLATES.push(
+  flow(
+    "content-calendar",
+    "Content calendar",
+    "Plan, draft, review and publish content on a steady cadence.",
+    "#c0265c",
+    ["Ideas", "Drafting", "Review", "Scheduled", "Published"],
+    [
+      ["Blog", "#3b82c4"],
+      ["Social", "#c0265c"],
+      ["Video", "#8b5cf6"],
+    ],
+    [
+      ["Ideas", "Collect next month's topics", "Blog"],
+      ["Drafting", "Draft the launch story", "Blog"],
+      ["Review", "Review visuals and links", "Social"],
+      ["Scheduled", "Schedule the announcement", "Social"],
+    ],
+  ),
+  flow(
+    "hiring-pipeline",
+    "Hiring pipeline",
+    "Move candidates from application to signed offer without losing context.",
+    "#176c52",
+    ["Applied", "Screening", "Interview", "Offer", "Hired"],
+    [
+      ["Engineering", "#3b82c4"],
+      ["Design", "#8b5cf6"],
+      ["Urgent", "#ea580c"],
+    ],
+    [
+      ["Applied", "Review new applications", "Engineering"],
+      ["Screening", "Screen the shortlist", "Design"],
+      ["Interview", "Prepare interview panel", "Engineering"],
+      ["Offer", "Send the offer", "Urgent"],
+    ],
+  ),
+  flow(
+    "employee-onboarding",
+    "Employee onboarding",
+    "A calm first month: accounts, buddy, first task and check-ins.",
+    "#0f9b8e",
+    ["Before day one", "First week", "First month", "Done"],
+    [
+      ["IT", "#3b82c4"],
+      ["People", "#c0265c"],
+      ["Learning", "#d97706"],
+    ],
+    [
+      ["Before day one", "Prepare accounts and equipment", "IT"],
+      ["First week", "Meet the team and buddy", "People"],
+      ["First month", "Ship a first small task", "Learning"],
+      ["Done", "Thirty-day check-in", "People"],
+    ],
+  ),
+  flow(
+    "support-tickets",
+    "Support tickets",
+    "Triage requests, resolve them and verify with the requester.",
+    "#d64545",
+    ["New", "Triaging", "In progress", "Waiting", "Resolved"],
+    [
+      ["Bug", "#d64545"],
+      ["Question", "#3b82c4"],
+      ["Urgent", "#ea580c"],
+    ],
+    [
+      ["New", "Acknowledge new tickets", "Question"],
+      ["Triaging", "Reproduce the reported issue", "Bug"],
+      ["In progress", "Apply the fix", "Bug"],
+      ["Waiting", "Confirm with the requester", "Question"],
+    ],
+  ),
+  flow(
+    "sales-pipeline",
+    "Simple sales pipeline",
+    "Leads to won deals with a clear next step on every card.",
+    "#3da35d",
+    ["Leads", "Qualified", "Proposal", "Negotiation", "Won"],
+    [
+      ["Inbound", "#3b82c4"],
+      ["Outbound", "#8b5cf6"],
+      ["Hot", "#ea580c"],
+    ],
+    [
+      ["Leads", "Qualify new leads", "Inbound"],
+      ["Qualified", "Book discovery calls", "Hot"],
+      ["Proposal", "Send the proposal", "Outbound"],
+      ["Negotiation", "Agree final terms", "Hot"],
+    ],
+  ),
+  flow(
+    "event-planning",
+    "Event planning",
+    "Venue, speakers, promotion and day-of runbook in one flow.",
+    "#8b5cf6",
+    ["Ideas", "Planning", "Confirmed", "Promotion", "Done"],
+    [
+      ["Venue", "#3b82c4"],
+      ["Speakers", "#c0265c"],
+      ["Logistics", "#d97706"],
+    ],
+    [
+      ["Ideas", "Define audience and format", "Venue"],
+      ["Planning", "Book venue and speakers", "Speakers"],
+      ["Confirmed", "Publish the agenda", "Logistics"],
+      ["Promotion", "Announce the event", "Speakers"],
+    ],
+  ),
+  flow(
+    "retrospective",
+    "Retrospective",
+    "What went well, what to improve, and owned actions.",
+    "#d97706",
+    ["Went well", "Improve", "Actions", "Done"],
+    [
+      ["Team", "#3da35d"],
+      ["Process", "#3b82c4"],
+      ["Tools", "#8b5cf6"],
+    ],
+    [
+      ["Went well", "Celebrate a win", "Team"],
+      ["Improve", "Name one friction", "Process"],
+      ["Actions", "Assign improvement actions", "Tools"],
+      ["Done", "Review last retro actions", "Team"],
+    ],
+  ),
+  flow(
+    "roadmap-now-next-later",
+    "Roadmap Now / Next / Later",
+    "A lightweight roadmap without false dates.",
+    "#176c52",
+    ["Now", "Next", "Later", "Done"],
+    [
+      ["Product", "#3b82c4"],
+      ["Platform", "#8b5cf6"],
+      ["Growth", "#3da35d"],
+    ],
+    [
+      ["Now", "Ship the current focus", "Product"],
+      ["Next", "Validate the next bet", "Growth"],
+      ["Later", "Explore future ideas", "Platform"],
+      ["Done", "Share what shipped", "Product"],
+    ],
+  ),
+);
+
 /** Looks a template up by id; unknown ids return null, never a guess. */
 export function getBoardTemplate(templateId: string): BoardTemplate | null {
   return BOARD_TEMPLATES.find((template) => template.id === templateId) ?? null;
 }
+
+export const userTemplateKindSchema = z.enum(["board", "card", "checklist"]);
+export const userTemplatePayloadSchema = z
+  .object({
+    format: z.literal("flowboard-template/v1"),
+    kind: userTemplateKindSchema,
+    name: z.string().trim().min(1).max(100),
+    description: z.string().max(500).default(""),
+    board: boardTemplateObjectSchema
+      .omit({ id: true, version: true, suggestedBoardName: true, accent: true })
+      .superRefine(refineBoardTemplate)
+      .optional(),
+    card: z
+      .object({
+        title: z.string().trim().min(1).max(180),
+        description: z.string().max(4000).default(""),
+        labels: z.array(z.string().trim().min(1).max(32)).max(12).default([]),
+        priority: z
+          .enum(["none", "low", "medium", "high", "urgent"])
+          .default("none"),
+        checklist: z
+          .array(z.string().trim().min(1).max(200))
+          .max(100)
+          .default([]),
+      })
+      .optional(),
+    checklist: z
+      .object({
+        title: z.string().trim().min(1).max(100).default("Checklist"),
+        items: z.array(z.string().trim().min(1).max(200)).min(1).max(100),
+      })
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (!value[value.kind])
+      ctx.addIssue({
+        code: "custom",
+        message: "Template payload does not match its kind",
+      });
+  });
+export type UserTemplatePayload = z.infer<typeof userTemplatePayloadSchema>;
+export const createUserTemplateSchema = z.object({
+  scope: z.enum(["private", "board"]).default("private"),
+  boardId: z.string().uuid().nullable().optional(),
+  payload: userTemplatePayloadSchema,
+});
+export const saveBoardTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(500).default(""),
+  scope: z.enum(["private", "board"]).default("private"),
+  includeCards: z.boolean().default(false),
+  includeAutomations: z.boolean().default(true),
+  includeChecklists: z.boolean().default(true),
+});

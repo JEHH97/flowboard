@@ -127,6 +127,7 @@ export function TopBar({
   onOpenNotifications,
   onOpenMyTasks,
   onOpenPalette,
+  onOpenTemplates,
   unreadNotifications = 0,
   locale = "en",
   onLocaleChange,
@@ -147,6 +148,7 @@ export function TopBar({
   onOpenNotifications?: () => void;
   onOpenMyTasks?: () => void;
   onOpenPalette?: () => void;
+  onOpenTemplates?: () => void;
   unreadNotifications?: number;
   locale?: Locale;
   onLocaleChange?: (locale: Locale) => void;
@@ -289,6 +291,13 @@ export function TopBar({
           </span>
         </button>
       )}
+      <button
+        type="button"
+        className="btn btn-soft shrink-0 !px-3 max-xl:hidden"
+        onClick={onOpenTemplates}
+      >
+        {t("Templates")}
+      </button>
       <button
         type="button"
         className="icon-btn relative shrink-0"

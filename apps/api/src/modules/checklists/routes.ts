@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
   createChecklistItemSchema,
   moveChecklistItemSchema,
@@ -77,6 +78,34 @@ export function registerChecklistRoutes(
         item: result.item,
         seq: result.seq,
         automations: result.automations,
+      });
+    },
+  );
+
+  app.post(
+    "/boards/:boardId/cards/:cardId/checklist/bulk",
+    authenticate,
+    async (request, reply) => {
+      const { boardId, cardId } = request.params as ChecklistParams;
+      const parsed = parseBody(
+        z.object({
+          items: z.array(z.string().trim().min(1).max(200)).min(1).max(100),
+        }),
+        request.body,
+        "Invalid checklist items",
+      );
+      const actor = userId(request);
+      await requireRole(actor, boardId, "update");
+      let result: ChecklistMutationResult | null = null;
+      for (const title of parsed.items) {
+        result = await createChecklistItem(boardId, cardId, actor, { title });
+        await publish(boardId, actor, result);
+      }
+      return reply.code(201).send({
+        ...result?.state,
+        item: result?.item,
+        seq: result?.seq,
+        automations: result?.automations,
       });
     },
   );

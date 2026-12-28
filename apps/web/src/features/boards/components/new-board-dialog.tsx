@@ -33,6 +33,14 @@ const TEMPLATE_ICONS: Record<BoardTemplateId, LucideIcon> = {
   "bug-triage": Bug,
   "product-launch": Rocket,
   personal: Sparkles,
+  "content-calendar": Sparkles,
+  "hiring-pipeline": Columns3,
+  "employee-onboarding": Check,
+  "support-tickets": Bug,
+  "sales-pipeline": Rocket,
+  "event-planning": Sparkles,
+  retrospective: Check,
+  "roadmap-now-next-later": Columns3,
 };
 
 /**
@@ -50,7 +58,8 @@ function TemplatePreview({
 }) {
   return (
     <span aria-hidden="true" className="template-preview">
-      {template.columns.map((column) => {
+      {template.columns.map((entry) => {
+        const column = typeof entry === "string" ? entry : entry.name;
         const samples = includeSampleCards
           ? template.sampleCards.filter((card) => card.column === column)
           : [];

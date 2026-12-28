@@ -23,6 +23,7 @@ import { registerInviteRoutes } from "./modules/members/invite-routes.js";
 import { registerLiveRoutes } from "./platform/realtime/routes.js";
 import { registerMemberRoutes } from "./modules/members/routes.js";
 import { registerCollaborationRoutes } from "./modules/notifications/routes.js";
+import { registerTemplateRoutes } from "./modules/templates/routes.js";
 import { RealtimeHub } from "./platform/realtime/hub.js";
 
 export interface BuildAppOptions {
@@ -85,6 +86,7 @@ export async function buildApp(
     "invitationId",
     "notificationId",
     "transferId",
+    "templateId",
   ];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -173,6 +175,7 @@ export async function buildApp(
   registerInviteRoutes(app, config, realtime);
   registerMemberRoutes(app, realtime);
   registerCollaborationRoutes(app, realtime);
+  registerTemplateRoutes(app);
   registerLiveRoutes(app, config, realtime);
 
   return app;

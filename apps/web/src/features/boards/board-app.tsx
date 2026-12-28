@@ -52,6 +52,7 @@ import ArchivedPanel from "../archive/components/archived-panel";
 import { BoardHeading, Sidebar, TopBar } from "./components/chrome";
 import GhostColumn from "../columns/components/ghost-column";
 import Toasts, { BoardSkeleton } from "../../shared/ui/toasts";
+import TemplatesPanel from "../templates/components/templates-panel";
 import CollaborationPanel, {
   CommandPalette,
   OnboardingCard,
@@ -196,6 +197,7 @@ function BoardAppInner({
     useState<NotificationRecord | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [onboarding, setOnboarding] = useState<{
     dismissed: boolean;
     steps: Record<string, boolean>;
@@ -1803,6 +1805,7 @@ function BoardAppInner({
               setCollaborationOpen(true);
             }}
             onOpenPalette={() => setPaletteOpen(true)}
+            onOpenTemplates={() => setTemplatesOpen(true)}
             unreadNotifications={unreadNotifications}
             locale={locale}
             onLocaleChange={setLocale}
@@ -2177,6 +2180,14 @@ function BoardAppInner({
           if (card) setSelectedCard(card);
         }}
       />
+      <TemplatesPanel
+        open={templatesOpen}
+        board={board}
+        selectedCardId={selectedCard?.id ?? null}
+        onClose={() => setTemplatesOpen(false)}
+        onBoardCreated={(boardId) => void loadBoard(boardId)}
+        onChanged={() => board && void loadBoard(board.id)}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -2211,6 +2222,11 @@ function BoardAppInner({
             id: "archived",
             label: t("Archived"),
             run: () => setArchivedOpen(true),
+          },
+          {
+            id: "templates",
+            label: t("Templates"),
+            run: () => setTemplatesOpen(true),
           },
           {
             id: "automations",

@@ -1,0 +1,330 @@
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import {
+  createUserTemplateSchema,
+  saveBoardTemplateSchema,
+  userTemplatePayloadSchema,
+  type BoardTemplate,
+  type UserTemplatePayload,
+} from "@flowboard/shared";
+import { db } from "../../platform/db/index.js";
+import {
+  boardAutomations,
+  boardLabels,
+  cards,
+  cardLabels,
+  checklistItems,
+  columns,
+  memberships,
+  userTemplates,
+} from "../../platform/db/schema.js";
+import { badRequest, notFound } from "../../platform/errors.js";
+import {
+  authenticate,
+  parseBody,
+  requireRole,
+  userId,
+} from "../../platform/http/helpers.js";
+import { createBoardForUser } from "../boards/service.js";
+
+const MAX_TEMPLATES_PER_USER = 200;
+
+async function visibleTemplate(user: string, id: string) {
+  const [row] = await db
+    .select()
+    .from(userTemplates)
+    .where(eq(userTemplates.id, id))
+    .limit(1);
+  if (!row) throw notFound("Template not found");
+  if (row.ownerId === user) return row;
+  if (row.scope === "board" && row.boardId) {
+    await requireRole(user, row.boardId, "read");
+    return row;
+  }
+  throw notFound("Template not found");
+}
+
+export function registerTemplateRoutes(app: FastifyInstance) {
+  app.get("/templates", authenticate, async (request) => {
+    const user = userId(request);
+    const boardId = (request.query as { boardId?: string }).boardId;
+    const memberBoards = await db
+      .select({ boardId: memberships.boardId })
+      .from(memberships)
+      .where(eq(memberships.userId, user));
+    const ids = memberBoards.map((row) => row.boardId);
+    const rows = await db
+      .select()
+      .from(userTemplates)
+      .where(
+        or(
+          eq(userTemplates.ownerId, user),
+          ids.length
+            ? and(
+                eq(userTemplates.scope, "board"),
+                inArray(userTemplates.boardId, boardId ? [boardId] : ids),
+              )
+            : eq(userTemplates.id, "00000000-0000-4000-8000-000000000000"),
+        ),
+      )
+      .orderBy(desc(userTemplates.updatedAt))
+      .limit(MAX_TEMPLATES_PER_USER);
+    return { items: rows };
+  });
+
+  app.post("/templates", authenticate, async (request, reply) => {
+    const user = userId(request);
+    const parsed = parseBody(
+      createUserTemplateSchema,
+      request.body,
+      "Invalid template",
+    );
+    if (JSON.stringify(parsed.payload).length > 1_000_000)
+      throw badRequest("Template is too large");
+    if (parsed.scope === "board") {
+      if (!parsed.boardId) throw badRequest("Board template needs a board");
+      await requireRole(user, parsed.boardId, "update");
+    }
+    const [row] = await db
+      .insert(userTemplates)
+      .values({
+        ownerId: user,
+        boardId: parsed.scope === "board" ? parsed.boardId : null,
+        scope: parsed.scope,
+        kind: parsed.payload.kind,
+        name: parsed.payload.name,
+        description: parsed.payload.description,
+        payload: parsed.payload as unknown as Record<string, unknown>,
+      })
+      .returning();
+    return reply.code(201).send(row);
+  });
+
+  app.post(
+    "/boards/:boardId/save-as-template",
+    authenticate,
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      const user = userId(request);
+      await requireRole(user, boardId, "read");
+      const parsed = parseBody(
+        saveBoardTemplateSchema,
+        request.body,
+        "Invalid template",
+      );
+      if (parsed.scope === "board") await requireRole(user, boardId, "update");
+      const [boardColumns, labels, rules] = await Promise.all([
+        db
+          .select()
+          .from(columns)
+          .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
+          .orderBy(asc(columns.order)),
+        db.select().from(boardLabels).where(eq(boardLabels.boardId, boardId)),
+        parsed.includeAutomations
+          ? db
+              .select()
+              .from(boardAutomations)
+              .where(
+                and(
+                  eq(boardAutomations.boardId, boardId),
+                  eq(boardAutomations.enabled, true),
+                ),
+              )
+              .orderBy(asc(boardAutomations.position))
+          : Promise.resolve([]),
+      ]);
+      const columnName = new Map(boardColumns.map((c) => [c.id, c.name]));
+      const labelName = new Map(labels.map((l) => [l.id, l.name]));
+      const sampleCards: NonNullable<
+        UserTemplatePayload["board"]
+      >["sampleCards"] = [];
+      if (parsed.includeCards) {
+        const rows = await db
+          .select({ card: cards, label: boardLabels.name })
+          .from(cards)
+          .innerJoin(columns, eq(cards.columnId, columns.id))
+          .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
+          .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
+          .where(and(eq(columns.boardId, boardId), isNull(cards.archivedAt)))
+          .orderBy(asc(columns.order), asc(cards.order))
+          .limit(500);
+        const byId = new Map<string, (typeof sampleCards)[number]>();
+        for (const row of rows) {
+          if (!byId.has(row.card.id)) {
+            const offset = (date: Date | null) =>
+              date
+                ? Math.round((date.getTime() - Date.now()) / 86_400_000)
+                : null;
+            byId.set(row.card.id, {
+              column: columnName.get(row.card.columnId) ?? "Column",
+              title: row.card.title,
+              description: row.card.description ?? undefined,
+              labels: [],
+              priority: row.card.priority,
+              startOffsetDays: offset(row.card.startDate),
+              dueOffsetDays: offset(row.card.dueDate),
+              checklist: [],
+            });
+          }
+          if (row.label) byId.get(row.card.id)?.labels.push(row.label);
+        }
+        if (parsed.includeChecklists && byId.size) {
+          const items = await db
+            .select()
+            .from(checklistItems)
+            .where(
+              and(
+                eq(checklistItems.boardId, boardId),
+                inArray(checklistItems.cardId, [...byId.keys()]),
+              ),
+            )
+            .orderBy(asc(checklistItems.order));
+          for (const item of items)
+            byId.get(item.cardId)?.checklist.push(item.title);
+        }
+        sampleCards.push(...byId.values());
+      }
+      const automations = rules.flatMap((rule) => {
+        const trigger =
+          rule.trigger.type === "card.entered_column"
+            ? columnName.has(rule.trigger.columnId)
+              ? {
+                  type: "card.entered_column" as const,
+                  column: columnName.get(rule.trigger.columnId) as string,
+                }
+              : null
+            : rule.trigger.type === "checklist.completed" ||
+                rule.trigger.type === "checklist.reopened"
+              ? { type: rule.trigger.type }
+              : null;
+        if (!trigger) return [];
+        const action =
+          rule.action.type === "move"
+            ? columnName.has(rule.action.columnId)
+              ? {
+                  type: "move" as const,
+                  column: columnName.get(rule.action.columnId) as string,
+                  position: rule.action.position,
+                }
+              : null
+            : rule.action.type === "add_label"
+              ? labelName.has(rule.action.labelId)
+                ? {
+                    type: "add_label" as const,
+                    label: labelName.get(rule.action.labelId) as string,
+                  }
+                : null
+              : rule.action.type === "archive"
+                ? { type: "archive" as const }
+                : null;
+        if (!action) return [];
+        return [
+          {
+            trigger,
+            conditions: {
+              column: rule.conditions.columnId
+                ? (columnName.get(rule.conditions.columnId) ?? null)
+                : null,
+              label: rule.conditions.labelId
+                ? (labelName.get(rule.conditions.labelId) ?? null)
+                : null,
+            },
+            action,
+          },
+        ];
+      });
+      const payload = userTemplatePayloadSchema.parse({
+        format: "flowboard-template/v1",
+        kind: "board",
+        name: parsed.name,
+        description: parsed.description,
+        board: {
+          name: parsed.name.slice(0, 60),
+          description: (parsed.description || parsed.name).slice(0, 160),
+          columns: boardColumns.map((c) => ({
+            name: c.name,
+            wipLimit: c.wipLimit,
+          })),
+          labels: labels.map((l) => ({ name: l.name, color: l.color })),
+          sampleCards,
+          automations,
+        },
+      });
+      const [row] = await db
+        .insert(userTemplates)
+        .values({
+          ownerId: user,
+          boardId: parsed.scope === "board" ? boardId : null,
+          scope: parsed.scope,
+          kind: "board",
+          name: parsed.name,
+          description: parsed.description,
+          payload: payload as unknown as Record<string, unknown>,
+        })
+        .returning();
+      return reply.code(201).send(row);
+    },
+  );
+
+  app.get(
+    "/templates/:templateId/export",
+    authenticate,
+    async (request, reply) => {
+      const { templateId } = request.params as { templateId: string };
+      const row = await visibleTemplate(userId(request), templateId);
+      reply.header(
+        "content-disposition",
+        `attachment; filename="${row.name.replace(/[^a-z0-9-_]+/gi, "-")}.flowboard-template.json"`,
+      );
+      return row.payload;
+    },
+  );
+
+  app.delete("/templates/:templateId", authenticate, async (request, reply) => {
+    const { templateId } = request.params as { templateId: string };
+    const user = userId(request);
+    const [deleted] = await db
+      .delete(userTemplates)
+      .where(
+        and(eq(userTemplates.id, templateId), eq(userTemplates.ownerId, user)),
+      )
+      .returning();
+    if (!deleted) throw notFound("Template not found");
+    return reply.code(204).send();
+  });
+
+  app.post(
+    "/templates/:templateId/create-board",
+    authenticate,
+    async (request, reply) => {
+      const { templateId } = request.params as { templateId: string };
+      const user = userId(request);
+      const row = await visibleTemplate(user, templateId);
+      const payload = userTemplatePayloadSchema.parse(row.payload);
+      if (payload.kind !== "board" || !payload.board)
+        throw badRequest("Not a board template");
+      const parsed = parseBody(
+        z.object({
+          name: z.string().trim().min(1).max(100).optional(),
+          includeCards: z.boolean().default(true),
+        }),
+        request.body ?? {},
+        "Invalid board",
+      );
+      const template: BoardTemplate = {
+        id: "simple-kanban",
+        version: 1,
+        suggestedBoardName: payload.name,
+        accent: "#176c52",
+        ...payload.board,
+      };
+      const board = await createBoardForUser(user, {
+        name: parsed.name ?? payload.name,
+        templateOverride: template,
+        includeSampleCards: parsed.includeCards,
+      });
+      return reply.code(201).send(board);
+    },
+  );
+}

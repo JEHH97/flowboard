@@ -452,3 +452,34 @@ export const userPreferences = pgTable("user_preferences", {
     .defaultNow()
     .notNull(),
 });
+export const userTemplates = pgTable(
+  "user_templates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerId: uuid("owner_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    boardId: uuid("board_id").references(() => boards.id, {
+      onDelete: "cascade",
+    }),
+    scope: text("scope").notNull().default("private"),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("user_templates_owner_idx").on(table.ownerId, table.updatedAt.desc()),
+    index("user_templates_board_idx").on(
+      table.boardId,
+      table.scope,
+      table.updatedAt.desc(),
+    ),
+  ],
+);

@@ -9,6 +9,10 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Added
 
+- **Templates:** eight new predefined templates (thirteen total),
+  save-board-as-template with preview choices and no people/comments,
+  card and checklist templates, versioned template JSON export/import,
+  and multiline checklist paste.
 - **Collaboration loop:** grouped in-app notifications for mentions,
   assignments, participating-card comments and due dates; My tasks
   across boards; safe Markdown in descriptions and comments; soft

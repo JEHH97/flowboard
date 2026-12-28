@@ -56,7 +56,7 @@ suite("database migrations", () => {
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(10);
+      expect(second.skipped).toHaveLength(11);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns

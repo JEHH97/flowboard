@@ -65,13 +65,21 @@ undo works across clients instead of hiding a deferred delete.
 
 ## Board templates
 
-New boards can start blank or from a predefined template (Software
-sprint, Simple Kanban, Bug triage, Product launch, Personal), with
+New boards can start blank or from thirteen predefined templates
+(Software sprint, Simple Kanban, Bug triage, Product launch, Personal,
+Content calendar, Hiring pipeline, Employee onboarding, Support
+tickets, Simple sales pipeline, Event planning, Retrospective and
+Roadmap Now / Next / Later), with
 columns, coloured labels, optional sample cards and, where the flow
 calls for it, automation rules. Seeding is one transaction; an
 unknown template creates nothing. A new account's first board starts
 from Simple Kanban. The activity log records which template a board
-came from.
+came from. Any board can be saved as a private or board-shared
+template with an explicit preview choice for cards, checklists and
+automations; members, assignees, comments and activity are never
+copied. Card and checklist templates use the same versioned
+`flowboard-template/v1` JSON for export and import, and pasting several
+lines into a checklist creates one item per line.
 
 ## Automations
 
