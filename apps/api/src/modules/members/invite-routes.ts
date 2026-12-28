@@ -6,6 +6,7 @@ import {
   MEMBER_MAX_PENDING_INVITATIONS,
 } from "@flowboard/shared";
 import type { ApiConfig } from "../../platform/config.js";
+import { enqueueJob } from "../../platform/jobs.js";
 import { db } from "../../platform/db/index.js";
 import {
   boards,
@@ -51,7 +52,12 @@ export function registerInviteRoutes(
       "Only board owners can invite",
     );
     const token = randomBytes(32).toString("base64url");
+    const tokenHash = sha256(token);
     const email = parsed.email.toLowerCase();
+    // Built once, before the transaction, from operator configuration
+    // (APP_PUBLIC_URL, else first WEB_ORIGIN) — never the Host header —
+    // so the emailed link and the response link are identical.
+    const inviteUrl = `${config.appPublicUrl}/invite/${token}`;
     await db.transaction(async (tx) => {
       // Lock the board row so the pending-invitation cap is exact
       // under concurrent invites (same serialisation point as
@@ -98,12 +104,26 @@ export function registerInviteRoutes(
         boardId,
         email,
         role: parsed.role,
-        tokenHash: sha256(token),
+        tokenHash,
         expiresAt: new Date(Date.now() + 7 * 86400000),
       });
+      // The payload carries the invite link (and therefore the token)
+      // until the job reaches a terminal state, when jobs.ts redacts
+      // it. inviteTokenHash lets the handler verify the invitation is
+      // still live before sending, so a revoked/replaced/expired
+      // invitation never produces a working emailed link.
+      await enqueueJob(tx, "mail.send", {
+        to: email,
+        subject: "You were invited to a Flowboard board",
+        text:
+          `You were invited to join a Flowboard board as ${parsed.role}.\n\n` +
+          `Open this link to accept the invitation:\n${inviteUrl}\n\n` +
+          "It expires in 7 days. If you were not expecting this " +
+          "invitation, you can ignore this email.",
+        inviteTokenHash: tokenHash,
+      });
     });
-    const origin = config.webOrigins[0] ?? "http://localhost:3000";
-    return reply.code(201).send({ inviteUrl: `${origin}/invite/${token}` });
+    return reply.code(201).send({ inviteUrl });
   });
 
   app.post("/invites/:token/accept", async (request, reply) => {

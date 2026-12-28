@@ -50,6 +50,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env}
       REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Set REFRESH_TOKEN_SECRET in deploy/.env}
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN in deploy/.env}
+      # Optional canonical public origin for links sent by email
+      # (invitations). Single https origin; empty falls back to the
+      # first WEB_ORIGIN entry.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in deploy/.env}
       RUN_SEED: ${RUN_SEED:-true}
       # Optional multi-instance realtime; empty keeps the supported
@@ -59,6 +63,22 @@ services:
       # Set true only behind a trusted reverse proxy (rate-limit IPs).
       TRUST_PROXY: ${TRUST_PROXY:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      UPLOAD_DIR: /data/uploads
+      ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-true}
+      ATTACHMENT_MAX_BYTES: ${ATTACHMENT_MAX_BYTES:-10485760}
+      ATTACHMENT_QUOTA_BYTES_PER_BOARD: ${ATTACHMENT_QUOTA_BYTES_PER_BOARD:-104857600}
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      WEBHOOKS_ENABLED: ${WEBHOOKS_ENABLED:-true}
+      # Optional outbound mail. smtp:// requires STARTTLS, smtps:// is
+      # implicit TLS; credentials are only sent over TLS. Empty = no
+      # email (invitation links are still returned to the inviter).
+      SMTP_URL: ${SMTP_URL:-}
+      # Explicit opt-in for an unencrypted local relay. Never combined
+      # with SMTP credentials (startup fails if it is).
+      SMTP_ALLOW_PLAINTEXT: ${SMTP_ALLOW_PLAINTEXT:-false}
+      MAIL_FROM: ${MAIL_FROM:-Flowboard <no-reply@localhost>}
+    volumes:
+      - flowboard-uploads:/data/uploads
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000"
     read_only: true
@@ -156,11 +176,12 @@ services:
       - flowboard
       - host-access
 
+volumes:
+  flowboard-postgres:
+  flowboard-uploads:
+
 networks:
   flowboard:
     internal: true
   host-access:
     driver: bridge
-
-volumes:
-  flowboard-postgres:

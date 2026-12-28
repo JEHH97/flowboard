@@ -34,6 +34,8 @@ export const automationTriggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("checklist.completed") }),
   z.object({ type: z.literal("checklist.reopened") }),
   z.object({ type: z.literal("card.entered_column"), columnId: uuid }),
+  z.object({ type: z.literal("card.due_soon") }),
+  z.object({ type: z.literal("card.due_overdue") }),
 ]);
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
 
@@ -139,7 +141,9 @@ export function automationReferences(rule: {
 export type AutomationEvent =
   | { type: "checklist.completed" }
   | { type: "checklist.reopened" }
-  | { type: "card.entered_column"; columnId: string };
+  | { type: "card.entered_column"; columnId: string }
+  | { type: "card.due_soon" }
+  | { type: "card.due_overdue" };
 
 /** The card state conditions are checked against. */
 export interface AutomationCardState {
@@ -226,6 +230,12 @@ export function describeAutomation(
     case "card.entered_column":
       when = `When a card enters ${column(rule.trigger.columnId)}`;
       break;
+    case "card.due_soon":
+      when = "When a card is due within 24 hours";
+      break;
+    case "card.due_overdue":
+      when = "When a card becomes overdue";
+      break;
   }
   const guards: string[] = [];
   if (rule.conditions.columnId)
@@ -266,6 +276,8 @@ export const templateAutomationSchema = z.object({
       type: z.literal("card.entered_column"),
       column: z.string().trim().min(1).max(80),
     }),
+    z.object({ type: z.literal("card.due_soon") }),
+    z.object({ type: z.literal("card.due_overdue") }),
   ]),
   conditions: z
     .object({

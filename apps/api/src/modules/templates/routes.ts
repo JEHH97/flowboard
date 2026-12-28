@@ -14,8 +14,12 @@ import {
   boardLabels,
   cards,
   cardLabels,
+  cardCustomValues,
+  cardDependencies,
+  checklists,
   checklistItems,
   columns,
+  customFields,
   memberships,
   userTemplates,
 } from "../../platform/db/schema.js";
@@ -65,7 +69,7 @@ export function registerTemplateRoutes(app: FastifyInstance) {
                 eq(userTemplates.scope, "board"),
                 inArray(userTemplates.boardId, boardId ? [boardId] : ids),
               )
-            : eq(userTemplates.id, "00000000-0000-4000-8000-000000000000"),
+            : eq(userTemplates.scope, "__none__"),
         ),
       )
       .orderBy(desc(userTemplates.updatedAt))
@@ -114,7 +118,7 @@ export function registerTemplateRoutes(app: FastifyInstance) {
         "Invalid template",
       );
       if (parsed.scope === "board") await requireRole(user, boardId, "update");
-      const [boardColumns, labels, rules] = await Promise.all([
+      const [boardColumns, labels, rules, fields] = await Promise.all([
         db
           .select()
           .from(columns)
@@ -133,6 +137,11 @@ export function registerTemplateRoutes(app: FastifyInstance) {
               )
               .orderBy(asc(boardAutomations.position))
           : Promise.resolve([]),
+        db
+          .select()
+          .from(customFields)
+          .where(eq(customFields.boardId, boardId))
+          .orderBy(asc(customFields.position)),
       ]);
       const columnName = new Map(boardColumns.map((c) => [c.id, c.name]));
       const labelName = new Map(labels.map((l) => [l.id, l.name]));
@@ -165,6 +174,9 @@ export function registerTemplateRoutes(app: FastifyInstance) {
               startOffsetDays: offset(row.card.startDate),
               dueOffsetDays: offset(row.card.dueDate),
               checklist: [],
+              checklists: [],
+              customValues: {},
+              blockedByTitles: [],
             });
           }
           if (row.label) byId.get(row.card.id)?.labels.push(row.label);
@@ -183,6 +195,55 @@ export function registerTemplateRoutes(app: FastifyInstance) {
           for (const item of items)
             byId.get(item.cardId)?.checklist.push(item.title);
         }
+        if (byId.size) {
+          const [groups, values, deps] = await Promise.all([
+            db
+              .select()
+              .from(checklists)
+              .where(eq(checklists.boardId, boardId))
+              .orderBy(asc(checklists.position)),
+            db
+              .select()
+              .from(cardCustomValues)
+              .where(eq(cardCustomValues.boardId, boardId)),
+            db
+              .select()
+              .from(cardDependencies)
+              .where(eq(cardDependencies.boardId, boardId)),
+          ]);
+          const itemsAll = await db
+            .select()
+            .from(checklistItems)
+            .where(eq(checklistItems.boardId, boardId))
+            .orderBy(asc(checklistItems.order));
+          for (const group of groups) {
+            const card = byId.get(group.cardId);
+            if (card)
+              card.checklists.push({
+                title: group.title,
+                items: itemsAll
+                  .filter((i) => i.checklistId === group.id)
+                  .map((i) => i.title),
+              });
+          }
+          // Flat checklist is represented by groups when present; avoid duplicates.
+          for (const card of byId.values())
+            if (card.checklists.length) card.checklist = [];
+          const fieldName = new Map(fields.map((f) => [f.id, f.name]));
+          for (const v of values) {
+            const card = byId.get(v.cardId);
+            const name = fieldName.get(v.fieldId);
+            if (card && name) card.customValues[name] = v.value;
+          }
+          const titleById = new Map(
+            [...byId.entries()].map(([id, c]) => [id, c.title]),
+          );
+          for (const d of deps) {
+            const card = byId.get(d.cardId);
+            const title = titleById.get(d.dependsOnCardId);
+            if (card && title) card.blockedByTitles.push(title);
+          }
+        }
         sampleCards.push(...byId.values());
       }
       const automations = rules.flatMap((rule) => {
@@ -195,7 +256,9 @@ export function registerTemplateRoutes(app: FastifyInstance) {
                 }
               : null
             : rule.trigger.type === "checklist.completed" ||
-                rule.trigger.type === "checklist.reopened"
+                rule.trigger.type === "checklist.reopened" ||
+                rule.trigger.type === "card.due_soon" ||
+                rule.trigger.type === "card.due_overdue"
               ? { type: rule.trigger.type }
               : null;
         if (!trigger) return [];
@@ -247,6 +310,11 @@ export function registerTemplateRoutes(app: FastifyInstance) {
             wipLimit: c.wipLimit,
           })),
           labels: labels.map((l) => ({ name: l.name, color: l.color })),
+          customFields: fields.map((f) => ({
+            name: f.name,
+            type: f.type,
+            options: f.options,
+          })),
           sampleCards,
           automations,
         },

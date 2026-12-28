@@ -9,9 +9,14 @@ import {
   boards,
   cardComments,
   cardLabels,
+  cardAttachments,
+  cardCustomValues,
+  cardDependencies,
   cardLinks,
   cards,
+  checklists,
   checklistItems,
+  customFields,
   columns,
   users,
 } from "../../platform/db/schema.js";
@@ -42,7 +47,19 @@ async function exportBoard(boardId: string) {
     .where(eq(boards.id, boardId))
     .limit(1);
   if (!board) throw notFound("Board not found");
-  const [cols, labels, rules, comments, links, checks] = await Promise.all([
+  const [
+    cols,
+    labels,
+    rules,
+    comments,
+    links,
+    checks,
+    groups,
+    fields,
+    values,
+    deps,
+    attachments,
+  ] = await Promise.all([
     db
       .select()
       .from(columns)
@@ -66,6 +83,29 @@ async function exportBoard(boardId: string) {
       .from(checklistItems)
       .where(eq(checklistItems.boardId, boardId))
       .orderBy(asc(checklistItems.order)),
+    db
+      .select()
+      .from(checklists)
+      .where(eq(checklists.boardId, boardId))
+      .orderBy(asc(checklists.position)),
+    db
+      .select()
+      .from(customFields)
+      .where(eq(customFields.boardId, boardId))
+      .orderBy(asc(customFields.position)),
+    db
+      .select()
+      .from(cardCustomValues)
+      .where(eq(cardCustomValues.boardId, boardId)),
+    db
+      .select()
+      .from(cardDependencies)
+      .where(eq(cardDependencies.boardId, boardId)),
+    db
+      .select()
+      .from(cardAttachments)
+      .where(eq(cardAttachments.boardId, boardId))
+      .orderBy(asc(cardAttachments.createdAt)),
   ]);
   const cardRows = await db
     .select({
@@ -108,9 +148,40 @@ async function exportBoard(boardId: string) {
         links: links
           .filter((l) => l.cardId === row.card.id)
           .map((l) => ({ url: l.url, title: l.title })),
+        checklists: groups
+          .filter((g) => g.cardId === row.card.id)
+          .map((g) => ({
+            title: g.title,
+            items: checks
+              .filter((i) => i.checklistId === g.id)
+              .map((i) => ({ title: i.title, done: i.done })),
+          })),
+        customValues: Object.fromEntries(
+          values
+            .filter((v) => v.cardId === row.card.id)
+            .flatMap((v) => {
+              const f = fields.find((x) => x.id === v.fieldId);
+              return f ? [[f.name, v.value]] : [];
+            }),
+        ),
+        blockedByTitles: [] as string[],
+        attachments: attachments
+          .filter((a) => a.cardId === row.card.id)
+          .map((a) => ({
+            fileName: a.fileName,
+            contentType: a.contentType,
+            sizeBytes: a.sizeBytes,
+            sha256: a.sha256,
+          })),
       });
     }
     if (row.label) (byId.get(row.card.id)?.labels as string[]).push(row.label);
+  }
+  for (const dep of deps) {
+    const card = byId.get(dep.cardId);
+    const blocker = byId.get(dep.dependsOnCardId);
+    if (card && blocker)
+      (card.blockedByTitles as string[]).push(String(blocker.title));
   }
   const automations = rules.flatMap((rule) => {
     const trigger =
@@ -121,7 +192,8 @@ async function exportBoard(boardId: string) {
               column: columnName.get(rule.trigger.columnId),
             }
           : null
-        : rule.trigger.type.startsWith("checklist.")
+        : rule.trigger.type.startsWith("checklist.") ||
+            rule.trigger.type.startsWith("card.due_")
           ? { type: rule.trigger.type }
           : null;
     const action =
@@ -164,6 +236,11 @@ async function exportBoard(boardId: string) {
     board: { name: board.name },
     columns: cols.map((c) => ({ name: c.name, wipLimit: c.wipLimit })),
     labels: labels.map((l) => ({ name: l.name, color: l.color })),
+    customFields: fields.map((f) => ({
+      name: f.name,
+      type: f.type,
+      options: f.options,
+    })),
     cards: [...byId.values()],
     automations,
   };
@@ -196,6 +273,41 @@ const importCardSchema = z.object({
     .max(200)
     .default([]),
   links: z.array(linkSchema).max(50).default([]),
+  checklists: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(100),
+        items: z
+          .array(
+            z.object({
+              title: z.string().min(1).max(200),
+              done: z.boolean().default(false),
+            }),
+          )
+          .max(100)
+          .default([]),
+      }),
+    )
+    .max(10)
+    .default([]),
+  customValues: z
+    .record(
+      z.string().min(1).max(60),
+      z.union([z.string().max(500), z.number()]),
+    )
+    .default({}),
+  blockedByTitles: z.array(z.string().min(1).max(180)).max(50).default([]),
+  attachments: z
+    .array(
+      z.object({
+        fileName: z.string().max(255),
+        contentType: z.string().max(120),
+        sizeBytes: z.number().int().min(0),
+        sha256: z.string(),
+      }),
+    )
+    .max(100)
+    .default([]),
 });
 const importSchema = z.object({
   format: z.literal("flowboard-board/v1"),
@@ -220,6 +332,16 @@ const importSchema = z.object({
       }),
     )
     .max(32)
+    .default([]),
+  customFields: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(60),
+        type: z.enum(["text", "number", "select", "date"]),
+        options: z.array(z.string().max(80)).max(30).default([]),
+      }),
+    )
+    .max(20)
     .default([]),
   cards: z.array(importCardSchema).max(2000).default([]),
   automations: z.array(z.any()).max(25).default([]),
@@ -339,6 +461,7 @@ async function importBoard(user: string, raw: unknown) {
     accent: "#176c52",
     columns: parsed.columns,
     labels: parsed.labels,
+    customFields: parsed.customFields,
     sampleCards: parsed.cards
       .filter((c) => columnNames.includes(c.column))
       .map((c) => ({
@@ -349,9 +472,21 @@ async function importBoard(user: string, raw: unknown) {
         priority: c.priority,
         startOffsetDays: offset(c.startDate),
         dueOffsetDays: offset(c.dueDate),
-        checklist: c.checklist.map((i) => i.title),
+        checklist: c.checklists.length ? [] : c.checklist.map((i) => i.title),
+        checklists: c.checklists.map((g) => ({
+          title: g.title,
+          items: g.items.map((i) => i.title),
+        })),
+        customValues: c.customValues,
+        blockedByTitles: c.blockedByTitles,
       })),
-    automations: [],
+    automations: (parsed.automations as Array<Record<string, unknown>>)
+      .filter((r) => r?.trigger && r?.action)
+      .map((r) => ({
+        trigger: r.trigger,
+        conditions: r.conditions ?? { column: null, label: null },
+        action: r.action,
+      })) as BoardTemplate["automations"],
   };
   const board = await createBoardForUser(user, {
     name: parsed.board.name,
@@ -385,6 +520,17 @@ async function importBoard(user: string, raw: unknown) {
               eq(checklistItems.title, item.title),
             ),
           );
+      for (const group of source.checklists)
+        for (const item of group.items.filter((i) => i.done))
+          await tx
+            .update(checklistItems)
+            .set({ done: true, doneBy: user, doneAt: new Date() })
+            .where(
+              and(
+                eq(checklistItems.cardId, target.id),
+                eq(checklistItems.title, item.title),
+              ),
+            );
       for (const comment of source.comments)
         await tx.insert(cardComments).values({
           cardId: target.id,
@@ -431,8 +577,23 @@ export function registerPortabilityRoutes(app: FastifyInstance) {
       await requireRole(userId(request), boardId, "read");
       const data = await exportBoard(boardId);
       const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const fieldNames = (data.customFields as Array<{ name: string }>).map(
+        (f) => f.name,
+      );
       const lines = [
-        "title,column,labels,priority,start_date,due_date,assignee,description",
+        [
+          "title",
+          "column",
+          "labels",
+          "priority",
+          "start_date",
+          "due_date",
+          "assignee",
+          "description",
+          ...fieldNames,
+        ]
+          .map(esc)
+          .join(","),
       ];
       for (const card of data.cards as Array<Record<string, unknown>>)
         lines.push(
@@ -445,6 +606,10 @@ export function registerPortabilityRoutes(app: FastifyInstance) {
             card.dueDate,
             card.assigneeName,
             card.description,
+            ...fieldNames.map(
+              (name) =>
+                (card.customValues as Record<string, unknown>)?.[name] ?? "",
+            ),
           ]
             .map(esc)
             .join(","),

@@ -15,6 +15,7 @@ import {
 import { db, type Executor } from "../../platform/db/index.js";
 import {
   cards,
+  checklists,
   checklistItems,
   columns,
   users,
@@ -74,6 +75,7 @@ function toRecord(
 ): ChecklistItemRecord {
   return {
     id: row.id,
+    checklistId: row.checklistId,
     cardId: row.cardId,
     boardId: row.boardId,
     title: row.title,
@@ -88,10 +90,27 @@ function toRecord(
   };
 }
 
-function toState(cardId: string, items: ChecklistItemRecord[]): ChecklistState {
+async function listGroups(executor: Executor, cardId: string) {
+  const rows = await executor
+    .select()
+    .from(checklists)
+    .where(eq(checklists.cardId, cardId))
+    .orderBy(asc(checklists.position), asc(checklists.id));
+  return rows.map((r) => ({
+    ...r,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  }));
+}
+function toState(
+  cardId: string,
+  items: ChecklistItemRecord[],
+  groups: ChecklistState["groups"] = [],
+): ChecklistState {
   const progress = checklistProgress(items);
   return {
     cardId,
+    groups,
     items,
     checklistDone: progress.done,
     checklistTotal: progress.total,
@@ -175,7 +194,11 @@ export async function getChecklist(
     .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
     .limit(1);
   if (!card) throw notFound("Card not found");
-  return toState(cardId, await listItems(db, cardId));
+  return toState(
+    cardId,
+    await listItems(db, cardId),
+    await listGroups(db, cardId),
+  );
 }
 
 export interface ChecklistMutationResult {
@@ -228,13 +251,18 @@ async function finishMutation(
   },
 ): Promise<ChecklistMutationResult> {
   const items = await listItems(tx, input.card.cardId);
-  const state = toState(input.card.cardId, items);
+  const state = toState(
+    input.card.cardId,
+    items,
+    await listGroups(tx, input.card.cardId),
+  );
   const item = items.find((entry) => entry.id === input.itemId) ?? null;
   const pending: PendingMutation[] = [
     {
       event: {
         type: "checklist.updated",
         cardId: state.cardId,
+        groups: state.groups,
         items: state.items,
         checklistDone: state.checklistDone,
         checklistTotal: state.checklistTotal,
@@ -312,11 +340,37 @@ export async function createChecklistItem(
       throw badRequest(
         `This checklist is full (${CHECKLIST_MAX_ITEMS} items max)`,
       );
+    let checklistId = input.checklistId ?? null;
+    if (checklistId) {
+      const [group] = await tx
+        .select({ id: checklists.id })
+        .from(checklists)
+        .where(
+          and(
+            eq(checklists.id, checklistId),
+            eq(checklists.cardId, cardId),
+            eq(checklists.boardId, boardId),
+          ),
+        )
+        .limit(1);
+      if (!group) throw badRequest("Checklist group not found");
+    } else {
+      const groups = await listGroups(tx, cardId);
+      checklistId = groups[0]?.id ?? null;
+      if (!checklistId) {
+        const [group] = await tx
+          .insert(checklists)
+          .values({ cardId, boardId, title: "Checklist", position: 1024 })
+          .returning({ id: checklists.id });
+        checklistId = group?.id ?? null;
+      }
+    }
     const [row] = await tx
       .insert(checklistItems)
       .values({
         cardId,
         boardId,
+        checklistId,
         title: input.title,
         order: (countRow?.max ?? 0) + 1024,
       })
@@ -357,7 +411,7 @@ export async function updateChecklistItem(
     if (!titleChanged && !doneChanged) {
       const items = await listItems(tx, cardId);
       return {
-        state: toState(cardId, items),
+        state: toState(cardId, items, await listGroups(tx, cardId)),
         item: items.find((entry) => entry.id === itemId) ?? null,
         seq: null,
         activity: null,

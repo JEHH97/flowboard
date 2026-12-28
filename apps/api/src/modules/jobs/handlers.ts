@@ -1,0 +1,206 @@
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import type { ApiConfig } from "../../platform/config.js";
+import { db } from "../../platform/db/index.js";
+import {
+  boardAutomations,
+  cards,
+  columns,
+  invitations,
+  memberships,
+  notifications,
+  users,
+} from "../../platform/db/schema.js";
+import { enqueueJob, type JobHandlers } from "../../platform/jobs.js";
+import { sendMail } from "../../platform/mail/mailer.js";
+import {
+  finalizePendingMutations,
+  publishFinalizedMutations,
+} from "../activity/service.js";
+import { runAutomations } from "../automations/service.js";
+import { deliverWebhook } from "../webhooks/service.js";
+import type { RealtimeHub } from "../../platform/realtime/hub.js";
+
+export function jobHandlers(
+  config: ApiConfig,
+  realtime?: RealtimeHub,
+): JobHandlers {
+  return {
+    "webhook.deliver": deliverWebhook,
+    "mail.send": async (payload) => {
+      // Invitation mail carries a live token in its link. Only send
+      // while that exact invitation still exists, is unexpired, and
+      // still belongs to the recipient; a revoked, replaced (re-invite
+      // deletes the old row) or expired invitation is discarded
+      // silently. Finishing as `done` also redacts the payload, so
+      // the token does not stay at rest in the jobs table.
+      if (typeof payload.inviteTokenHash === "string") {
+        const [invite] = await db
+          .select({ id: invitations.id })
+          .from(invitations)
+          .where(
+            and(
+              eq(invitations.tokenHash, payload.inviteTokenHash),
+              eq(invitations.email, String(payload.to ?? "").toLowerCase()),
+              gt(invitations.expiresAt, new Date()),
+            ),
+          )
+          .limit(1);
+        if (!invite) return;
+      }
+      await sendMail(config, {
+        to: String(payload.to ?? ""),
+        subject: String(payload.subject ?? "Flowboard"),
+        text: String(payload.text ?? ""),
+      });
+    },
+    "mail.digest": async () => {
+      if (config.smtpUrl && !config.demoMode) {
+        const rows = await db
+          .select({
+            email: users.email,
+            displayName: users.displayName,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(notifications)
+          .innerJoin(users, eq(users.id, notifications.userId))
+          .where(isNull(notifications.readAt))
+          .groupBy(users.email, users.displayName)
+          .limit(500);
+        for (const row of rows)
+          await sendMail(config, {
+            to: row.email,
+            subject: `Flowboard: ${row.count} unread notification${row.count === 1 ? "" : "s"}`,
+            text: `Hi ${row.displayName},\n\nYou have ${row.count} unread Flowboard notification(s). Open Flowboard to review them.\n`,
+          }).catch(() => undefined);
+      }
+      await enqueueJob(
+        db,
+        "mail.digest",
+        {},
+        {
+          runAt: new Date(Date.now() + 24 * 3600_000),
+          dedupeKey: "mail.digest",
+        },
+      );
+    },
+    "automations.due-scan": async () => {
+      const rules = await db
+        .select()
+        .from(boardAutomations)
+        .where(eq(boardAutomations.enabled, true));
+      const dueRules = rules.filter(
+        (rule) =>
+          rule.trigger.type === "card.due_soon" ||
+          rule.trigger.type === "card.due_overdue",
+      );
+      for (const rule of dueRules) {
+        const dueCards = await db
+          .select({ card: cards })
+          .from(cards)
+          .innerJoin(columns, eq(cards.columnId, columns.id))
+          .where(
+            and(
+              eq(columns.boardId, rule.boardId),
+              isNull(cards.archivedAt),
+              rule.trigger.type === "card.due_soon"
+                ? sql`${cards.dueDate} between now() and now() + interval '24 hours'`
+                : sql`${cards.dueDate} < now() and ${cards.dueDate} > now() - interval '7 days'`,
+            ),
+          )
+          .limit(200);
+        const [owner] = await db
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.boardId, rule.boardId),
+              eq(memberships.role, "owner"),
+            ),
+          )
+          .limit(1);
+        if (!owner) continue;
+        for (const { card } of dueCards) {
+          // Dedupe per rule/card/day through a marker job row.
+          const marker = await enqueueJob(
+            db,
+            "automations.due-fired",
+            { ruleId: rule.id, cardId: card.id },
+            {
+              dedupeKey: `due:${rule.id}:${card.id}:${new Date().toISOString().slice(0, 10)}`,
+            },
+          );
+          if (!marker) continue;
+          const finalized = await db.transaction(async (tx) => {
+            const result = await runAutomations(tx, {
+              boardId: rule.boardId,
+              actorId: owner.userId,
+              cardId: card.id,
+              event: { type: rule.trigger.type as "card.due_soon" },
+            });
+            return finalizePendingMutations(tx, rule.boardId, result.pending);
+          });
+          if (realtime && finalized.length)
+            await publishFinalizedMutations(
+              realtime,
+              rule.boardId,
+              owner.userId,
+              finalized,
+            );
+        }
+      }
+      await enqueueJob(
+        db,
+        "automations.due-scan",
+        {},
+        {
+          runAt: new Date(Date.now() + 3600_000),
+          dedupeKey: "automations.due-scan",
+        },
+      );
+    },
+    "automations.due-fired": async () => undefined,
+    "retention.cleanup": async () => {
+      if (config.activityRetentionDays)
+        await db.execute(sql`
+          delete from board_activity
+          where created_at < now() - (${config.activityRetentionDays} * interval '1 day')
+        `);
+      await db.execute(sql`
+        delete from board_event_log
+        where created_at < now() - (${config.eventLogRetentionHours} * interval '1 hour')
+      `);
+      await db.execute(sql`
+        delete from notifications where read_at is not null and read_at < now() - interval '90 days'
+      `);
+      await enqueueJob(
+        db,
+        "retention.cleanup",
+        {},
+        {
+          runAt: new Date(Date.now() + 24 * 3600_000),
+          dedupeKey: "retention.cleanup",
+        },
+      );
+    },
+  };
+}
+
+export async function scheduleRecurringJobs() {
+  await enqueueJob(
+    db,
+    "retention.cleanup",
+    {},
+    {
+      dedupeKey: "retention.cleanup",
+    },
+  );
+  await enqueueJob(
+    db,
+    "automations.due-scan",
+    {},
+    {
+      dedupeKey: "automations.due-scan",
+    },
+  );
+  await enqueueJob(db, "mail.digest", {}, { dedupeKey: "mail.digest" });
+}

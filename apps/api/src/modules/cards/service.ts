@@ -39,6 +39,10 @@ export type CardWithLabels = CardRow & {
   commentCount: number;
   checklistDone: number;
   checklistTotal: number;
+  attachmentCount?: number;
+  blockedByCount?: number;
+  openBlockerCount?: number;
+  customValues?: Record<string, string | number>;
 };
 
 const MIN_GAP = 1e-6;

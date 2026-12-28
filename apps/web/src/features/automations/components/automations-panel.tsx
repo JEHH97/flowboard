@@ -428,6 +428,8 @@ export default function AutomationsPanel({
             </option>
             <option value="checklist.reopened">A checklist is reopened</option>
             <option value="card.entered_column">A card enters a column</option>
+            <option value="card.due_soon">A card is due within 24 hours</option>
+            <option value="card.due_overdue">A card becomes overdue</option>
           </Select>
         </label>
         {draft.triggerType === "card.entered_column" && (

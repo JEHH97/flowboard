@@ -61,6 +61,25 @@ const templateSampleCardSchema = z.object({
   startOffsetDays: z.number().int().min(-365).max(3650).nullable().optional(),
   dueOffsetDays: z.number().int().min(-365).max(3650).nullable().optional(),
   checklist: z.array(z.string().trim().min(1).max(200)).max(100).default([]),
+  checklists: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(100),
+        items: z.array(z.string().trim().min(1).max(200)).max(100).default([]),
+      }),
+    )
+    .max(10)
+    .default([]),
+  customValues: z
+    .record(
+      z.string().min(1).max(60),
+      z.union([z.string().max(500), z.number()]),
+    )
+    .default({}),
+  blockedByTitles: z
+    .array(z.string().trim().min(1).max(180))
+    .max(50)
+    .default([]),
 });
 
 const boardTemplateObjectSchema = z.object({
@@ -84,6 +103,16 @@ const boardTemplateObjectSchema = z.object({
     .min(1)
     .max(TEMPLATE_MAX_COLUMNS),
   labels: z.array(templateLabelSchema).max(TEMPLATE_MAX_LABELS),
+  customFields: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(60),
+        type: z.enum(["text", "number", "select", "date"]),
+        options: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+      }),
+    )
+    .max(20)
+    .default([]),
   sampleCards: z.array(templateSampleCardSchema).max(TEMPLATE_MAX_SAMPLE_CARDS),
   automations: z.array(templateAutomationSchema).max(TEMPLATE_MAX_AUTOMATIONS),
 });
