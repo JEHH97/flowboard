@@ -17,6 +17,7 @@ import {
   CardActivitySection,
   CardDescriptionSection,
 } from "./card-dialog-sections";
+import CardLinks from "./card-links";
 import type { BoardLabel, BoardMember } from "../../../shared/lib/board-types";
 
 export type { BoardLabel, BoardMember };
@@ -330,6 +331,9 @@ export default function CardDetailsDialog({
           onProgress={onChecklistProgress}
           onAutomations={onAutomations}
         />
+        {boardId && card && (
+          <CardLinks boardId={boardId} cardId={card.id} readOnly={readOnly} />
+        )}
         <CardCommentsSection
           boardId={boardId}
           cardId={card.id}

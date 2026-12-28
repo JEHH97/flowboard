@@ -55,6 +55,7 @@ import TemplatesPanel from "../templates/components/templates-panel";
 import CalendarView from "../views/calendar/components/calendar-view";
 import TableView from "../views/table/components/table-view";
 import GlobalSearch from "../search/components/global-search";
+import PortabilityPanel from "../portability/components/portability-panel";
 import {
   boardStats,
   filtersAreActive,
@@ -200,6 +201,7 @@ function BoardAppInner({
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [viewMode, setViewMode] = useState<BoardViewMode>("board");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [portabilityOpen, setPortabilityOpen] = useState(false);
   const [onboarding, setOnboarding] = useState<{
     dismissed: boolean;
     steps: Record<string, boolean>;
@@ -2224,6 +2226,12 @@ function BoardAppInner({
         onClose={() => setTemplatesOpen(false)}
         onBoardCreated={(boardId) => void loadBoard(boardId)}
         onChanged={() => board && void loadBoard(board.id)}
+      />
+      <PortabilityPanel
+        open={portabilityOpen}
+        board={board}
+        onClose={() => setPortabilityOpen(false)}
+        onImported={(id) => void loadBoard(id)}
       />
       <GlobalSearch
         open={searchOpen}

@@ -166,7 +166,9 @@ suite("board templates (phase 3e)", () => {
             [...(samples[index]?.labels ?? [])].sort(),
           );
           expect(card.assigneeId).toBeNull();
-          expect(card.dueDate).toBeNull();
+          if (samples[index]?.dueOffsetDays == null)
+            expect(card.dueDate).toBeNull();
+          else expect(card.dueDate).toBeTruthy();
         });
       }
 

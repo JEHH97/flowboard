@@ -1,0 +1,527 @@
+import { and, asc, eq, isNull } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { BoardTemplate } from "@flowboard/shared";
+import { db } from "../../platform/db/index.js";
+import {
+  boardAutomations,
+  boardLabels,
+  boards,
+  cardComments,
+  cardLabels,
+  cardLinks,
+  cards,
+  checklistItems,
+  columns,
+  users,
+} from "../../platform/db/schema.js";
+import { badRequest, notFound } from "../../platform/errors.js";
+import {
+  authenticate,
+  parseBody,
+  requireRole,
+  userId,
+} from "../../platform/http/helpers.js";
+import { createBoardForUser, loadBoard } from "../boards/service.js";
+
+const MAX_IMPORT_BYTES = 5_000_000;
+const linkSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .url()
+    .max(2048)
+    .refine((v) => /^https?:\/\//i.test(v), "Only http(s) links"),
+  title: z.string().trim().max(200).default(""),
+});
+
+async function exportBoard(boardId: string) {
+  const [board] = await db
+    .select()
+    .from(boards)
+    .where(eq(boards.id, boardId))
+    .limit(1);
+  if (!board) throw notFound("Board not found");
+  const [cols, labels, rules, comments, links, checks] = await Promise.all([
+    db
+      .select()
+      .from(columns)
+      .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
+      .orderBy(asc(columns.order)),
+    db.select().from(boardLabels).where(eq(boardLabels.boardId, boardId)),
+    db
+      .select()
+      .from(boardAutomations)
+      .where(eq(boardAutomations.boardId, boardId))
+      .orderBy(asc(boardAutomations.position)),
+    db
+      .select({ comment: cardComments, authorName: users.displayName })
+      .from(cardComments)
+      .innerJoin(users, eq(users.id, cardComments.authorId))
+      .where(eq(cardComments.boardId, boardId))
+      .orderBy(asc(cardComments.createdAt)),
+    db.select().from(cardLinks).where(eq(cardLinks.boardId, boardId)),
+    db
+      .select()
+      .from(checklistItems)
+      .where(eq(checklistItems.boardId, boardId))
+      .orderBy(asc(checklistItems.order)),
+  ]);
+  const cardRows = await db
+    .select({
+      card: cards,
+      label: boardLabels.name,
+      assigneeName: users.displayName,
+    })
+    .from(cards)
+    .innerJoin(columns, eq(cards.columnId, columns.id))
+    .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
+    .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
+    .leftJoin(users, eq(users.id, cards.assigneeId))
+    .where(and(eq(columns.boardId, boardId), isNull(cards.archivedAt)))
+    .orderBy(asc(columns.order), asc(cards.order));
+  const columnName = new Map(cols.map((c) => [c.id, c.name]));
+  const labelName = new Map(labels.map((l) => [l.id, l.name]));
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of cardRows) {
+    if (!byId.has(row.card.id)) {
+      byId.set(row.card.id, {
+        id: row.card.id,
+        column: columnName.get(row.card.columnId),
+        title: row.card.title,
+        description: row.card.description ?? "",
+        labels: [] as string[],
+        priority: row.card.priority,
+        startDate: row.card.startDate?.toISOString() ?? null,
+        dueDate: row.card.dueDate?.toISOString() ?? null,
+        assigneeName: row.assigneeName,
+        checklist: checks
+          .filter((i) => i.cardId === row.card.id)
+          .map((i) => ({ title: i.title, done: i.done })),
+        comments: comments
+          .filter((c) => c.comment.cardId === row.card.id)
+          .map((c) => ({
+            authorName: c.authorName,
+            body: c.comment.body,
+            createdAt: c.comment.createdAt.toISOString(),
+          })),
+        links: links
+          .filter((l) => l.cardId === row.card.id)
+          .map((l) => ({ url: l.url, title: l.title })),
+      });
+    }
+    if (row.label) (byId.get(row.card.id)?.labels as string[]).push(row.label);
+  }
+  const automations = rules.flatMap((rule) => {
+    const trigger =
+      rule.trigger.type === "card.entered_column"
+        ? columnName.has(rule.trigger.columnId)
+          ? {
+              type: "card.entered_column",
+              column: columnName.get(rule.trigger.columnId),
+            }
+          : null
+        : rule.trigger.type.startsWith("checklist.")
+          ? { type: rule.trigger.type }
+          : null;
+    const action =
+      rule.action.type === "move"
+        ? columnName.has(rule.action.columnId)
+          ? {
+              type: "move",
+              column: columnName.get(rule.action.columnId),
+              position: rule.action.position,
+            }
+          : null
+        : rule.action.type === "add_label"
+          ? labelName.has(rule.action.labelId)
+            ? { type: "add_label", label: labelName.get(rule.action.labelId) }
+            : null
+          : rule.action.type === "archive"
+            ? { type: "archive" }
+            : null;
+    return trigger && action
+      ? [
+          {
+            trigger,
+            conditions: {
+              column: rule.conditions.columnId
+                ? (columnName.get(rule.conditions.columnId) ?? null)
+                : null,
+              label: rule.conditions.labelId
+                ? (labelName.get(rule.conditions.labelId) ?? null)
+                : null,
+            },
+            action,
+            enabled: rule.enabled,
+          },
+        ]
+      : [];
+  });
+  return {
+    format: "flowboard-board/v1",
+    exportedAt: new Date().toISOString(),
+    board: { name: board.name },
+    columns: cols.map((c) => ({ name: c.name, wipLimit: c.wipLimit })),
+    labels: labels.map((l) => ({ name: l.name, color: l.color })),
+    cards: [...byId.values()],
+    automations,
+  };
+}
+
+const importCardSchema = z.object({
+  column: z.string().min(1).max(80),
+  title: z.string().trim().min(1).max(180),
+  description: z.string().max(4000).default(""),
+  labels: z.array(z.string().max(32)).max(12).default([]),
+  priority: z.enum(["none", "low", "medium", "high", "urgent"]).default("none"),
+  startDate: z.string().datetime().nullable().optional(),
+  dueDate: z.string().datetime().nullable().optional(),
+  checklist: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(200),
+        done: z.boolean().default(false),
+      }),
+    )
+    .max(100)
+    .default([]),
+  comments: z
+    .array(
+      z.object({
+        authorName: z.string().max(100).default("Imported"),
+        body: z.string().min(1).max(4000),
+      }),
+    )
+    .max(200)
+    .default([]),
+  links: z.array(linkSchema).max(50).default([]),
+});
+const importSchema = z.object({
+  format: z.literal("flowboard-board/v1"),
+  board: z.object({ name: z.string().trim().min(1).max(100) }),
+  columns: z
+    .array(
+      z.union([
+        z.string().min(1).max(80),
+        z.object({
+          name: z.string().min(1).max(80),
+          wipLimit: z.number().int().min(1).max(10000).nullable().optional(),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(24),
+  labels: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(32),
+        color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+      }),
+    )
+    .max(32)
+    .default([]),
+  cards: z.array(importCardSchema).max(2000).default([]),
+  automations: z.array(z.any()).max(25).default([]),
+});
+
+function trelloToImport(input: Record<string, unknown>) {
+  const lists = (Array.isArray(input.lists) ? input.lists : []) as Array<
+    Record<string, unknown>
+  >;
+  const trelloCards = (Array.isArray(input.cards) ? input.cards : []) as Array<
+    Record<string, unknown>
+  >;
+  const checklists = (
+    Array.isArray(input.checklists) ? input.checklists : []
+  ) as Array<Record<string, unknown>>;
+  const labelDefs = (Array.isArray(input.labels) ? input.labels : []) as Array<
+    Record<string, unknown>
+  >;
+  const listName = new Map(
+    lists
+      .filter((l) => !l.closed)
+      .map((l) => [String(l.id), String(l.name ?? "List")]),
+  );
+  const colors: Record<string, string> = {
+    green: "#3da35d",
+    yellow: "#d97706",
+    orange: "#ea580c",
+    red: "#d64545",
+    purple: "#8b5cf6",
+    blue: "#3b82c4",
+    sky: "#0ea5e9",
+    lime: "#84cc16",
+    pink: "#c0265c",
+    black: "#334155",
+  };
+  const labels = labelDefs
+    .filter((l) => l.name)
+    .map((l) => ({
+      name: String(l.name).slice(0, 32),
+      color: colors[String(l.color)] ?? "#64748b",
+    }));
+  const checksByCard = new Map<
+    string,
+    Array<{ title: string; done: boolean }>
+  >();
+  for (const list of checklists) {
+    const items = (
+      Array.isArray(list.checkItems) ? list.checkItems : []
+    ) as Array<Record<string, unknown>>;
+    checksByCard.set(String(list.idCard), [
+      ...(checksByCard.get(String(list.idCard)) ?? []),
+      ...items.map((i) => ({
+        title: String(i.name ?? "Item").slice(0, 200),
+        done: i.state === "complete",
+      })),
+    ]);
+  }
+  return {
+    format: "flowboard-board/v1" as const,
+    board: {
+      name: String(input.name ?? "Imported Trello board").slice(0, 100),
+    },
+    columns: [...listName.values()],
+    labels,
+    cards: trelloCards
+      .filter((c) => !c.closed && listName.has(String(c.idList)))
+      .slice(0, 2000)
+      .map((c) => ({
+        column: listName.get(String(c.idList)) as string,
+        title: String(c.name ?? "Card").slice(0, 180),
+        description: String(c.desc ?? "").slice(0, 4000),
+        labels: (
+          (Array.isArray(c.labels) ? c.labels : []) as Array<
+            Record<string, unknown>
+          >
+        )
+          .map((l) => String(l.name ?? ""))
+          .filter(Boolean),
+        priority: "none" as const,
+        dueDate: typeof c.due === "string" ? c.due : null,
+        checklist: checksByCard.get(String(c.id)) ?? [],
+        comments: [],
+        links: [],
+      })),
+    automations: [],
+  };
+}
+
+async function importBoard(user: string, raw: unknown) {
+  if (JSON.stringify(raw).length > MAX_IMPORT_BYTES)
+    throw badRequest("Import file is too large");
+  const isTrello =
+    raw &&
+    typeof raw === "object" &&
+    "lists" in raw &&
+    "cards" in raw &&
+    !("format" in raw);
+  const parsed = importSchema.parse(
+    isTrello ? trelloToImport(raw as Record<string, unknown>) : raw,
+  );
+  const columnNames = parsed.columns.map((c) =>
+    typeof c === "string" ? c : c.name,
+  );
+  parsed.cards.sort(
+    (a, b) => columnNames.indexOf(a.column) - columnNames.indexOf(b.column),
+  );
+  const offset = (iso: string | null | undefined) =>
+    iso
+      ? Math.round((new Date(iso).getTime() - Date.now()) / 86_400_000)
+      : null;
+  const template: BoardTemplate = {
+    id: "simple-kanban",
+    version: 1,
+    name: parsed.board.name.slice(0, 60),
+    description: "Imported board",
+    suggestedBoardName: parsed.board.name,
+    accent: "#176c52",
+    columns: parsed.columns,
+    labels: parsed.labels,
+    sampleCards: parsed.cards
+      .filter((c) => columnNames.includes(c.column))
+      .map((c) => ({
+        column: c.column,
+        title: c.title,
+        description: c.description,
+        labels: c.labels.filter((l) => parsed.labels.some((x) => x.name === l)),
+        priority: c.priority,
+        startOffsetDays: offset(c.startDate),
+        dueOffsetDays: offset(c.dueDate),
+        checklist: c.checklist.map((i) => i.title),
+      })),
+    automations: [],
+  };
+  const board = await createBoardForUser(user, {
+    name: parsed.board.name,
+    templateOverride: template,
+    includeSampleCards: true,
+  });
+  const loaded = await loadBoard(board.id, "owner");
+  const createdCards =
+    loaded?.columns.flatMap((col) =>
+      col.cards.map((card) => ({ card, column: col.name })),
+    ) ?? [];
+  // Restore exact dates, checklist completion, comments and links.
+  await db.transaction(async (tx) => {
+    for (const [index, source] of parsed.cards.entries()) {
+      const target = createdCards[index]?.card;
+      if (!target) continue;
+      await tx
+        .update(cards)
+        .set({
+          startDate: source.startDate ? new Date(source.startDate) : null,
+          dueDate: source.dueDate ? new Date(source.dueDate) : null,
+        })
+        .where(eq(cards.id, target.id));
+      for (const item of source.checklist.filter((i) => i.done))
+        await tx
+          .update(checklistItems)
+          .set({ done: true, doneBy: user, doneAt: new Date() })
+          .where(
+            and(
+              eq(checklistItems.cardId, target.id),
+              eq(checklistItems.title, item.title),
+            ),
+          );
+      for (const comment of source.comments)
+        await tx.insert(cardComments).values({
+          cardId: target.id,
+          boardId: board.id,
+          authorId: user,
+          body: `**${comment.authorName}** (imported): ${comment.body}`.slice(
+            0,
+            4000,
+          ),
+        });
+      for (const link of source.links)
+        await tx.insert(cardLinks).values({
+          boardId: board.id,
+          cardId: target.id,
+          url: link.url,
+          title: link.title,
+          createdBy: user,
+        });
+    }
+  });
+  return board;
+}
+
+export function registerPortabilityRoutes(app: FastifyInstance) {
+  app.get(
+    "/boards/:boardId/export.json",
+    authenticate,
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      await requireRole(userId(request), boardId, "read");
+      const data = await exportBoard(boardId);
+      reply.header(
+        "content-disposition",
+        `attachment; filename="${data.board.name.replace(/[^a-z0-9-_]+/gi, "-")}.flowboard.json"`,
+      );
+      return data;
+    },
+  );
+  app.get(
+    "/boards/:boardId/export.csv",
+    authenticate,
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      await requireRole(userId(request), boardId, "read");
+      const data = await exportBoard(boardId);
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = [
+        "title,column,labels,priority,start_date,due_date,assignee,description",
+      ];
+      for (const card of data.cards as Array<Record<string, unknown>>)
+        lines.push(
+          [
+            card.title,
+            card.column,
+            (card.labels as string[]).join(";"),
+            card.priority,
+            card.startDate,
+            card.dueDate,
+            card.assigneeName,
+            card.description,
+          ]
+            .map(esc)
+            .join(","),
+        );
+      reply.header("content-type", "text/csv; charset=utf-8");
+      reply.header(
+        "content-disposition",
+        `attachment; filename="${data.board.name.replace(/[^a-z0-9-_]+/gi, "-")}.csv"`,
+      );
+      return lines.join("\n");
+    },
+  );
+  app.post("/boards/import", authenticate, async (request, reply) => {
+    try {
+      const board = await importBoard(userId(request), request.body);
+      return reply.code(201).send(board);
+    } catch (error) {
+      if (error instanceof z.ZodError) throw badRequest("Invalid import file");
+      throw error;
+    }
+  });
+  app.get(
+    "/boards/:boardId/cards/:cardId/links",
+    authenticate,
+    async (request) => {
+      const { boardId, cardId } = request.params as {
+        boardId: string;
+        cardId: string;
+      };
+      await requireRole(userId(request), boardId, "read");
+      return db
+        .select()
+        .from(cardLinks)
+        .where(
+          and(eq(cardLinks.boardId, boardId), eq(cardLinks.cardId, cardId)),
+        )
+        .orderBy(asc(cardLinks.createdAt));
+    },
+  );
+  app.post(
+    "/boards/:boardId/cards/:cardId/links",
+    authenticate,
+    async (request, reply) => {
+      const { boardId, cardId } = request.params as {
+        boardId: string;
+        cardId: string;
+      };
+      const user = userId(request);
+      await requireRole(user, boardId, "update");
+      const parsed = parseBody(linkSchema, request.body, "Invalid link");
+      const [row] = await db
+        .insert(cardLinks)
+        .values({ boardId, cardId, ...parsed, createdBy: user })
+        .returning();
+      return reply.code(201).send(row);
+    },
+  );
+  app.delete(
+    "/boards/:boardId/cards/:cardId/links/:linkId",
+    authenticate,
+    async (request, reply) => {
+      const { boardId, cardId, linkId } = request.params as {
+        boardId: string;
+        cardId: string;
+        linkId: string;
+      };
+      await requireRole(userId(request), boardId, "update");
+      await db
+        .delete(cardLinks)
+        .where(
+          and(
+            eq(cardLinks.id, linkId),
+            eq(cardLinks.boardId, boardId),
+            eq(cardLinks.cardId, cardId),
+          ),
+        );
+      return reply.code(204).send();
+    },
+  );
+}

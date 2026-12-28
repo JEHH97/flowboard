@@ -26,6 +26,16 @@ progress, with inline title/priority/due editing). Global search looks
 across only the boards you belong to, using PostgreSQL trigram indexes
 over card titles and descriptions, with cursor pagination.
 
+## Export, import and links
+
+A board exports as versioned `flowboard-board/v1` JSON (columns, WIP,
+labels, cards with priority/dates, checklists, comments, links and
+automations) or as a cards CSV. Import validates size and counts,
+runs transactionally through board creation, and also accepts a basic
+Trello JSON export (lists, cards, labels, checklists and due dates;
+Trello attachments are not imported). Cards can carry safe http(s)
+link attachments with a title.
+
 ## Activity log
 
 Every board mutation records exactly one activity entry in the same

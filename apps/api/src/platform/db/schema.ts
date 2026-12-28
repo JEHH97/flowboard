@@ -483,3 +483,24 @@ export const userTemplates = pgTable(
     ),
   ],
 );
+export const cardLinks = pgTable(
+  "card_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    url: text("url").notNull(),
+    title: text("title").notNull().default(""),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("card_links_card_idx").on(table.cardId, table.createdAt)],
+);
