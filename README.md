@@ -1,5 +1,10 @@
 # Flowboard
 
+[![CI](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml)
+[![Docker build](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](CHANGELOG.md)
+
 Flowboard is a real-time collaborative Kanban app for small teams: boards,
 columns and cards that update live for everyone looking at them, with
 comments, checklists, an activity trail and per-board automations — no
@@ -8,9 +13,9 @@ process overhead, no setup ceremony.
 Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
 · License: [MIT](LICENSE)
 
-![Flowboard board in light theme](docs/board-light.png)
+![Flowboard board in light theme](docs/assets/board-light.png)
 
-![Flowboard board in dark theme](docs/board-dark.png)
+![Flowboard board in dark theme](docs/assets/board-dark.png)
 
 ## Features
 
@@ -34,10 +39,10 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
   for cards and columns, with undo toasts and a searchable trash to
   restore or permanently delete.
 - **Board templates** — predefined starting points (Simple Kanban,
-  Sprint, Bug triage, Content pipeline, Personal) with or without sample
+  Sprint, Bug triage, Product launch, Personal) with or without sample
   cards; a new account's first board starts from Simple Kanban.
 - **Automations, both ways** — per-board "when X, do Y" rules: checklist
-  completed/reopened, card moved into a column, due date approaching →
+  completed/reopened, card moved into a column →
   move, assign, label or archive. Rules run on the server inside the
   triggering transaction, never chain into each other, and every effect
   is toasted and logged. The canonical pair (checklist done → In
@@ -55,9 +60,9 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
 - **Polished everywhere** — light/dark themes, responsive mobile layout,
   focus-trapped drawers, native dialogs, reduced-motion respect.
 
-![Flowboard card details dialog](docs/card-details.png)
+![Flowboard card details dialog](docs/assets/card-details.png)
 
-![Flowboard board on mobile](docs/board-mobile.png)
+![Flowboard board on mobile](docs/assets/board-mobile.png)
 
 ## Quickstart (local)
 
@@ -133,7 +138,7 @@ profile) only when running more than one API instance, so a change
 announced by one instance reaches browsers connected to another and
 presence is shared. `REDIS_REQUIRED=true` makes a scaled deployment
 fail fast instead of silently degrading. Details:
-[docs/phase-2-realtime.md](docs/phase-2-realtime.md).
+[docs/history/phase-2-realtime.md](docs/history/phase-2-realtime.md).
 
 ### Roles and permissions
 
@@ -167,7 +172,7 @@ containers). All tests are centralised under [`tests/`](tests/README.md)
 out of the runtime code and out of the production images. The Playwright
 flow signs in with two browser contexts, proves realtime sync, drag,
 comments, checklists, archive, templates and automations both ways, and
-regenerates the screenshots in `docs/`.
+regenerates the screenshots in `docs/assets/`.
 
 ## Deployment
 
@@ -177,7 +182,6 @@ regenerates the screenshots in `docs/`.
   but deployments pin the exact release tag.
   Full guide: [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). Release procedure
   and host checklist: [docs/RELEASE.md](docs/RELEASE.md).
-- **Vercel + Render + Neon:** [DEPLOY.md](DEPLOY.md).
 
 Production refuses to start with missing, short (< 32 chars),
 placeholder or identical signing secrets. Back up the database before
@@ -193,23 +197,23 @@ apps/api         Fastify service, schema, migrations, demo seed
 apps/web         Next.js app
 packages/shared  Shared Zod contracts and pure domain rules
 tests            All tests, centralised by area (see tests/README.md)
-docs             Phase notes, release docs, screenshots
+docs             Product and release docs; history/ holds phase notes
 deploy           Production Compose stack and environment template
 ```
 
 ## Project history
 
 The app was built in reviewed phases, each documented:
-[Phase 0 backend](docs/phase-0-backend.md) ·
-[Phase 1 redesign](docs/phase-1-redesign.md) ·
-[Phase 2 realtime](docs/phase-2-realtime.md) ·
-[3a activity](docs/phase-3a-activity.md) ·
-[3b comments](docs/phase-3b-comments.md) ·
-[3c checklists](docs/phase-3c-checklists.md) ·
-[3d archive](docs/phase-3d-archive.md) ·
-[3e templates](docs/phase-3e-templates.md) ·
-[3f automations](docs/phase-3f-automations.md) ·
-[Phase 4 release hardening](docs/phase-4-release.md).
+[Phase 0 backend](docs/history/phase-0-backend.md) ·
+[Phase 1 redesign](docs/history/phase-1-redesign.md) ·
+[Phase 2 realtime](docs/history/phase-2-realtime.md) ·
+[3a activity](docs/history/phase-3a-activity.md) ·
+[3b comments](docs/history/phase-3b-comments.md) ·
+[3c checklists](docs/history/phase-3c-checklists.md) ·
+[3d archive](docs/history/phase-3d-archive.md) ·
+[3e templates](docs/history/phase-3e-templates.md) ·
+[3f automations](docs/history/phase-3f-automations.md) ·
+[Phase 4 release hardening](docs/history/phase-4-release.md).
 See also [CHANGELOG.md](CHANGELOG.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

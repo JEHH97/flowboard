@@ -12,7 +12,6 @@ export default tseslint.config(
       "test-results/**",
       "apps/web/next-env.d.ts",
       "**/*.tsbuildinfo",
-      "graphify-out/**",
     ],
   },
   eslint.configs.recommended,
