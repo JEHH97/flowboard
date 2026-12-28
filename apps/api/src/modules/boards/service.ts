@@ -9,6 +9,10 @@ import { db, type Executor } from "../../platform/db/index.js";
 import {
   boardAutomations,
   boardLabels,
+  cardCustomValues,
+  cardDependencies,
+  checklists,
+  customFields,
   boards,
   cardComments,
   cardLabels,
@@ -24,7 +28,11 @@ import { recordActivity } from "../activity/service.js";
 import type { CardWithLabels, ColumnRow } from "../cards/service.js";
 import { allocateBoardSeq } from "../../platform/realtime/hub.js";
 
-export type BoardColumn = ColumnRow & { cards: CardWithLabels[] };
+export type BoardColumn = ColumnRow & {
+  cards: CardWithLabels[];
+  totalCards?: number;
+  hasMoreCards?: boolean;
+};
 export interface LoadedBoard {
   id: string;
   workspaceId: string;
@@ -33,26 +41,76 @@ export interface LoadedBoard {
   /** Board event sequence at snapshot time; clients resync on gaps. */
   realtimeSeq: number;
   role: BoardRole;
+  customFields: Array<{
+    id: string;
+    boardId: string;
+    name: string;
+    type: "text" | "number" | "select" | "date";
+    options: string[];
+    position: number;
+  }>;
   columns: BoardColumn[];
 }
 
+export const SNAPSHOT_CARDS_PER_COLUMN = 200;
+
 /**
- * Loads a board with its columns, cards and label names in a single query
- * (previously one query per column).
+ * Loads a board snapshot: columns plus the first page of cards per
+ * column (window function), with total/hasMore so clients can page
+ * long columns through GET /boards/:id/cards. Comment/checklist counts
+ * are scoped to this board only.
  */
 export async function loadBoard(
   boardId: string,
   role: BoardRole,
+  cardLimit = SNAPSHOT_CARDS_PER_COLUMN,
 ): Promise<LoadedBoard | null> {
-  // Comment and checklist totals come from aggregated subqueries
-  // joined once per card, so the snapshot stays a single query and
-  // label joins can never multiply the counts.
+  const [board] = await db
+    .select()
+    .from(boards)
+    .where(eq(boards.id, boardId))
+    .limit(1);
+  if (!board) return null;
+  const cols = await db
+    .select()
+    .from(columns)
+    .where(and(eq(columns.boardId, boardId), isNull(columns.archivedAt)))
+    .orderBy(asc(columns.order), asc(columns.id));
+  const totals = await db.execute(sql`
+    select column_id as "columnId", count(*)::int as total
+    from cards where archived_at is null
+      and column_id in (select id from columns where board_id=${boardId}::uuid and archived_at is null)
+    group by column_id
+  `);
+  const totalByColumn = new Map(
+    (
+      totals as unknown as { rows: Array<{ columnId: string; total: number }> }
+    ).rows.map((r) => [r.columnId, r.total]),
+  );
+  const ranked = db
+    .select({
+      id: cards.id,
+      rn: sql<number>`row_number() over (partition by ${cards.columnId} order by ${cards.order}, ${cards.id})`.as(
+        "rn",
+      ),
+    })
+    .from(cards)
+    .innerJoin(columns, eq(cards.columnId, columns.id))
+    .where(
+      and(
+        eq(columns.boardId, boardId),
+        isNull(columns.archivedAt),
+        isNull(cards.archivedAt),
+      ),
+    )
+    .as("ranked_cards");
   const commentCounts = db
     .select({
       cardId: cardComments.cardId,
       count: sql<number>`count(*)::int`.as("comment_count"),
     })
     .from(cardComments)
+    .where(eq(cardComments.boardId, boardId))
     .groupBy(cardComments.cardId)
     .as("comment_counts");
   const checklistCounts = db
@@ -64,55 +122,45 @@ export async function loadBoard(
       ),
     })
     .from(checklistItems)
+    .where(eq(checklistItems.boardId, boardId))
     .groupBy(checklistItems.cardId)
     .as("checklist_counts");
   const rows = await db
     .select({
-      board: boards,
-      column: columns,
       card: cards,
       labelName: boardLabels.name,
       commentCount: sql<number>`coalesce(${commentCounts.count}, 0)`,
       checklistDone: sql<number>`coalesce(${checklistCounts.done}, 0)`,
       checklistTotal: sql<number>`coalesce(${checklistCounts.total}, 0)`,
     })
-    .from(boards)
-    // Phase 3d: archived columns/cards never reach the snapshot, so
-    // stats, search and filters (all snapshot-derived) exclude them.
-    .leftJoin(
-      columns,
-      and(eq(columns.boardId, boards.id), isNull(columns.archivedAt)),
-    )
-    .leftJoin(
-      cards,
-      and(eq(cards.columnId, columns.id), isNull(cards.archivedAt)),
-    )
+    .from(cards)
+    .innerJoin(ranked, eq(ranked.id, cards.id))
     .leftJoin(commentCounts, eq(commentCounts.cardId, cards.id))
     .leftJoin(checklistCounts, eq(checklistCounts.cardId, cards.id))
     .leftJoin(cardLabels, eq(cardLabels.cardId, cards.id))
     .leftJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
-    .where(eq(boards.id, boardId))
+    .where(sql`${ranked.rn} <= ${cardLimit}`)
     .orderBy(
-      asc(columns.order),
-      asc(columns.id),
+      asc(cards.columnId),
       asc(cards.order),
       asc(cards.id),
       asc(boardLabels.name),
     );
-
-  const first = rows[0];
-  if (!first) return null;
-
-  const columnsById = new Map<string, BoardColumn>();
+  const columnsById = new Map<string, BoardColumn>(
+    cols.map((column) => [
+      column.id,
+      {
+        ...column,
+        cards: [],
+        totalCards: totalByColumn.get(column.id) ?? 0,
+        hasMoreCards: (totalByColumn.get(column.id) ?? 0) > cardLimit,
+      } as BoardColumn,
+    ]),
+  );
   const cardsById = new Map<string, CardWithLabels>();
   for (const row of rows) {
-    if (!row.column) continue;
-    let column = columnsById.get(row.column.id);
-    if (!column) {
-      column = { ...row.column, cards: [] };
-      columnsById.set(column.id, column);
-    }
-    if (!row.card) continue;
+    const column = columnsById.get(row.card.columnId);
+    if (!column) continue;
     let card = cardsById.get(row.card.id);
     if (!card) {
       card = {
@@ -128,10 +176,69 @@ export async function loadBoard(
     if (row.labelName && !card.labels.includes(row.labelName))
       card.labels.push(row.labelName);
   }
-
+  for (const column of columnsById.values())
+    column.cards.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  const fields = await db
+    .select()
+    .from(customFields)
+    .where(eq(customFields.boardId, boardId))
+    .orderBy(asc(customFields.position), asc(customFields.id));
+  const cardIds = [...cardsById.keys()];
+  if (cardIds.length) {
+    const [values, deps, atts] = await Promise.all([
+      db
+        .select()
+        .from(cardCustomValues)
+        .where(eq(cardCustomValues.boardId, boardId)),
+      db.execute(
+        sql`select d.card_id as "cardId", count(*)::int as total, count(*) filter (where blocker.archived_at is null and bcol.name !~* '^(done|complete|completed|closed)$')::int as open from card_dependencies d join cards blocker on blocker.id=d.depends_on_card_id join columns bcol on bcol.id=blocker.column_id where d.board_id=${boardId}::uuid group by d.card_id`,
+      ),
+      db.execute(
+        sql`select card_id as "cardId", count(*)::int as total from card_attachments where board_id=${boardId}::uuid and (expires_at is null or expires_at > now()) group by card_id`,
+      ),
+    ]);
+    for (const v of values) {
+      const c = cardsById.get(v.cardId);
+      if (c) {
+        c.customValues ??= {};
+        c.customValues[v.fieldId] = v.value;
+      }
+    }
+    for (const r of (
+      deps as unknown as {
+        rows: Array<{ cardId: string; total: number; open: number }>;
+      }
+    ).rows) {
+      const c = cardsById.get(r.cardId);
+      if (c) {
+        c.blockedByCount = r.total;
+        c.openBlockerCount = r.open;
+      }
+    }
+    for (const r of (
+      atts as unknown as { rows: Array<{ cardId: string; total: number }> }
+    ).rows) {
+      const c = cardsById.get(r.cardId);
+      if (c) c.attachmentCount = r.total;
+    }
+  }
+  for (const c of cardsById.values()) {
+    c.customValues ??= {};
+    c.attachmentCount ??= 0;
+    c.blockedByCount ??= 0;
+    c.openBlockerCount ??= 0;
+  }
   return {
-    ...first.board,
+    ...board,
     role,
+    customFields: fields.map((f) => ({
+      id: f.id,
+      boardId: f.boardId,
+      name: f.name,
+      type: f.type,
+      options: f.options,
+      position: f.position,
+    })),
     columns: [...columnsById.values()],
   };
 }
@@ -187,6 +294,21 @@ export async function applyBoardTemplate(
   const labelIdByName = new Map(
     insertedLabels.map((label) => [label.name, label.id]),
   );
+  const insertedFields = template.customFields?.length
+    ? await executor
+        .insert(customFields)
+        .values(
+          template.customFields.map((f, i) => ({
+            boardId,
+            name: f.name,
+            type: f.type,
+            options: f.options ?? [],
+            position: (i + 1) * 1024,
+          })),
+        )
+        .returning({ id: customFields.id, name: customFields.name })
+    : [];
+  const fieldIdByName = new Map(insertedFields.map((f) => [f.name, f.id]));
   if (template.automations.length) {
     const resolveColumn = (name: string) => {
       const id = columnIdByName.get(name);
@@ -289,8 +411,76 @@ export async function applyBoardTemplate(
       order: (itemIndex + 1) * 1024,
     }));
   });
-  if (checklistValues.length)
-    await executor.insert(checklistItems).values(checklistValues);
+  if (checklistValues.length) {
+    // Default group per sample card with a flat checklist.
+    for (const [index, card] of template.sampleCards.entries()) {
+      if (!card.checklist.length) continue;
+      const cardId = insertedCards[index]?.id;
+      if (!cardId) continue;
+      const [group] = await executor
+        .insert(checklists)
+        .values({ cardId, boardId, title: "Checklist", position: 1024 })
+        .returning({ id: checklists.id });
+      await executor.insert(checklistItems).values(
+        card.checklist.map((title, itemIndex) => ({
+          cardId,
+          boardId,
+          checklistId: group?.id ?? null,
+          title,
+          order: (itemIndex + 1) * 1024,
+        })),
+      );
+    }
+  }
+  for (const [index, card] of template.sampleCards.entries()) {
+    const cardId = insertedCards[index]?.id;
+    if (!cardId) continue;
+    let position = 2048;
+    for (const groupDef of card.checklists ?? []) {
+      const [group] = await executor
+        .insert(checklists)
+        .values({ cardId, boardId, title: groupDef.title, position })
+        .returning({ id: checklists.id });
+      position += 1024;
+      if (groupDef.items.length)
+        await executor.insert(checklistItems).values(
+          groupDef.items.map((title, itemIndex) => ({
+            cardId,
+            boardId,
+            checklistId: group?.id ?? null,
+            title,
+            order: (itemIndex + 1) * 1024,
+          })),
+        );
+    }
+    const values = Object.entries(card.customValues ?? {}).flatMap(
+      ([name, value]) => {
+        const fieldId = fieldIdByName.get(name);
+        return fieldId ? [{ cardId, fieldId, boardId, value }] : [];
+      },
+    );
+    if (values.length) await executor.insert(cardCustomValues).values(values);
+  }
+  const cardIdByTitle = new Map(
+    template.sampleCards.map((card, index) => [
+      card.title,
+      insertedCards[index]?.id,
+    ]),
+  );
+  const depValues = template.sampleCards.flatMap((card, index) => {
+    const cardId = insertedCards[index]?.id;
+    return (card.blockedByTitles ?? []).flatMap((title) => {
+      const dependsOnCardId = cardIdByTitle.get(title);
+      return cardId && dependsOnCardId && dependsOnCardId !== cardId
+        ? [{ boardId, cardId, dependsOnCardId, createdBy }]
+        : [];
+    });
+  });
+  if (depValues.length)
+    await executor
+      .insert(cardDependencies)
+      .values(depValues)
+      .onConflictDoNothing();
 }
 
 /**

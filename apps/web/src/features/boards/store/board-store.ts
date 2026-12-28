@@ -6,7 +6,8 @@ import type {
   Filters,
 } from "../../../shared/lib/board-types";
 
-export type BoardViewMode = "board" | "calendar" | "table" | "timeline";
+export type BoardViewMode =
+  "board" | "calendar" | "table" | "timeline" | "swimlanes";
 
 export function filtersAreActive(filters: Filters): boolean {
   return Boolean(
@@ -14,7 +15,8 @@ export function filtersAreActive(filters: Filters): boolean {
     filters.label ||
     filters.assignee ||
     filters.priority ||
-    filters.overdueOnly,
+    filters.overdueOnly ||
+    (filters.customField && filters.customValue),
   );
 }
 
@@ -41,7 +43,7 @@ export function selectVisibleColumns(
           (member) => member.id === card.assigneeId,
         );
         const haystack = fold(
-          `${card.title} ${card.description ?? ""} ${card.labels.join(" ")} ${assignee?.displayName ?? ""}`,
+          `${card.title} ${card.description ?? ""} ${card.labels.join(" ")} ${assignee?.displayName ?? ""} ${Object.values(card.customValues ?? {}).join(" ")}`,
         );
         if (!tokens.every((token) => haystack.includes(token))) return false;
       }
@@ -51,6 +53,13 @@ export function selectVisibleColumns(
       if (filters.priority && (card.priority ?? "none") !== filters.priority)
         return false;
       if (filters.overdueOnly && !(card.dueDate && isOverdue(card.dueDate)))
+        return false;
+      if (
+        filters.customField &&
+        filters.customValue &&
+        String(card.customValues?.[filters.customField] ?? "") !==
+          filters.customValue
+      )
         return false;
       return true;
     }),
@@ -66,7 +75,11 @@ export function boardStats(
   const dayKey = (date: Date) =>
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   return {
-    total: cards.length,
+    total:
+      board?.columns.reduce(
+        (sum, c) => sum + (c.totalCards ?? c.cards.length),
+        0,
+      ) ?? 0,
     overdue: cards.filter((card) => card.dueDate && isOverdue(card.dueDate))
       .length,
     dueToday: cards.filter(

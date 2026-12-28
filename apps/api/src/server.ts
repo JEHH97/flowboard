@@ -1,6 +1,8 @@
 import { buildApp } from "./app.js";
 import { loadConfig } from "./platform/config.js";
 import { closeDatabase } from "./platform/db/index.js";
+import { startJobWorker } from "./platform/jobs.js";
+import { jobHandlers, scheduleRecurringJobs } from "./modules/jobs/handlers.js";
 import { seedDemoSprint } from "./modules/demo/seed.js";
 
 const config = loadConfig();
@@ -30,6 +32,13 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
 await app.listen({ port: config.port, host: "0.0.0.0" });
+await scheduleRecurringJobs().catch((error: unknown) =>
+  app.log.error({ err: error }, "Could not schedule recurring jobs"),
+);
+startJobWorker(
+  jobHandlers(config, (app as unknown as { realtime?: never }).realtime),
+  app.log,
+);
 
 // Demo freshness without restarts: the seed's relative due dates
 // (overdue / due today) used to age until the API restarted. When

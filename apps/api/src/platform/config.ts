@@ -6,6 +6,13 @@ export interface ApiConfig {
   jwtSecret: string;
   refreshTokenSecret: string;
   webOrigins: string[];
+  /**
+   * Single public origin used to build links sent outside the browser
+   * (invitation emails and the invite response). Resolved from
+   * APP_PUBLIC_URL, falling back to the first WEB_ORIGIN entry. Never
+   * derived from a request Host header, which an attacker can spoof.
+   */
+  appPublicUrl: string;
   logLevel: string;
   trustProxy: boolean;
   /**
@@ -16,6 +23,22 @@ export interface ApiConfig {
   redisUrl: string | undefined;
   /** Fail startup instead of degrading when Redis is unreachable. */
   redisRequired: boolean;
+  metricsEnabled: boolean;
+  activityRetentionDays: number | null;
+  eventLogRetentionHours: number;
+  webhooksEnabled: boolean;
+  attachmentsEnabled: boolean;
+  attachmentMaxBytes: number;
+  attachmentQuotaBytesPerBoard: number;
+  uploadDir: string;
+  smtpUrl: string | undefined;
+  /**
+   * Explicit opt-in to unencrypted SMTP (local relays only). Even then
+   * credentials are refused: AUTH is only ever sent over TLS.
+   */
+  smtpAllowPlaintext: boolean;
+  mailFrom: string;
+  demoMode: boolean;
 }
 
 const DEV_JWT_SECRET = "local-only-change-me-long-secret";
@@ -38,6 +61,63 @@ function assertProductionSecret(name: string, value: string | undefined) {
     throw new Error(
       `${name} looks like a placeholder; generate a real secret ` +
         "(for example: openssl rand -hex 32)",
+    );
+}
+
+/**
+ * Validates a single http(s) origin (scheme + host + optional port, no
+ * credentials, path, query or fragment) and returns it normalized.
+ */
+function parseSingleOrigin(
+  name: string,
+  value: string,
+  isProduction: boolean,
+): string {
+  if (/[\s,]/.test(value))
+    throw new Error(`${name} must be a single origin, not a list: ${value}`);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} is not a valid URL: ${value}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new Error(`${name} must use http:// or https://: ${value}`);
+  if (isProduction && url.protocol !== "https:")
+    throw new Error(`${name} must use https:// in production: ${value}`);
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== "" && url.pathname !== "/")
+  )
+    throw new Error(
+      `${name} must be a bare origin without credentials, path, query or fragment: ${value}`,
+    );
+  return url.origin;
+}
+
+function validateSmtpUrl(
+  smtpUrl: string | undefined,
+  smtpAllowPlaintext: boolean,
+) {
+  if (!smtpUrl) return;
+  let url: URL;
+  try {
+    url = new URL(smtpUrl);
+  } catch {
+    throw new Error("SMTP_URL is not a valid URL");
+  }
+  if (url.protocol !== "smtp:" && url.protocol !== "smtps:")
+    throw new Error("SMTP_URL must use the smtp:// or smtps:// scheme");
+  if (!url.hostname) throw new Error("SMTP_URL must include a host");
+  if (url.search || url.hash || (url.pathname !== "" && url.pathname !== "/"))
+    throw new Error("SMTP_URL must not include a path, query or fragment");
+  if (smtpAllowPlaintext && (url.username || url.password))
+    throw new Error(
+      "SMTP_ALLOW_PLAINTEXT=true cannot be combined with SMTP credentials; " +
+        "credentials are only sent over TLS (use smtps:// or STARTTLS)",
     );
 }
 
@@ -92,6 +172,28 @@ export function loadConfig(
   if (redisRequired && !redisUrl)
     throw new Error("REDIS_REQUIRED=true requires REDIS_URL to be set");
 
+  // APP_PUBLIC_URL is the canonical origin for links that leave the
+  // browser (invitation emails). It is optional: the first WEB_ORIGIN
+  // entry is the fallback. Either way it is operator configuration,
+  // never request input such as the Host header.
+  const appPublicUrl = env.APP_PUBLIC_URL?.trim()
+    ? parseSingleOrigin(
+        "APP_PUBLIC_URL",
+        env.APP_PUBLIC_URL.trim(),
+        isProduction,
+      )
+    : // The WEB_ORIGIN fallback keeps its existing scheme rules (the
+      // https-in-production requirement applies to APP_PUBLIC_URL).
+      parseSingleOrigin(
+        "WEB_ORIGIN",
+        webOrigins[0] ?? "http://localhost:3000",
+        false,
+      );
+
+  const smtpUrl = env.SMTP_URL?.trim() || undefined;
+  const smtpAllowPlaintext = env.SMTP_ALLOW_PLAINTEXT === "true";
+  validateSmtpUrl(smtpUrl, smtpAllowPlaintext);
+
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error(`PORT is not a valid port: ${env.PORT}`);
@@ -104,9 +206,26 @@ export function loadConfig(
     jwtSecret,
     refreshTokenSecret,
     webOrigins,
+    appPublicUrl,
     logLevel: env.LOG_LEVEL ?? (isProduction ? "info" : "debug"),
     trustProxy: env.TRUST_PROXY === "true",
     redisUrl,
     redisRequired,
+    metricsEnabled: env.METRICS_ENABLED === "true",
+    activityRetentionDays: env.ACTIVITY_RETENTION_DAYS
+      ? Number(env.ACTIVITY_RETENTION_DAYS)
+      : null,
+    eventLogRetentionHours: Number(env.EVENT_LOG_RETENTION_HOURS ?? 24),
+    webhooksEnabled: env.WEBHOOKS_ENABLED !== "false",
+    attachmentsEnabled: env.ATTACHMENTS_ENABLED !== "false",
+    attachmentMaxBytes: Number(env.ATTACHMENT_MAX_BYTES ?? 10_485_760),
+    attachmentQuotaBytesPerBoard: Number(
+      env.ATTACHMENT_QUOTA_BYTES_PER_BOARD ?? 104_857_600,
+    ),
+    uploadDir: env.UPLOAD_DIR ?? "/data/uploads",
+    smtpUrl,
+    smtpAllowPlaintext,
+    mailFrom: env.MAIL_FROM ?? "Flowboard <no-reply@localhost>",
+    demoMode: env.DEMO_MODE === "true" || env.RUN_SEED === "true",
   };
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import {
   activityQuerySchema,
@@ -8,7 +9,15 @@ import {
   updateBoardSchema,
 } from "@flowboard/shared";
 import { db } from "../../platform/db/index.js";
-import { boardLabels, boards, memberships } from "../../platform/db/schema.js";
+import {
+  boardEventLog,
+  boardLabels,
+  boards,
+  cardLabels,
+  cards,
+  columns,
+  memberships,
+} from "../../platform/db/schema.js";
 import { notFound } from "../../platform/errors.js";
 import {
   authenticate,
@@ -80,6 +89,118 @@ export function registerBoardRoutes(
     const board = await loadBoard(boardId, role);
     if (!board) throw notFound("Board not found");
     return board;
+  });
+
+  app.get("/boards/:boardId/cards", authenticate, async (request) => {
+    const { boardId } = request.params as { boardId: string };
+    await requireRole(userId(request), boardId, "read");
+    const query = parseBody(
+      z.object({
+        columnId: z.string().uuid(),
+        afterOrder: z.coerce.number().optional(),
+        limit: z.coerce.number().int().min(1).max(500).default(200),
+      }),
+      request.query,
+      "Invalid card page",
+    );
+    const page = await db
+      .select({ card: cards })
+      .from(cards)
+      .innerJoin(columns, eq(cards.columnId, columns.id))
+      .where(
+        and(
+          eq(columns.boardId, boardId),
+          eq(cards.columnId, query.columnId),
+          isNull(cards.archivedAt),
+          ...(query.afterOrder !== undefined
+            ? [gt(cards.order, query.afterOrder)]
+            : []),
+        ),
+      )
+      .orderBy(asc(cards.order), asc(cards.id))
+      .limit(query.limit);
+    const labelRows = page.length
+      ? await db
+          .select({ cardId: cardLabels.cardId, labelName: boardLabels.name })
+          .from(cardLabels)
+          .innerJoin(boardLabels, eq(boardLabels.id, cardLabels.labelId))
+          .where(
+            sql`${cardLabels.cardId} in (${sql.join(
+              page.map((r) => sql`${r.card.id}::uuid`),
+              sql`, `,
+            )})`,
+          )
+          .orderBy(asc(boardLabels.name))
+      : [];
+    const byId = new Map<string, Record<string, unknown>>(
+      page.map((r) => [r.card.id, { ...r.card, labels: [] as string[] }]),
+    );
+    for (const row of labelRows)
+      (byId.get(row.cardId)?.labels as string[] | undefined)?.push(
+        row.labelName,
+      );
+    const items = [...byId.values()];
+    return {
+      items,
+      nextAfterOrder:
+        items.length === query.limit ? (items.at(-1)?.order as number) : null,
+    };
+  });
+
+  app.get("/boards/:boardId/events", authenticate, async (request) => {
+    const { boardId } = request.params as { boardId: string };
+    await requireRole(userId(request), boardId, "read");
+    const query = parseBody(
+      z.object({
+        afterSeq: z.coerce.number().int().min(0).default(0),
+        limit: z.coerce.number().int().min(1).max(1000).default(500),
+      }),
+      request.query,
+      "Invalid event replay query",
+    );
+    const rows = await db
+      .select()
+      .from(boardEventLog)
+      .where(
+        and(
+          eq(boardEventLog.boardId, boardId),
+          gt(boardEventLog.seq, query.afterSeq),
+        ),
+      )
+      .orderBy(asc(boardEventLog.seq))
+      .limit(query.limit + 1);
+    const [board] = await db
+      .select({ realtimeSeq: boards.realtimeSeq })
+      .from(boards)
+      .where(eq(boards.id, boardId))
+      .limit(1);
+    const page = rows.slice(0, query.limit);
+    const realtimeSeq = board?.realtimeSeq ?? 0;
+    // hasMore: another page exists after this one (the limit+1 row).
+    // complete: replaying from afterSeq with this page alone reaches
+    // the board's current seq over an unbroken chain — every row is
+    // exactly the next seq, its payload agrees, nothing is left
+    // over, and the chain reaches realtimeSeq. A pruned log, a
+    // missing middle/tail event, or a truncated page is therefore
+    // incomplete, and the client falls back to a snapshot. Clients
+    // paging toward an older target seq validate the chain
+    // themselves; complete is judged against realtimeSeq at read
+    // time, so it can be false while a target replay still succeeds.
+    const hasMore = rows.length > query.limit;
+    const contiguous = page.every(
+      (row, index) =>
+        row.seq === query.afterSeq + 1 + index &&
+        (row.event as { seq?: unknown }).seq === row.seq &&
+        (row.event as { boardId?: unknown }).boardId === boardId,
+    );
+    const reachedSeq = page.at(-1)?.seq ?? query.afterSeq;
+    const complete = contiguous && !hasMore && reachedSeq >= realtimeSeq;
+    return {
+      events: page.map((row) => row.event),
+      complete,
+      hasMore,
+      realtimeSeq,
+    };
   });
 
   app.get("/boards/:boardId/activity", authenticate, async (request) => {

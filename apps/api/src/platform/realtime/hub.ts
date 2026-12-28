@@ -9,7 +9,7 @@ import {
 } from "@flowboard/shared";
 import type { ApiConfig } from "../config.js";
 import { db, type Executor } from "../db/index.js";
-import { boards, consumedSocketTickets } from "../db/schema.js";
+import { boardEventLog, boards, consumedSocketTickets } from "../db/schema.js";
 
 export type Socket = {
   send: (message: string) => void;
@@ -36,8 +36,8 @@ export interface RealtimeConnection {
 
 export type PresenceUser = { userId: string; displayName: string };
 
-const BOARD_EVENTS_CHANNEL = "flowboard:board-events";
-const PRESENCE_CHANNEL = "flowboard:presence";
+const boardChannel = (boardId: string) => `flowboard:board:${boardId}`;
+const presenceChannel = (boardId: string) => `flowboard:presence:${boardId}`;
 const USER_CHANNEL = "flowboard:user-events";
 const DEFAULT_PRESENCE_TTL_MS = 45_000;
 const DEFAULT_HEARTBEAT_MS = 15_000;
@@ -198,6 +198,10 @@ export class RealtimeHub {
     return this.publisher ? "redis" : "memory";
   }
 
+  socketCount() {
+    return [...this.rooms.values()].reduce((sum, room) => sum + room.size, 0);
+  }
+
   status() {
     return {
       mode: this.mode,
@@ -276,7 +280,7 @@ export class RealtimeHub {
       });
     }
     await Promise.all([publisher.connect(), subscriber.connect()]);
-    await subscriber.subscribe(BOARD_EVENTS_CHANNEL, (message) => {
+    await subscriber.pSubscribe("flowboard:board:*", (message) => {
       try {
         const envelope = JSON.parse(message) as {
           origin?: string;
@@ -303,7 +307,7 @@ export class RealtimeHub {
         );
       }
     });
-    await subscriber.subscribe(PRESENCE_CHANNEL, (message) => {
+    await subscriber.pSubscribe("flowboard:presence:*", (message) => {
       try {
         const envelope = JSON.parse(message) as {
           origin?: string;
@@ -411,10 +415,27 @@ export class RealtimeHub {
       return;
     }
     this.deliverLocal(event.boardId, JSON.stringify(parsed.data));
+    // Short replay log: reconnecting clients can fetch events after
+    // their last seq instead of a full snapshot. Best-effort and
+    // bounded to the newest 1000 events per board.
+    void db
+      .insert(boardEventLog)
+      .values({
+        boardId: event.boardId,
+        seq: event.seq,
+        event: parsed.data as unknown as Record<string, unknown>,
+      })
+      .onConflictDoNothing()
+      .then(() =>
+        db.execute(
+          sql`delete from board_event_log where board_id=${event.boardId}::uuid and seq <= ${event.seq - 1000}`,
+        ),
+      )
+      .catch(() => undefined);
     if (!this.publisher) return;
     try {
       await this.publisher.publish(
-        BOARD_EVENTS_CHANNEL,
+        boardChannel(event.boardId),
         JSON.stringify({ origin: this.instanceId, event: parsed.data }),
       );
     } catch (error) {
@@ -606,7 +627,7 @@ export class RealtimeHub {
     if (!this.publisher) return;
     try {
       await this.publisher.publish(
-        PRESENCE_CHANNEL,
+        presenceChannel(boardId),
         JSON.stringify({ origin: this.instanceId, boardId, users }),
       );
     } catch (error) {

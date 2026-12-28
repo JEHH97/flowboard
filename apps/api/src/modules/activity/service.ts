@@ -10,6 +10,7 @@ import type {
 import { db, type Executor } from "../../platform/db/index.js";
 import { boardActivity, users } from "../../platform/db/schema.js";
 import { badRequest } from "../../platform/errors.js";
+import { enqueueWebhookDeliveries } from "../webhooks/service.js";
 import {
   allocateBoardSeq,
   sequencedEvent,
@@ -68,7 +69,11 @@ export async function recordActivity(
     .values({ ...input, actorName })
     .returning();
   if (!row) throw new Error("Could not record activity");
-  return toActivityEntry(row);
+  const entry = toActivityEntry(row);
+  await enqueueWebhookDeliveries(executor, input.boardId, input.action, {
+    activity: entry as unknown as Record<string, unknown>,
+  }).catch(() => undefined);
+  return entry;
 }
 
 /**
@@ -208,7 +213,7 @@ export async function listActivity(input: {
     conditions.push(
       sql`(
         (${boardActivity.entityType} = 'card' AND ${boardActivity.entityId} = ${input.cardId}::uuid)
-        OR (${boardActivity.entityType} IN ('comment', 'checklist', 'automation') AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
+        OR (${boardActivity.entityType} IN ('comment', 'checklist', 'automation', 'attachment', 'dependency', 'custom_field') AND ${boardActivity.metadata} ->> 'cardId' = ${input.cardId})
       )`,
     );
   }
