@@ -57,11 +57,29 @@ export async function insertRefreshSession(
  */
 export function cookieSecure(
   config: ApiConfig,
-  request: { protocol: string; hostname: string },
+  request: {
+    protocol: string;
+    hostname: string;
+    headers?: { origin?: string };
+  },
 ): boolean {
   if (request.protocol === "https") return true;
   if (!config.isProduction) return false;
-  return !(config.allowLocalOrigins && isLocalNetworkHost(request.hostname));
+  if (!config.allowLocalOrigins) return true;
+  // Behind the web container's /api proxy the API sees Host api:4000;
+  // the browser Origin carries the address the user actually used.
+  let originHost = "";
+  try {
+    originHost = request.headers?.origin
+      ? new URL(request.headers.origin).hostname
+      : "";
+  } catch {
+    originHost = "";
+  }
+  return !(
+    isLocalNetworkHost(request.hostname) ||
+    (originHost && isLocalNetworkHost(originHost))
+  );
 }
 
 export function setAuthCookies(
