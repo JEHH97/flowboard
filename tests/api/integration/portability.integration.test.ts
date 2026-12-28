@@ -66,7 +66,7 @@ suite("portability", () => {
       url: `/boards/${boardId}/export.csv`,
       headers: { cookie },
     });
-    expect(csv.body).toContain("title,column");
+    expect(csv.body).toContain('"title","column"');
     const imported = await app.inject({
       method: "POST",
       url: "/boards/import",

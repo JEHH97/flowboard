@@ -61,7 +61,6 @@ const ALLOWED_TYPES = new Set([
   "text/plain",
   "text/csv",
   "text/markdown",
-  "application/json",
   "application/zip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
