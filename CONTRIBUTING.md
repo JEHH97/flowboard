@@ -54,5 +54,7 @@ itself without one; CI supplies Postgres and Redis.
 ## Documentation
 
 User-facing changes update the README feature list and
-[CHANGELOG.md](CHANGELOG.md) (`Unreleased`). Larger work gets a phase
-note in `docs/` linked from [docs/README.md](docs/README.md).
+[CHANGELOG.md](CHANGELOG.md) (`Unreleased`). Behaviour and design
+decisions belong in the product documentation under `docs/`
+(features, architecture, member management), written in the present
+tense and linked from [docs/README.md](docs/README.md).

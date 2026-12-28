@@ -56,7 +56,7 @@ assignees). **The demo seed is available only to the Flowboard demo account**
 users' accounts, and other users cannot see or open the demo board. Deleting every seeded column resets the dataset on the next start. While the
 API runs with `RUN_SEED=true`, the seed also refreshes every six hours so
 relative due dates stay current without restarts. Database migrations
-still run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: migrations such as the Phase 0 label migration are not reversible by pinning the previous image tag alone.
+still run on startup in either case. The API refuses to start in production with missing, short, placeholder, or identical `JWT_SECRET`/`REFRESH_TOKEN_SECRET` values. Back up the database before deploying a new version: one-way migrations such as the label migration are not reversible by pinning the previous image tag alone.
 
 If the GHCR packages are private, authenticate before pulling. Create a GitHub
 PAT with `read:packages` access and enter it interactively (do not put it in a
@@ -160,7 +160,7 @@ password; if your Redis is reachable beyond that network, put
 credentials in `REDIS_URL` from your secret store. Every API instance
 must share `DATABASE_URL`, `JWT_SECRET`, `REFRESH_TOKEN_SECRET` and
 `REDIS_URL`, and a load balancer must front the API/WebSocket origin.
-See [docs/history/phase-2-realtime.md](docs/history/phase-2-realtime.md).
+See [docs/architecture.md](docs/architecture.md#why-redis-is-optional).
 
 ## Ports, health, and startup
 
@@ -194,7 +194,7 @@ the API service itself.
 
 ## Backup, upgrade, and rollback
 
-Migrations run automatically on API startup and are one-way: the Phase 0
+Migrations run automatically on API startup and are one-way: one
 migration drops the legacy `cards.labels` JSON column, so **pinning the
 previous image tag is not a rollback** — the old code would run against a
 schema it does not understand. Always back up before upgrading:

@@ -10,7 +10,7 @@ tests/
     unit/         Fast, no services (config, realtime hub modes/presence)
     integration/  Real API instances against Postgres (and Redis when
                   REDIS_TEST_URL is set): auth, boards, seed isolation,
-                  migrations, Phase 0 contracts, cross-instance realtime
+                  migrations, backend contracts, cross-instance realtime
   web/
     unit/         Pure client logic (runtime config, realtime events)
     e2e/          Playwright, two browser contexts against the compose
