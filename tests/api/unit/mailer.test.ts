@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import tls from "node:tls";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "@api/platform/config";
 import { terminalJobPayload } from "@api/platform/jobs";
 import {
@@ -340,5 +345,358 @@ describe("job payload redaction", () => {
       redacted: true,
     });
     expect(terminalJobPayload("webhook.deliver", payload)).toBe(payload);
+  });
+});
+
+describe("SMTP custom CA (SMTP_CA_FILE)", () => {
+  let dir: string;
+  let caFile: string;
+  let wrongCaFile: string;
+  let serverKey: string;
+  let serverCert: string;
+  const tlsServers: Array<{ close: () => Promise<void> }> = [];
+
+  function openssl(args: string[]) {
+    execFileSync("openssl", args, { stdio: "pipe" });
+  }
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "flowboard-smtp-ca-test-"));
+    for (const name of ["ca", "wrong-ca"]) {
+      openssl([
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-keyout",
+        path.join(dir, `${name}.key`),
+        "-out",
+        path.join(dir, `${name}.crt`),
+        "-days",
+        "2",
+        "-nodes",
+        "-subj",
+        `/CN=Flowboard Test ${name}`,
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+      ]);
+    }
+    openssl([
+      "req",
+      "-newkey",
+      "rsa:2048",
+      "-keyout",
+      path.join(dir, "server.key"),
+      "-out",
+      path.join(dir, "server.csr"),
+      "-nodes",
+      "-subj",
+      "/CN=localhost",
+    ]);
+    writeFileSync(
+      path.join(dir, "server.ext"),
+      "subjectAltName=DNS:localhost,IP:127.0.0.1\n" +
+        "basicConstraints=critical,CA:FALSE\n" +
+        "extendedKeyUsage=serverAuth\n",
+    );
+    openssl([
+      "x509",
+      "-req",
+      "-in",
+      path.join(dir, "server.csr"),
+      "-CA",
+      path.join(dir, "ca.crt"),
+      "-CAkey",
+      path.join(dir, "ca.key"),
+      "-CAcreateserial",
+      "-out",
+      path.join(dir, "server.crt"),
+      "-days",
+      "2",
+      "-extfile",
+      path.join(dir, "server.ext"),
+    ]);
+    caFile = path.join(dir, "ca.crt");
+    wrongCaFile = path.join(dir, "wrong-ca.crt");
+    serverKey = readFileSync(path.join(dir, "server.key"), "utf8");
+    serverCert = readFileSync(path.join(dir, "server.crt"), "utf8");
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  afterEach(async () => {
+    await Promise.all(tlsServers.splice(0).map((server) => server.close()));
+  });
+
+  /** Speaks just enough SMTP, recording decrypted lines. */
+  function speakSmtp(
+    socket: net.Socket,
+    lines: string[],
+    options: { startTls?: boolean } = {},
+  ) {
+    let buffer = "";
+    let inData = false;
+    let upgraded = false;
+    let authStage = 0;
+    socket.write("220 fake.example ESMTP\r\n");
+    socket.on("error", () => undefined);
+    socket.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end === -1) break;
+        const line = buffer.slice(0, end).replace(/\r$/, "");
+        buffer = buffer.slice(end + 1);
+        if (!line) continue;
+        lines.push(line);
+        if (inData) {
+          if (line === ".") {
+            inData = false;
+            socket.write("250 queued\r\n");
+          }
+          continue;
+        }
+        if (line.startsWith("EHLO")) {
+          socket.write(
+            options.startTls && !upgraded
+              ? "250-fake.example\r\n250 STARTTLS\r\n"
+              : "250-fake.example\r\n250 AUTH LOGIN\r\n",
+          );
+        } else if (line === "STARTTLS" && options.startTls && !upgraded) {
+          upgraded = true;
+          socket.write("220 Ready to start TLS\r\n");
+          socket.removeAllListeners("data");
+          const secure = new tls.TLSSocket(socket, {
+            isServer: true,
+            key: serverKey,
+            cert: serverCert,
+          });
+          secure.on("error", () => undefined);
+          // Continue the conversation on the encrypted socket
+          // without a second greeting.
+          let secureBuffer = "";
+          let secureInData = false;
+          let secureAuthStage = 0;
+          secure.on("data", (data: Buffer) => {
+            secureBuffer += data.toString("utf8");
+            for (;;) {
+              const idx = secureBuffer.indexOf("\n");
+              if (idx === -1) break;
+              const secureLine = secureBuffer.slice(0, idx).replace(/\r$/, "");
+              secureBuffer = secureBuffer.slice(idx + 1);
+              if (!secureLine) continue;
+              lines.push(secureLine);
+              if (secureInData) {
+                if (secureLine === ".") {
+                  secureInData = false;
+                  secure.write("250 queued\r\n");
+                }
+                continue;
+              }
+              if (secureLine.startsWith("EHLO"))
+                secure.write("250-fake.example\r\n250 AUTH LOGIN\r\n");
+              else if (secureLine === "AUTH LOGIN") {
+                secureAuthStage = 1;
+                secure.write("334 VXNlcm5hbWU6\r\n");
+              } else if (secureLine.startsWith("MAIL FROM"))
+                secure.write("250 ok\r\n");
+              else if (secureLine.startsWith("RCPT TO"))
+                secure.write("250 ok\r\n");
+              else if (secureLine === "DATA") {
+                secureInData = true;
+                secure.write("354 end with .\r\n");
+              } else if (secureLine === "QUIT") secure.write("221 bye\r\n");
+              else if (secureAuthStage === 1) {
+                secureAuthStage = 2;
+                secure.write("334 UGFzc3dvcmQ6\r\n");
+              } else if (secureAuthStage === 2) {
+                secureAuthStage = 0;
+                secure.write("235 authenticated\r\n");
+              }
+            }
+          });
+          return;
+        } else if (line === "AUTH LOGIN") {
+          authStage = 1;
+          socket.write("334 VXNlcm5hbWU6\r\n");
+        } else if (line.startsWith("MAIL FROM")) socket.write("250 ok\r\n");
+        else if (line.startsWith("RCPT TO")) socket.write("250 ok\r\n");
+        else if (line === "DATA") {
+          inData = true;
+          socket.write("354 end with .\r\n");
+        } else if (line === "QUIT") socket.write("221 bye\r\n");
+        else if (authStage === 1) {
+          authStage = 2;
+          socket.write("334 UGFzc3dvcmQ6\r\n");
+        } else if (authStage === 2) {
+          authStage = 0;
+          socket.write("235 authenticated\r\n");
+        }
+      }
+    });
+  }
+
+  async function startImplicitTlsSmtp() {
+    const lines: string[] = [];
+    const sockets = new Set<net.Socket>();
+    const server = tls.createServer(
+      { key: serverKey, cert: serverCert },
+      (socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+        speakSmtp(socket, lines);
+      },
+    );
+    server.on("tlsClientError", () => undefined);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const handle = {
+      port: (server.address() as net.AddressInfo).port,
+      lines,
+      close: () =>
+        new Promise<void>((resolve) => {
+          for (const socket of sockets) socket.destroy();
+          server.close(() => resolve());
+        }),
+    };
+    tlsServers.push(handle);
+    return handle;
+  }
+
+  async function startStartTlsSmtp() {
+    const lines: string[] = [];
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      speakSmtp(socket, lines, { startTls: true });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const handle = {
+      port: (server.address() as net.AddressInfo).port,
+      lines,
+      close: () =>
+        new Promise<void>((resolve) => {
+          for (const socket of sockets) socket.destroy();
+          server.close(() => resolve());
+        }),
+    };
+    tlsServers.push(handle);
+    return handle;
+  }
+
+  it("sends over smtps when the CA file trusts the relay", async () => {
+    const server = await startImplicitTlsSmtp();
+    const config = configFor(
+      `smtps://alice:s3cret-password@127.0.0.1:${server.port}`,
+      { SMTP_CA_FILE: caFile },
+    );
+    await expect(sendMail(config, mail)).resolves.toBe("sent");
+    expect(server.lines.join("\n")).toContain("AUTH LOGIN");
+    expect(server.lines.join("\n")).toContain("secret-token");
+  });
+
+  it("rejects smtps without the CA file and with a wrong CA", async () => {
+    const server = await startImplicitTlsSmtp();
+    await expect(
+      sendMail(
+        configFor(`smtps://alice:s3cret-password@127.0.0.1:${server.port}`),
+        mail,
+      ),
+    ).rejects.toThrow(/certificate|self.signed|unable/i);
+    await expect(
+      sendMail(
+        configFor(`smtps://alice:s3cret-password@127.0.0.1:${server.port}`, {
+          SMTP_CA_FILE: wrongCaFile,
+        }),
+        mail,
+      ),
+    ).rejects.toThrow(/certificate|self.signed|unable/i);
+    expect(server.lines.join("\n")).not.toContain("AUTH");
+    expect(server.lines.join("\n")).not.toContain("secret-token");
+  });
+
+  it("sends over STARTTLS when the CA file trusts the relay", async () => {
+    const server = await startStartTlsSmtp();
+    const config = configFor(
+      `smtp://alice:s3cret-password@127.0.0.1:${server.port}`,
+      { SMTP_CA_FILE: caFile },
+    );
+    await expect(sendMail(config, mail)).resolves.toBe("sent");
+    expect(server.lines).toContain("STARTTLS");
+    expect(server.lines.join("\n")).toContain("AUTH LOGIN");
+    expect(server.lines.join("\n")).toContain("secret-token");
+  });
+
+  it("aborts STARTTLS with a wrong CA before AUTH", async () => {
+    const server = await startStartTlsSmtp();
+    const config = configFor(
+      `smtp://alice:s3cret-password@127.0.0.1:${server.port}`,
+      { SMTP_CA_FILE: wrongCaFile },
+    );
+    await expect(sendMail(config, mail)).rejects.toThrow(
+      /STARTTLS|certificate/i,
+    );
+    expect(server.lines).toContain("STARTTLS");
+    expect(server.lines.join("\n")).not.toContain("AUTH");
+    expect(server.lines.join("\n")).not.toContain("secret-token");
+  });
+
+  it("validates SMTP_CA_FILE at startup, fail-closed", () => {
+    expect(loadConfig({}).smtpCaFile).toBeUndefined();
+    expect(() => loadConfig({ SMTP_CA_FILE: caFile })).toThrow(
+      /requires SMTP_URL/,
+    );
+    expect(() =>
+      loadConfig({
+        SMTP_URL: "smtp://relay.local:25",
+        SMTP_ALLOW_PLAINTEXT: "true",
+        SMTP_CA_FILE: caFile,
+      }),
+    ).toThrow(/SMTP_ALLOW_PLAINTEXT/);
+    expect(() =>
+      loadConfig({
+        SMTP_URL: "smtps://smtp.example.com",
+        SMTP_CA_FILE: path.join(dir, "missing.crt"),
+      }),
+    ).toThrow(/SMTP_CA_FILE cannot be read/);
+    const garbage = path.join(dir, "garbage.crt");
+    writeFileSync(garbage, "this is not a certificate\n");
+    expect(() =>
+      loadConfig({
+        SMTP_URL: "smtps://smtp.example.com",
+        SMTP_CA_FILE: garbage,
+      }),
+    ).toThrow(/SMTP_CA_FILE/);
+    expect(() =>
+      loadConfig({
+        SMTP_URL: "smtps://smtp.example.com",
+        SMTP_CA_FILE: path.join(dir, "ca.key"),
+      }),
+    ).toThrow(/private key/);
+    expect(
+      loadConfig({
+        SMTP_URL: "smtps://smtp.example.com",
+        SMTP_CA_FILE: caFile,
+      }).smtpCaFile,
+    ).toBe(caFile);
+  });
+
+  it("aborts before connecting if the CA file breaks after startup", async () => {
+    const fake = await startFakeSmtp(() => undefined);
+    const broken = path.join(dir, "broken.crt");
+    writeFileSync(broken, readFileSync(caFile, "utf8"));
+    const config = configFor(
+      `smtps://alice:s3cret-password@127.0.0.1:${fake.port}`,
+      { SMTP_CA_FILE: broken },
+    );
+    writeFileSync(broken, "garbage\n");
+    await expect(sendMail(config, mail)).rejects.toThrow(/SMTP_CA_FILE/);
+    expect(fake.connections()).toBe(0);
   });
 });

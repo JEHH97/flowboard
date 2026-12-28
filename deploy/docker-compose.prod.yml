@@ -79,6 +79,11 @@ services:
       # Explicit opt-in for an unencrypted local relay. Never combined
       # with SMTP credentials (startup fails if it is).
       SMTP_ALLOW_PLAINTEXT: ${SMTP_ALLOW_PLAINTEXT:-false}
+      # Optional PEM bundle with your own SMTP CA (private relay),
+      # trusted in addition to the system roots for STARTTLS and
+      # smtps. Mount the file into the container read-only and set
+      # this to its in-container path; invalid bundles fail startup.
+      SMTP_CA_FILE: ${SMTP_CA_FILE:-}
       MAIL_FROM: ${MAIL_FROM:-Flowboard <no-reply@localhost>}
     volumes:
       - flowboard-uploads:/data/uploads

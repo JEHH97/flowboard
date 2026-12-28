@@ -1,3 +1,5 @@
+import { loadSmtpCaSync } from "./mail/ca.js";
+
 export interface ApiConfig {
   nodeEnv: string;
   isProduction: boolean;
@@ -39,6 +41,12 @@ export interface ApiConfig {
    * credentials are refused: AUTH is only ever sent over TLS.
    */
   smtpAllowPlaintext: boolean;
+  /**
+   * Path to a PEM bundle with the operator's own SMTP CA
+   * (SMTP_CA_FILE), trusted in addition to the system roots for
+   * STARTTLS and smtps. Validated at startup; fail-closed.
+   */
+  smtpCaFile: string | undefined;
   mailFrom: string;
   demoMode: boolean;
 }
@@ -195,6 +203,18 @@ export function loadConfig(
   const smtpUrl = env.SMTP_URL?.trim() || undefined;
   const smtpAllowPlaintext = env.SMTP_ALLOW_PLAINTEXT === "true";
   validateSmtpUrl(smtpUrl, smtpAllowPlaintext);
+  const smtpCaFile = env.SMTP_CA_FILE?.trim() || undefined;
+  if (smtpCaFile) {
+    if (!smtpUrl) throw new Error("SMTP_CA_FILE requires SMTP_URL to be set");
+    if (smtpAllowPlaintext)
+      throw new Error(
+        "SMTP_CA_FILE cannot be combined with SMTP_ALLOW_PLAINTEXT=true; " +
+          "a CA only applies to TLS (smtps:// or STARTTLS)",
+      );
+    // Fail startup on an unreadable/invalid bundle instead of
+    // discovering it on the first send.
+    loadSmtpCaSync(smtpCaFile);
+  }
 
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
@@ -228,6 +248,7 @@ export function loadConfig(
     uploadDir: env.UPLOAD_DIR ?? "/data/uploads",
     smtpUrl,
     smtpAllowPlaintext,
+    smtpCaFile,
     mailFrom: env.MAIL_FROM ?? "Flowboard <no-reply@localhost>",
     demoMode: env.DEMO_MODE === "true" || env.RUN_SEED === "true",
   };

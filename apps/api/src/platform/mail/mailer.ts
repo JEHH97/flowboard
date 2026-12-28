@@ -1,6 +1,7 @@
 import net from "node:net";
 import tls from "node:tls";
 import type { ApiConfig } from "../config.js";
+import { loadSmtpCa } from "./ca.js";
 
 /**
  * Minimal optional SMTP sender (operator-provided SMTP_URL).
@@ -17,7 +18,9 @@ import type { ApiConfig } from "../config.js";
  *   SMTP_ALLOW_PLAINTEXT=true, and never with credentials: AUTH is
  *   only ever sent over an encrypted connection.
  * TLS always verifies the certificate (rejectUnauthorized) with SNI
- * and a TLS 1.2 floor.
+ * and a TLS 1.2 floor. SMTP_CA_FILE adds the operator's own CA as an
+ * extra trust anchor for both STARTTLS and implicit TLS; an
+ * unreadable/invalid bundle aborts the send before connecting.
  */
 
 export type SmtpSecurityMode = "implicit-tls" | "starttls" | "plaintext";
@@ -205,7 +208,7 @@ class SmtpSession {
    * plaintext bytes still buffered at this point are treated as an
    * injection attempt and abort the send.
    */
-  async startTls(hostname: string): Promise<void> {
+  async startTls(hostname: string, ca?: string[]): Promise<void> {
     if (this.buffer !== "" || this.partial !== null || this.replies.length)
       throw new Error(
         "SMTP server sent unexpected plaintext data before STARTTLS; aborting",
@@ -220,6 +223,7 @@ class SmtpSession {
       servername: net.isIP(hostname) ? undefined : hostname,
       rejectUnauthorized: true,
       minVersion: "TLSv1.2",
+      ca,
     });
     this.socket = secure;
     this.attach(secure);
@@ -256,6 +260,7 @@ function connectImplicitTls(
   hostname: string,
   port: number,
   timeoutMs: number,
+  ca?: string[],
 ): Promise<SmtpSession> {
   return new Promise((resolve, reject) => {
     const socket = tls.connect({
@@ -264,6 +269,7 @@ function connectImplicitTls(
       servername: net.isIP(hostname) ? undefined : hostname,
       rejectUnauthorized: true,
       minVersion: "TLSv1.2",
+      ca,
     });
     const session = new SmtpSession(socket, timeoutMs);
     session.encrypted = true;
@@ -303,12 +309,22 @@ export async function sendMail(
   const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
   const port = Number(url.port || (mode === "implicit-tls" ? 465 : 587));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (config.smtpCaFile && mode === "plaintext")
+    throw new Error(
+      "SMTP_CA_FILE cannot be combined with plaintext SMTP; " +
+        "a CA only applies to TLS (smtps:// or STARTTLS)",
+    );
+  // Re-read on every send so CA rotation works without a restart;
+  // a bundle that vanished or broke aborts before any connection.
+  const ca = config.smtpCaFile
+    ? [...tls.rootCertificates, await loadSmtpCa(config.smtpCaFile)]
+    : undefined;
   const username = url.username ? decodeURIComponent(url.username) : undefined;
   const password = url.password ? decodeURIComponent(url.password) : "";
 
   const session =
     mode === "implicit-tls"
-      ? await connectImplicitTls(hostname, port, timeoutMs)
+      ? await connectImplicitTls(hostname, port, timeoutMs, ca)
       : new SmtpSession(net.connect(port, hostname), timeoutMs);
   try {
     await session.expect([220]);
@@ -318,7 +334,7 @@ export async function sendMail(
     if (mode === "starttls") {
       assertStartTlsAdvertised(extensions);
       await session.command("STARTTLS", [220]);
-      await session.startTls(hostname);
+      await session.startTls(hostname, ca);
       // Extensions from before the upgrade must not be trusted.
       extensions = extensionsFromEhlo(
         await session.command("EHLO flowboard", [250]),

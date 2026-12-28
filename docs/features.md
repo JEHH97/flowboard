@@ -50,7 +50,8 @@ document lives at `/api/v1/openapi.json`. Board webhooks POST signed
 events, with private-address SSRF blocking, delivery pinned to the
 validated DNS answer (no rebinding window), no redirect following,
 timeouts and job-queue retries; `WEBHOOKS_ENABLED=false` disables them per instance.
-Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`) sends invitation
+Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and `SMTP_CA_FILE`
+for a relay chaining to a private CA) sends invitation
 mail and a daily unread-notification digest through the job queue;
 the demo never sends mail and the product works without email.
 Automations gain due-soon and due-overdue triggers scanned hourly,
