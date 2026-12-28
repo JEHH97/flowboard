@@ -261,7 +261,7 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await page.getByLabel("New label name").fill("Launch");
   await page.getByRole("button", { name: "Create label" }).click();
   await expect(page.getByRole("checkbox", { name: "Launch" })).toBeChecked();
-  await page.getByLabel("Due date").fill("2099-12-31");
+  await page.getByRole("textbox", { name: "Due date" }).fill("2099-12-31");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(second.getByText("Launch with confidence")).toBeVisible({
     timeout: 15000,
@@ -1198,7 +1198,7 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
     name: `Share “${boardName}”`,
   });
   await expect(share).toBeVisible();
-  await expect(share.getByText("E2E Editor")).toBeVisible();
+  await expect(share.getByText("E2E Editor", { exact: true })).toBeVisible();
   await expect(share.getByText(editorEmail)).toBeVisible();
   await expect(share.getByText("Online now").first()).toBeVisible({
     timeout: 15000,
@@ -1271,7 +1271,9 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
     removeConfirm.getByText(/immediately lose access/),
   ).toBeVisible();
   await removeConfirm.getByRole("button", { name: "Remove member" }).click();
-  await expect(share.getByText("E2E Editor")).toBeHidden({ timeout: 15000 });
+  await expect(share.getByText("E2E Editor", { exact: true })).toBeHidden({
+    timeout: 15000,
+  });
   await expect(
     editorPage.getByText("You were removed from this board by its owner."),
   ).toBeVisible({ timeout: 15000 });
