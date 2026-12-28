@@ -67,7 +67,11 @@ export default function GlobalSearch({
             placeholder={t("Search all boards")}
             aria-label={t("Search all boards")}
           />
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={t("Close")}
+          >
             <X size={17} />
           </button>
         </div>

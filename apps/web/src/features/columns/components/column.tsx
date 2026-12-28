@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import {
@@ -78,6 +79,7 @@ export default function BoardColumn({
   /** Enabled automation rules referencing this column (Phase 3f). */
   automationCount?: number;
 }) {
+  const { t } = useI18n();
   const {
     attributes,
     listeners,
@@ -169,7 +171,7 @@ export default function BoardColumn({
           <button
             type="button"
             className="icon-btn h-7 w-5 cursor-grab touch-none active:cursor-grabbing"
-            aria-label={`Drag column ${column.name} to reorder`}
+            aria-label={`${t("Drag column")} ${column.name} ${t("to reorder")}`}
             {...attributes}
             {...listeners}
           >
@@ -187,7 +189,7 @@ export default function BoardColumn({
             className="input min-w-0 flex-1 !px-2 !py-1 text-sm font-bold"
             value={name}
             maxLength={80}
-            aria-label={`Rename column ${column.name}`}
+            aria-label={`${t("Rename column")} ${column.name}`}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => void submitRename()}
             onKeyDown={(event) => {
@@ -202,7 +204,7 @@ export default function BoardColumn({
         ) : (
           <h2
             className="font-display min-w-0 flex-1 truncate text-[0.9375rem] font-semibold tracking-[-0.018em] text-ink"
-            title={readOnly ? column.name : "Double-click to rename"}
+            title={readOnly ? column.name : t("Double-click to rename")}
             onDoubleClick={() => !readOnly && startRename()}
           >
             {column.name}
@@ -211,8 +213,8 @@ export default function BoardColumn({
         {automationCount > 0 && (
           <span
             className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-bold text-accent-strong"
-            title={`${automationCount} automation rule${automationCount === 1 ? "" : "s"} reference this column`}
-            aria-label={`${automationCount} automation rules reference this column`}
+            title={`${automationCount} ${t("automation rules reference this column")}`}
+            aria-label={`${automationCount} ${t("automation rules reference this column")}`}
           >
             <Zap size={11} aria-hidden="true" />
             <span className="tnum">{automationCount}</span>
@@ -220,7 +222,7 @@ export default function BoardColumn({
         )}
         <span
           className={`tnum rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${column.wipLimit && (column.totalCards ?? column.cards.length) > column.wipLimit ? "bg-danger-soft text-danger ring-danger/30" : "bg-surface text-muted ring-line"}`}
-          aria-label={`${column.totalCards ?? column.cards.length} cards${column.wipLimit ? `, WIP limit ${column.wipLimit}` : ""}`}
+          aria-label={`${column.totalCards ?? column.cards.length} ${t("cards")}${column.wipLimit ? `, ${t("WIP limit")} ${column.wipLimit}` : ""}`}
           title={column.wipLimit ? `WIP limit ${column.wipLimit}` : undefined}
         >
           {column.totalCards ?? column.cards.length}
@@ -232,7 +234,7 @@ export default function BoardColumn({
               type="button"
               ref={menuButtonRef}
               className="icon-btn h-7 w-7"
-              aria-label={`Column options for ${column.name}`}
+              aria-label={`${t("Column options for")} ${column.name}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((value) => !value)}
@@ -267,7 +269,8 @@ export default function BoardColumn({
                       startRename();
                     }}
                   >
-                    <Pencil size={14} aria-hidden="true" /> Rename column
+                    <Pencil size={14} aria-hidden="true" />{" "}
+                    {t("Rename column")}{" "}
                   </button>
                   {onWipLimit && (
                     <form
@@ -281,23 +284,23 @@ export default function BoardColumn({
                       }}
                     >
                       <label className="text-xs font-semibold text-muted">
-                        WIP limit
+                        {t("WIP limit")}{" "}
                         <input
                           name="wip"
                           type="number"
                           min="1"
                           max="10000"
                           defaultValue={column.wipLimit ?? ""}
-                          placeholder="No limit"
+                          placeholder={t("No limit")}
                           className="input mt-1 !py-1.5"
-                          aria-label={`WIP limit for ${column.name}`}
+                          aria-label={`${t("WIP limit for")} ${column.name}`}
                         />
                       </label>
                       <button
                         type="submit"
                         className="btn btn-soft mt-2 w-full !py-1.5"
                       >
-                        Save WIP
+                        {t("Save WIP")}{" "}
                       </button>
                     </form>
                   )}
@@ -310,7 +313,8 @@ export default function BoardColumn({
                       onArchiveRequest(column);
                     }}
                   >
-                    <Archive size={14} aria-hidden="true" /> Archive column
+                    <Archive size={14} aria-hidden="true" />{" "}
+                    {t("Archive column")}{" "}
                   </button>
                 </div>
               </>
@@ -357,7 +361,7 @@ export default function BoardColumn({
                   );
               }}
             >
-              Load more (
+              {t("Load more (")}{" "}
               {Math.max(
                 0,
                 (column.totalCards ?? column.cards.length) - visibleCount,
@@ -374,10 +378,10 @@ export default function BoardColumn({
               }`}
             >
               {isOver
-                ? "Drop it here"
+                ? t("Drop it here")
                 : filtersActive
-                  ? "No cards match the filters."
-                  : "No cards yet.\nDrop one here or add below."}
+                  ? t("No cards match the filters.")
+                  : t("No cards yet.\nDrop one here or add below.")}
             </div>
           )}
         </div>
@@ -398,8 +402,8 @@ export default function BoardColumn({
               rows={2}
               value={cardTitle}
               maxLength={180}
-              placeholder="What needs to get done?"
-              aria-label={`New card title in ${column.name}`}
+              placeholder={t("What needs to get done?")}
+              aria-label={`${t("New card title in")} ${column.name}`}
               onChange={(event) => setCardTitle(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -418,12 +422,12 @@ export default function BoardColumn({
                 className="btn btn-primary !px-3.5 !py-2"
                 disabled={busy || !cardTitle.trim()}
               >
-                {busy ? "Adding…" : "Add card"}
+                {busy ? t("Adding…") : t("Add card")}
               </button>
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Cancel new card"
+                aria-label={t("Cancel new card")}
                 onClick={() => {
                   setComposing(false);
                   setCardTitle("");
@@ -440,10 +444,10 @@ export default function BoardColumn({
           <button
             type="button"
             className="mx-3 mb-3 flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-muted transition hover:bg-hover hover:text-ink"
-            aria-label={`Add card to ${column.name}`}
+            aria-label={`${t("Add card to")} ${column.name}`}
             onClick={() => setComposing(true)}
           >
-            <Plus size={15} aria-hidden="true" /> Add a card
+            <Plus size={15} aria-hidden="true" /> {t("Add a card")}{" "}
           </button>
         ))}
     </section>

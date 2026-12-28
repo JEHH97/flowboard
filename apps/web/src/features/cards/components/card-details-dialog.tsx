@@ -187,7 +187,7 @@ export default function CardDetailsDialog({
       setLabelError("");
     } catch (error) {
       setLabelError(
-        error instanceof Error ? error.message : "Could not create label",
+        error instanceof Error ? error.message : t("Could not create label"),
       );
     } finally {
       setCreatingLabel(false);
@@ -291,40 +291,44 @@ export default function CardDetailsDialog({
     >
       <header className="flex items-start justify-between gap-4 px-5 pt-6 sm:px-6">
         <div>
-          <p className="eyebrow">CARD DETAILS</p>
+          <p className="eyebrow">{t("CARD DETAILS")}</p>
           <h2
             id="card-details-title"
             className="font-display text-[1.25rem] leading-tight font-bold tracking-[-0.025em] text-ink"
           >
-            {readOnly ? "View card" : "Edit card"}
+            {readOnly ? t("View card") : t("Edit card")}
           </h2>
         </div>
         <button
           className="icon-btn"
           type="button"
-          aria-label="Close card details"
+          aria-label={t("Close card details")}
           onClick={onClose}
         >
           <X size={18} aria-hidden="true" />
         </button>
       </header>
       <p className="sr-only" id="card-details-description">
-        Card description, checklist, comments and activity.{" "}
+        {t("Card description, checklist, comments and activity.")}{" "}
         {readOnly
-          ? "Card fields and the checklist are read-only for viewers, but you can comment."
-          : "Edit the card title, description, checklist, assignee, labels, and due date, or join the comments."}
+          ? t(
+              "Card fields and the checklist are read-only for viewers, but you can comment.",
+            )
+          : t(
+              "Edit the card title, description, checklist, assignee, labels, and due date, or join the comments.",
+            )}
       </p>
       <form
         className="grid gap-5 px-5 pb-6 sm:px-6"
         onSubmit={(event) => void submit(event)}
       >
         <label className="field-label">
-          Title
+          {t("Title")}{" "}
           <input
             className="input"
             ref={titleRef}
             autoFocus
-            aria-label="Card title"
+            aria-label={t("Card title")}
             value={title}
             onChange={(event) => {
               setDirty(true);
@@ -444,11 +448,11 @@ export default function CardDetailsDialog({
             <button
               className="btn btn-soft mr-auto shrink-0 px-2.5 sm:px-4"
               type="button"
-              aria-label="Archive card"
+              aria-label={t("Archive card")}
               onClick={onArchive}
             >
               <Archive size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Archive card</span>
+              <span className="hidden sm:inline">{t("Archive card")}</span>
             </button>
           )}
           {!readOnly && boardId && (
@@ -474,7 +478,7 @@ export default function CardDetailsDialog({
             type="button"
             onClick={onClose}
           >
-            Close
+            {t("Close")}{" "}
           </button>
           {!readOnly && (
             <button
@@ -483,11 +487,11 @@ export default function CardDetailsDialog({
               disabled={saving || !title.trim()}
             >
               {saving ? (
-                "Saving…"
+                t("Saving…")
               ) : (
                 <>
-                  <span className="sm:hidden">Save</span>
-                  <span className="hidden sm:inline">Save changes</span>
+                  <span className="sm:hidden">{t("Save")}</span>
+                  <span className="hidden sm:inline">{t("Save changes")}</span>
                 </>
               )}
             </button>

@@ -54,7 +54,7 @@ export default function TemplatesPanel({
       await fn();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Template failed");
+      setError(e instanceof Error ? e.message : t("Template failed"));
     } finally {
       setBusy(false);
     }
@@ -75,7 +75,11 @@ export default function TemplatesPanel({
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <LayoutTemplate size={19} /> {t("Templates")}
           </h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={t("Close")}
+          >
             <X size={18} />
           </button>
         </div>
@@ -92,7 +96,7 @@ export default function TemplatesPanel({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={board.name}
-              aria-label="Template name"
+              aria-label={t("Template name")}
             />
             <div className="mt-3 flex flex-wrap gap-4 text-sm">
               <label className="flex gap-2">
@@ -149,7 +153,7 @@ export default function TemplatesPanel({
               if (!file) return;
               void run(async () => {
                 if (file.size > 1_000_000)
-                  throw new Error("Template file is too large");
+                  throw new Error(t("Template file is too large"));
                 const payload = JSON.parse(await file.text()) as unknown;
                 await request("/templates", {
                   method: "POST",
@@ -186,13 +190,13 @@ export default function TemplatesPanel({
                   <a
                     className="icon-btn"
                     href={`/api/templates/${item.id}/export`}
-                    aria-label="Export template"
+                    aria-label={t("Export template")}
                   >
                     <Download size={16} />
                   </a>
                   <button
                     className="icon-btn"
-                    aria-label="Delete template"
+                    aria-label={t("Delete template")}
                     onClick={() =>
                       void run(async () => {
                         await request(`/templates/${item.id}`, {

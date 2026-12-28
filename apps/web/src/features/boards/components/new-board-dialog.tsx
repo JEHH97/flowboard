@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   BOARD_TEMPLATES,
@@ -102,6 +103,7 @@ export default function NewBoardDialog({
   onCancel: () => void;
   onSubmit: (input: NewBoardInput) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [selection, setSelection] = useState<Selection>("blank");
   const [name, setName] = useState("");
   const [includeSampleCards, setIncludeSampleCards] = useState(true);
@@ -139,7 +141,7 @@ export default function NewBoardDialog({
         ? null
         : BOARD_TEMPLATES.find((entry) => entry.id === next);
     if (name === "" || name === suggestionRef.current) {
-      const suggested = template?.suggestedBoardName ?? "";
+      const suggested = template ? t(template.suggestedBoardName) : "";
       setName(suggested);
       suggestionRef.current = suggested;
     }
@@ -170,13 +172,13 @@ export default function NewBoardDialog({
           ? ` · ${selectedTemplate.sampleCards.length} sample cards`
           : " · no sample cards"
       }`
-    : "An empty board — add your own columns";
+    : t("An empty board — add your own columns");
 
   return (
     <Dialog
       open={open}
-      title="Create a board"
-      eyebrow="New board"
+      title={t("Create a board")}
+      eyebrow={t("New board")}
       wide
       onClose={onCancel}
     >
@@ -199,7 +201,7 @@ export default function NewBoardDialog({
             });
           } catch (err) {
             setError(
-              err instanceof Error ? err.message : "Could not create board",
+              err instanceof Error ? err.message : t("Could not create board"),
             );
             setBusy(false);
           }
@@ -207,7 +209,7 @@ export default function NewBoardDialog({
       >
         <div
           role="radiogroup"
-          aria-label="Board template"
+          aria-label={t("Board template")}
           className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3"
           onKeyDown={onGalleryKeyDown}
         >
@@ -227,7 +229,7 @@ export default function NewBoardDialog({
               <span className="template-icon">
                 <SquareDashed size={16} aria-hidden="true" />
               </span>
-              <span className="template-card-name">Blank board</span>
+              <span className="template-card-name">{t("Blank board")}</span>
               {selection === "blank" && (
                 <Check
                   size={15}
@@ -237,10 +239,10 @@ export default function NewBoardDialog({
               )}
             </span>
             <span className="template-card-desc">
-              Start from nothing and shape the columns yourself.
+              {t("Start from nothing and shape the columns yourself.")}{" "}
             </span>
             <BlankPreview />
-            <span className="template-card-meta">No columns yet</span>
+            <span className="template-card-meta">{t("No columns yet")}</span>
           </button>
           {BOARD_TEMPLATES.map((template, index) => {
             const Icon = TEMPLATE_ICONS[template.id];
@@ -270,7 +272,7 @@ export default function NewBoardDialog({
                   >
                     <Icon size={16} aria-hidden="true" />
                   </span>
-                  <span className="template-card-name">{template.name}</span>
+                  <span className="template-card-name">{t(template.name)}</span>
                   {selected && (
                     <Check
                       size={15}
@@ -280,7 +282,7 @@ export default function NewBoardDialog({
                   )}
                 </span>
                 <span className="template-card-desc">
-                  {template.description}
+                  {t(template.description)}
                 </span>
                 <TemplatePreview
                   template={template}
@@ -298,8 +300,8 @@ export default function NewBoardDialog({
                   ))}
                 </span>
                 <span className="template-card-meta tnum">
-                  {template.columns.length} columns · {template.labels.length}{" "}
-                  labels
+                  {template.columns.length} {t("columns ·")}{" "}
+                  {template.labels.length} {t("labels")}{" "}
                   {includeSampleCards
                     ? ` · ${template.sampleCards.length} sample cards`
                     : ""}
@@ -311,7 +313,7 @@ export default function NewBoardDialog({
 
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <label className="field-label">
-            Board name
+            {t("Board name")}{" "}
             <input
               className="input"
               value={name}
@@ -326,7 +328,7 @@ export default function NewBoardDialog({
               type="button"
               role="switch"
               aria-checked={includeSampleCards}
-              aria-label="Include sample cards"
+              aria-label={t("Include sample cards")}
               className="switch"
               data-on={includeSampleCards}
               disabled={!selectedTemplate}
@@ -335,11 +337,11 @@ export default function NewBoardDialog({
               <span className="switch-knob" aria-hidden="true" />
             </button>
             <span className="text-sm font-medium text-ink-soft">
-              Sample cards
+              {t("Sample cards")}{" "}
               <span className="block text-xs font-normal text-muted">
                 {selectedTemplate
-                  ? "Example work you can edit or archive"
-                  : "Templates include examples"}
+                  ? t("Example work you can edit or archive")
+                  : t("Templates include examples")}
               </span>
             </span>
           </div>
@@ -361,14 +363,14 @@ export default function NewBoardDialog({
               disabled={busy}
               onClick={onCancel}
             >
-              Cancel
+              {t("Cancel")}{" "}
             </button>
             <button
               type="submit"
               className="btn btn-primary"
               disabled={busy || !name.trim()}
             >
-              {busy ? "Creating…" : "Create board"}
+              {busy ? t("Creating…") : t("Create board")}
             </button>
           </div>
         </div>

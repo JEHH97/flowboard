@@ -1,5 +1,7 @@
 "use client";
 
+import { useI18n } from "../lib/i18n";
+
 import {
   parseMarkdown,
   type CommentMentionRef,
@@ -7,6 +9,7 @@ import {
 } from "@flowboard/shared";
 
 function Inline({ nodes }: { nodes: MarkdownInline[] }) {
+  const { t } = useI18n();
   return (
     <>
       {nodes.map((node, index) => {
@@ -49,7 +52,7 @@ function Inline({ nodes }: { nodes: MarkdownInline[] }) {
               <span
                 key={index}
                 className="-mx-0.5 rounded-md bg-accent-soft px-1 py-px font-semibold text-accent-strong"
-                title={`Mentioned ${node.displayName}`}
+                title={`${t("Mentioned")} ${node.displayName}`}
               >
                 {node.text}
               </span>

@@ -34,7 +34,11 @@ export default function PortabilityPanel({
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">{t("Export and import")}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={t("Close")}
+          >
             <X size={18} />
           </button>
         </div>
@@ -75,7 +79,7 @@ export default function PortabilityPanel({
               void (async () => {
                 try {
                   if (file.size > 5_000_000)
-                    throw new Error("Import file is too large (5 MB max)");
+                    throw new Error(t("Import file is too large (5 MB max)"));
                   const payload = JSON.parse(await file.text()) as unknown;
                   const created = await request<{ id: string }>(
                     "/boards/import",
@@ -85,7 +89,7 @@ export default function PortabilityPanel({
                   onClose();
                 } catch (err) {
                   setError(
-                    err instanceof Error ? err.message : "Import failed",
+                    err instanceof Error ? err.message : t("Import failed"),
                   );
                 } finally {
                   setBusy(false);

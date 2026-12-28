@@ -83,7 +83,11 @@ export default function SettingsPanel({
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">{t("Settings")}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={t("Close")}
+          >
             <X size={18} />
           </button>
         </div>
@@ -105,7 +109,7 @@ export default function SettingsPanel({
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
               placeholder={t("Token name")}
-              aria-label="Token name"
+              aria-label={t("Token name")}
             />
             <button
               className="btn btn-primary"
@@ -144,13 +148,13 @@ export default function SettingsPanel({
                   {token.name}{" "}
                   <span className="text-muted">
                     ({token.scopes.join(", ")})
-                    {token.revokedAt ? " · revoked" : ""}
+                    {token.revokedAt ? t(" · revoked") : ""}
                   </span>
                 </span>
                 {!token.revokedAt && (
                   <button
                     className="icon-btn"
-                    aria-label="Revoke token"
+                    aria-label={t("Revoke token")}
                     onClick={() =>
                       void run(async () => {
                         await request(`/api-tokens/${token.id}`, {
@@ -170,7 +174,7 @@ export default function SettingsPanel({
           <>
             <section className="mb-6">
               <h3 className="mb-2 flex items-center gap-2 font-bold">
-                <Webhook size={16} /> Webhooks
+                <Webhook size={16} /> {t("Webhooks")}{" "}
               </h3>
               <p className="mb-2 text-sm text-muted">
                 {t(
@@ -183,7 +187,7 @@ export default function SettingsPanel({
                   value={hookUrl}
                   onChange={(e) => setHookUrl(e.target.value)}
                   placeholder="https://example.com/hook"
-                  aria-label="Webhook URL"
+                  aria-label={t("Webhook URL")}
                 />
                 <button
                   className="btn btn-primary"
@@ -206,7 +210,7 @@ export default function SettingsPanel({
               </div>
               {newSecret && (
                 <p className="mt-2 rounded-xl bg-accent-soft p-3 font-mono text-xs break-all">
-                  secret: {newSecret}
+                  {t("secret:")} {newSecret}
                 </p>
               )}
               <ul className="mt-3 space-y-2">
@@ -220,7 +224,7 @@ export default function SettingsPanel({
                     </span>
                     <button
                       className="icon-btn"
-                      aria-label="Delete webhook"
+                      aria-label={t("Delete webhook")}
                       onClick={() =>
                         void run(async () => {
                           await request(
@@ -246,7 +250,7 @@ export default function SettingsPanel({
                   value={buttonName}
                   onChange={(e) => setButtonName(e.target.value)}
                   placeholder={t("e.g. Mark urgent")}
-                  aria-label="Card button name"
+                  aria-label={t("Card button name")}
                 />
                 <button
                   className="btn btn-primary"
@@ -278,7 +282,7 @@ export default function SettingsPanel({
                     </span>
                     <button
                       className="icon-btn"
-                      aria-label="Delete card button"
+                      aria-label={t("Delete card button")}
                       onClick={() =>
                         void run(async () => {
                           await request(

@@ -55,7 +55,7 @@ export default function CalendarView({
         </button>
         <button
           className="btn btn-soft"
-          aria-label="Previous"
+          aria-label={t("Previous")}
           onClick={() =>
             setAnchor((d) => {
               const n = new Date(d);
@@ -68,7 +68,7 @@ export default function CalendarView({
         </button>
         <button
           className="btn btn-soft"
-          aria-label="Next"
+          aria-label={t("Next")}
           onClick={() =>
             setAnchor((d) => {
               const n = new Date(d);

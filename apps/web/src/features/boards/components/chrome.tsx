@@ -60,13 +60,13 @@ export function Sidebar({
   const logout = onLogout;
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-surface px-4 py-6 md:flex">
-      <a href="#home" className="px-2" aria-label="Flowboard home">
+      <a href="#home" className="px-2" aria-label={t("Flowboard home")}>
         <Logo size={34} />
       </a>
       <p className="eyebrow mt-10 mb-2 px-2 !text-muted">{t("Your boards")}</p>
       <nav
         className="scrollbar-thin flex min-h-0 flex-col gap-1 overflow-y-auto"
-        aria-label="Boards"
+        aria-label={t("Boards")}
       >
         {boards.map((item) => (
           <button
@@ -168,7 +168,7 @@ export function TopBar({
       </span>
       <nav
         className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto md:hidden"
-        aria-label="Boards"
+        aria-label={t("Boards")}
       >
         {boards.map((item) => (
           <button
@@ -187,7 +187,7 @@ export function TopBar({
         <button
           type="button"
           className="icon-btn shrink-0"
-          aria-label="New board"
+          aria-label={t("New board")}
           onClick={() => setBoardDialog("create")}
         >
           <Plus size={16} />
@@ -223,7 +223,7 @@ export function TopBar({
       </span>
       <div
         className="hidden -space-x-2 2xl:flex"
-        aria-label={`Active viewers: ${activeViewers.map((v) => v.displayName).join(", ")}`}
+        aria-label={`${t("Active viewers:")} ${activeViewers.map((v) => v.displayName).join(", ")}`}
       >
         {activeViewers.slice(0, 4).map((viewer) => (
           <Avatar
@@ -243,7 +243,7 @@ export function TopBar({
         <button
           type="button"
           className="btn btn-soft shrink-0 !px-3.5"
-          aria-label="Open board activity"
+          aria-label={t("Open board activity")}
           onClick={onOpenActivity}
         >
           <History size={14} aria-hidden="true" />{" "}
@@ -254,7 +254,7 @@ export function TopBar({
         <button
           type="button"
           className="btn btn-soft shrink-0 !px-3.5"
-          aria-label="Open archived items"
+          aria-label={t("Open archived items")}
           onClick={onOpenArchived}
         >
           <Archive size={14} aria-hidden="true" />{" "}
@@ -265,7 +265,7 @@ export function TopBar({
         <button
           type="button"
           className="btn btn-soft shrink-0 !px-3.5"
-          aria-label="Open automations"
+          aria-label={t("Open automations")}
           onClick={onOpenAutomations}
         >
           <Zap size={14} aria-hidden="true" />{" "}
@@ -280,8 +280,8 @@ export function TopBar({
           }`}
           aria-label={
             board.role === "owner"
-              ? "Share board and manage members"
-              : "View board members"
+              ? t("Share board and manage members")
+              : t("View board members")
           }
           onClick={() => setInviteOpen(true)}
         >
@@ -353,7 +353,7 @@ export function TopBar({
       <button
         type="button"
         className="icon-btn shrink-0 md:hidden"
-        aria-label="Sign out"
+        aria-label={t("Sign out")}
         onClick={() => void logout()}
       >
         <LogOut size={16} />
@@ -435,7 +435,7 @@ export function BoardHeading({
               <button
                 type="button"
                 className="icon-btn !h-[2.625rem] !w-[2.625rem] bg-surface ring-1 ring-line"
-                aria-label="Board options"
+                aria-label={t("Board options")}
                 aria-haspopup="menu"
                 aria-expanded={boardMenuOpen}
                 onClick={() => setBoardMenuOpen((value) => !value)}
@@ -510,7 +510,7 @@ export function BoardHeading({
           />
         </label>
         <label className="sr-only" htmlFor="filter-label">
-          Filter by label
+          {t("Filter by label")}{" "}
         </label>
         <Select
           id="filter-label"
@@ -529,7 +529,7 @@ export function BoardHeading({
           ))}
         </Select>
         <label className="sr-only" htmlFor="filter-assignee">
-          Filter by assignee
+          {t("Filter by assignee")}{" "}
         </label>
         <Select
           id="filter-assignee"
@@ -551,7 +551,7 @@ export function BoardHeading({
           ))}
         </Select>
         <label className="sr-only" htmlFor="filter-priority">
-          Filter by priority
+          {t("Filter by priority")}{" "}
         </label>
         <Select
           id="filter-priority"
@@ -562,12 +562,12 @@ export function BoardHeading({
             setFilters((f) => ({ ...f, priority: event.target.value }))
           }
         >
-          <option value="">All priorities</option>
-          <option value="urgent">Urgent</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-          <option value="none">None</option>
+          <option value="">{t("All priorities")}</option>
+          <option value="urgent">{t("Urgent")}</option>
+          <option value="high">{t("High")}</option>
+          <option value="medium">{t("Medium")}</option>
+          <option value="low">{t("Low")}</option>
+          <option value="none">{t("None")}</option>
         </Select>
         {(board.customFields ?? []).length > 0 && (
           <>

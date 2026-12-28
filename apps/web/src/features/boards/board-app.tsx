@@ -431,7 +431,7 @@ function BoardAppInner({
   const leaveBoardAfterAccessLoss = useCallback(
     (boardId: string) => {
       if (boardRef.current?.id !== boardId) return;
-      pushToast("You no longer have access to this board.");
+      pushToast(t("You no longer have access to this board."));
       setInviteOpen(false);
       setSelectedCard(null);
       setFilters(EMPTY_FILTERS);
@@ -519,8 +519,10 @@ function BoardAppInner({
       )
         pushToast(
           event.type === "card.deleted"
-            ? "This card was permanently deleted by someone else."
-            : "This card was archived by someone else. Find it in Archived items.",
+            ? t("This card was permanently deleted by someone else.")
+            : t(
+                "This card was archived by someone else. Find it in Archived items.",
+              ),
         );
       if (
         event.type === "member.joined" ||
@@ -538,8 +540,12 @@ function BoardAppInner({
       )
         pushToast(
           event.member.role === "viewer"
-            ? "Your role changed to viewer — you can view and comment, but no longer edit."
-            : "Your role changed to editor — you can create, edit and move cards again.",
+            ? t(
+                "Your role changed to viewer — you can view and comment, but no longer edit.",
+              )
+            : t(
+                "Your role changed to editor — you can create, edit and move cards again.",
+              ),
         );
       if (event.type === "rich.updated") {
         if (!replay) scheduleReload(event.boardId);
@@ -679,7 +685,7 @@ function BoardAppInner({
       replay = false,
     ): { terminal: boolean; rich: boolean } => {
       if (event.type === "board.deleted") {
-        pushToast("This board was deleted by its owner.");
+        pushToast(t("This board was deleted by its owner."));
         setFilters(EMPTY_FILTERS);
         lastSeqRef.current = null;
         eventQueueRef.current = [];
@@ -694,8 +700,8 @@ function BoardAppInner({
       ) {
         pushToast(
           event.type === "member.removed"
-            ? "You were removed from this board by its owner."
-            : "You left this board.",
+            ? t("You were removed from this board by its owner.")
+            : t("You left this board."),
         );
         setInviteOpen(false);
         setSelectedCard(null);
@@ -961,7 +967,9 @@ function BoardAppInner({
         if (!cancelled) {
           setUser(null);
           pushToast(
-            "Could not reach the service. Check your connection and try again.",
+            t(
+              "Could not reach the service. Check your connection and try again.",
+            ),
           );
         }
       } finally {
@@ -1183,7 +1191,7 @@ function BoardAppInner({
       await loadBoard(board.id);
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not update card",
+        error instanceof Error ? error.message : t("Could not update card"),
       );
       await loadBoard(board.id).catch(() => undefined);
     }
@@ -1212,7 +1220,7 @@ function BoardAppInner({
     resyncingRef.current = false;
     void loadBoard(id).catch((error: unknown) =>
       pushToast(
-        error instanceof Error ? error.message : "Could not load that board",
+        error instanceof Error ? error.message : t("Could not load that board"),
       ),
     );
   }
@@ -1247,7 +1255,7 @@ function BoardAppInner({
     onSessionExpired(() => {
       if (!userRef.current) return;
       clearSessionState();
-      pushToast("Your session expired. Sign in again to keep working.");
+      pushToast(t("Your session expired. Sign in again to keep working."));
     });
     return () => onSessionExpired(null);
   }, [clearSessionState, pushToast]);
@@ -1314,7 +1322,7 @@ function BoardAppInner({
       );
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not add the column",
+        error instanceof Error ? error.message : t("Could not add the column"),
       );
       throw error;
     }
@@ -1345,7 +1353,7 @@ function BoardAppInner({
       );
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not rename column",
+        error instanceof Error ? error.message : t("Could not rename column"),
       );
       if (boardRef.current?.id === boardId)
         await loadBoard(boardId).catch(() => undefined);
@@ -1476,11 +1484,13 @@ function BoardAppInner({
               : ""
           }.`,
           {
-            label: "Undo",
+            label: t("Undo"),
             run: () =>
               void restoreColumnById(boardId, column.id, column.name).catch(
                 () => {
-                  pushToast("Could not restore the column. Board refreshed.");
+                  pushToast(
+                    t("Could not restore the column. Board refreshed."),
+                  );
                   if (boardRef.current?.id === boardId)
                     void loadBoard(boardId).catch(() => undefined);
                 },
@@ -1492,7 +1502,7 @@ function BoardAppInner({
         pushToast(
           error instanceof Error
             ? error.message
-            : "Could not archive the column. Board refreshed.",
+            : t("Could not archive the column. Board refreshed."),
         );
         if (boardRef.current?.id === boardId)
           void loadBoard(boardId).catch(() => undefined);
@@ -1529,10 +1539,10 @@ function BoardAppInner({
       markNewCard(created.id);
       pushAutomationToasts(created.automations);
       if (filtersActive && !created.automations?.length)
-        pushToast("Card added. It may be hidden by the active filters.");
+        pushToast(t("Card added. It may be hidden by the active filters."));
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not add the card",
+        error instanceof Error ? error.message : t("Could not add the card"),
       );
       throw error;
     }
@@ -1558,16 +1568,18 @@ function BoardAppInner({
       });
       await loadBoard(boardId);
       setSelectedCard(null);
-      pushToast("Card saved.");
+      pushToast(t("Card saved."));
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setCardError(
-          "This card changed elsewhere while you were editing. Close and reopen it to see the latest version.",
+          t(
+            "This card changed elsewhere while you were editing. Close and reopen it to see the latest version.",
+          ),
         );
         void loadBoard(boardId).catch(() => undefined);
       } else {
         setCardError(
-          error instanceof Error ? error.message : "Could not save card",
+          error instanceof Error ? error.message : t("Could not save card"),
         );
       }
     } finally {
@@ -1609,10 +1621,10 @@ function BoardAppInner({
     })
       .then(() => {
         pushToast(`Card “${card.title}” archived.`, {
-          label: "Undo",
+          label: t("Undo"),
           run: () =>
             void restoreCardById(boardId, card.id, card.title).catch(() => {
-              pushToast("Could not restore the card. Board refreshed.");
+              pushToast(t("Could not restore the card. Board refreshed."));
               if (boardRef.current?.id === boardId)
                 void loadBoard(boardId).catch(() => undefined);
             }),
@@ -1622,7 +1634,7 @@ function BoardAppInner({
         pushToast(
           error instanceof Error
             ? error.message
-            : "Could not archive the card. Board refreshed.",
+            : t("Could not archive the card. Board refreshed."),
         );
         if (boardRef.current?.id === boardId)
           void loadBoard(boardId).catch(() => undefined);
@@ -1810,8 +1822,8 @@ function BoardAppInner({
       } catch (error) {
         pushToast(
           error instanceof ApiError && error.status === 409
-            ? "Someone else moved things first. Board refreshed."
-            : "Column move could not be saved. Board refreshed.",
+            ? t("Someone else moved things first. Board refreshed.")
+            : t("Column move could not be saved. Board refreshed."),
         );
         if (boardRef.current?.id === current.id)
           await loadBoard(current.id).catch(() => undefined);
@@ -1886,8 +1898,8 @@ function BoardAppInner({
     } catch (error) {
       pushToast(
         error instanceof ApiError && error.status === 409
-          ? "Someone else moved that card first. Board refreshed."
-          : "Move could not be saved. Board refreshed.",
+          ? t("Someone else moved that card first. Board refreshed.")
+          : t("Move could not be saved. Board refreshed."),
       );
       if (boardRef.current?.id === current.id)
         await loadBoard(current.id).catch(() => undefined);
@@ -2002,17 +2014,20 @@ function BoardAppInner({
                   <LayoutDashboard size={26} aria-hidden="true" />
                 </span>
                 <h1 className="font-display text-[1.625rem] leading-tight font-bold tracking-[-0.03em]">
-                  No boards yet
+                  {t("No boards yet")}{" "}
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-muted">
-                  Create your first board and give your work a place to flow.
+                  {t(
+                    "Create your first board and give your work a place to flow.",
+                  )}{" "}
                 </p>
                 <button
                   type="button"
                   className="btn btn-primary mt-6"
                   onClick={() => setBoardDialog("create")}
                 >
-                  <Plus size={15} aria-hidden="true" /> Create a board
+                  <Plus size={15} aria-hidden="true" />{" "}
+                  {t("Create a board")}{" "}
                 </button>
               </div>
             </div>
@@ -2054,7 +2069,7 @@ function BoardAppInner({
               <div
                 className="flex gap-2 px-4 pt-4 sm:px-6"
                 role="tablist"
-                aria-label="Board view"
+                aria-label={t("Board view")}
               >
                 {(
                   [
@@ -2275,9 +2290,9 @@ function BoardAppInner({
                       {!readOnly && <GhostColumn onCreate={createColumn} />}
                       {board.columns.length === 0 && (
                         <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
-                          This board has no columns yet. Add the first one with
-                          the framed box — “To do”, “Doing”, “Done” is a classic
-                          start.
+                          {t(
+                            "This board has no columns yet. Add the first one with the framed box — “To do”, “Doing”, “Done” is a classic start.",
+                          )}{" "}
                         </p>
                       )}
                     </div>
@@ -2302,7 +2317,7 @@ function BoardAppInner({
                             {activeColumn.name}
                           </p>
                           <p className="mt-1 text-xs text-muted">
-                            {activeColumn.cards.length} cards
+                            {activeColumn.cards.length} {t("cards")}{" "}
                           </p>
                         </div>
                       ) : null}
@@ -2311,8 +2326,8 @@ function BoardAppInner({
                 </>
               )}
               <footer className="px-4 pb-5 text-xs text-muted sm:px-6">
-                Showing {stats.visible} of {stats.total} cards · Changes save
-                automatically
+                {t("Showing")} {stats.visible} {t("of")} {stats.total}{" "}
+                {t("cards · Changes save automatically")}{" "}
               </footer>
             </>
           )}
@@ -2399,8 +2414,8 @@ function BoardAppInner({
       />
       <TextDialog
         open={boardDialog === "rename"}
-        title="Rename board"
-        label="Board name"
+        title={t("Rename board")}
+        label={t("Board name")}
         initialValue={board?.name ?? ""}
         submitLabel="Save name"
         onCancel={() => setBoardDialog(null)}
@@ -2417,9 +2432,9 @@ function BoardAppInner({
       />
       <ConfirmDialog
         open={boardDialog === "delete"}
-        title="Delete this board?"
+        title={t("Delete this board?")}
         message={`“${board?.name}” and all its columns and cards will be permanently deleted for everyone. This cannot be undone.`}
-        confirmLabel="Delete board"
+        confirmLabel={t("Delete board")}
         onCancel={() => setBoardDialog(null)}
         onConfirm={async () => {
           if (!board) return;
@@ -2431,13 +2446,13 @@ function BoardAppInner({
       />
       <ConfirmDialog
         open={archiveColumnTarget !== null}
-        title={`Archive “${archiveColumnTarget?.name}”?`}
+        title={`${t("Archive “")} ${archiveColumnTarget?.name}”?`}
         message={
           archiveColumnTarget?.cards.length
             ? `This column and its ${archiveColumnTarget.cards.length} card${archiveColumnTarget.cards.length === 1 ? "" : "s"} will leave the board and wait in Archived items, ready to restore exactly as they are.`
             : "This empty column will leave the board and wait in Archived items, ready to restore."
         }
-        confirmLabel="Archive column"
+        confirmLabel={t("Archive column")}
         tone="primary"
         onCancel={() => setArchiveColumnTarget(null)}
         onConfirm={() => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Crown, Link2, LogOut, Mail, UserMinus, X } from "lucide-react";
 import {
@@ -76,6 +77,7 @@ export default function ShareDialog({
   onLeave: () => Promise<void>;
   onToast: (message: string) => void;
 }) {
+  const { t } = useI18n();
   const isOwner = currentRole === "owner";
   const [panel, setPanel] = useState<MembersPanelData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -112,7 +114,9 @@ export default function ShareDialog({
       setTransfer(ownership.transfer);
     } catch (err) {
       if (seq !== loadSeq.current) return;
-      setError(err instanceof Error ? err.message : "Could not load members");
+      setError(
+        err instanceof Error ? err.message : t("Could not load members"),
+      );
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -167,7 +171,7 @@ export default function ShareDialog({
       void load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not change the role",
+        err instanceof Error ? err.message : t("Could not change the role"),
       );
       void load();
     } finally {
@@ -205,8 +209,8 @@ export default function ShareDialog({
     <>
       <Dialog
         open={open}
-        title={`Share “${boardName}”`}
-        eyebrow="Members"
+        title={`${t("Share “")} ${boardName}”`}
+        eyebrow={t("Members")}
         wide
         onClose={onClose}
       >
@@ -225,7 +229,7 @@ export default function ShareDialog({
                   void load();
                 } catch (err) {
                   setError(
-                    err instanceof Error ? err.message : "Could not invite",
+                    err instanceof Error ? err.message : t("Could not invite"),
                   );
                 } finally {
                   setInviting(false);
@@ -233,7 +237,7 @@ export default function ShareDialog({
               }}
             >
               <label className="field-label">
-                Invite a teammate
+                {t("Invite a teammate")}{" "}
                 <span className="relative block">
                   <Mail
                     size={15}
@@ -253,11 +257,11 @@ export default function ShareDialog({
               </label>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="field-label min-w-0 flex-1 basis-56">
-                  Role
+                  {t("Role")}{" "}
                   <Select
                     wrapperClassName="w-full"
                     value={inviteRole}
-                    aria-label="Invitation role"
+                    aria-label={t("Invitation role")}
                     onChange={(event) =>
                       setInviteRole(event.target.value as "editor" | "viewer")
                     }
@@ -272,39 +276,42 @@ export default function ShareDialog({
                   disabled={inviting || !email.trim()}
                 >
                   <Link2 size={14} aria-hidden="true" />
-                  {inviting ? "Creating link…" : "Create invite link"}
+                  {inviting ? t("Creating link…") : t("Create invite link")}
                 </button>
               </div>
               <p className="text-xs leading-relaxed text-muted">
-                The link works once, only for that email, and expires in 7 days.
-                Inviting the same email again replaces the old link.
+                {t(
+                  "The link works once, only for that email, and expires in 7 days. Inviting the same email again replaces the old link.",
+                )}{" "}
               </p>
             </form>
           ) : (
             <p className="rounded-xl bg-muted-surface px-3.5 py-3 text-sm leading-relaxed text-muted ring-1 ring-line">
-              You are a {currentRole} on this board —{" "}
+              {t("You are a")} {currentRole} {t("on this board —")}{" "}
               {ROLE_DESCRIPTIONS[currentRole as BoardRole]?.toLowerCase() ??
-                "you can view and comment"}
-              . Only the board owner can invite people or change roles.
+                t("you can view and comment")}
+              {t(
+                ". Only the board owner can invite people or change roles.",
+              )}{" "}
             </p>
           )}
 
-          <section aria-label="Board members">
+          <section aria-label={t("Board members")}>
             <h3 className="mb-2 flex items-baseline justify-between text-sm font-bold text-ink">
-              Members
+              {t("Members")}{" "}
               <span className="tnum text-xs font-semibold text-muted">
                 {members.length}
               </span>
             </h3>
             {loading && !panel ? (
-              <div className="grid gap-2" aria-label="Loading members">
+              <div className="grid gap-2" aria-label={t("Loading members")}>
                 {[0, 1, 2].map((index) => (
                   <div key={index} className="skeleton h-14 rounded-xl" />
                 ))}
               </div>
             ) : members.length === 0 ? (
               <p className="rounded-xl bg-muted-surface px-3.5 py-3 text-sm text-muted ring-1 ring-line">
-                No members to show yet.
+                {t("No members to show yet.")}{" "}
               </p>
             ) : (
               <ul className="grid gap-1.5">
@@ -336,19 +343,20 @@ export default function ShareDialog({
                           </span>
                           {isSelf && (
                             <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold tracking-wide text-accent-strong uppercase">
-                              You
+                              {t("You")}{" "}
                             </span>
                           )}
                           {member.role === "owner" && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-muted-surface px-1.5 py-px text-[10px] font-bold tracking-wide text-muted uppercase ring-1 ring-line">
-                              <Crown size={10} aria-hidden="true" /> Owner
+                              <Crown size={10} aria-hidden="true" />{" "}
+                              {t("Owner")}{" "}
                             </span>
                           )}
                         </span>
                         <span className="block truncate text-xs text-muted">
                           {member.email}
                           {" · "}
-                          {online ? "Online now" : "Offline"}
+                          {online ? t("Online now") : t("Offline")}
                         </span>
                       </span>
                       {isOwner && member.role !== "owner" ? (
@@ -357,7 +365,7 @@ export default function ShareDialog({
                             wrapperClassName="w-[7.75rem]"
                             value={member.role}
                             disabled={busyId === member.id}
-                            aria-label={`Role for ${member.displayName}`}
+                            aria-label={`${t("Role for")} ${member.displayName}`}
                             onChange={(event) =>
                               void changeRole(
                                 member,
@@ -365,20 +373,22 @@ export default function ShareDialog({
                               )
                             }
                           >
-                            <option value="editor">Editor</option>
-                            <option value="viewer">Viewer</option>
+                            <option value="editor">{t("Editor")}</option>
+                            <option value="viewer">{t("Viewer")}</option>
                           </Select>
                           <button
                             type="button"
                             className="btn btn-soft !px-2.5 !text-danger"
                             disabled={busyId === member.id}
-                            aria-label={`Remove ${member.displayName} from the board`}
+                            aria-label={`${t("Remove")} ${member.displayName} ${t("from the board")}`}
                             onClick={() =>
                               setConfirm({ kind: "remove", member })
                             }
                           >
                             <UserMinus size={14} aria-hidden="true" />
-                            <span className="hidden sm:inline">Remove</span>
+                            <span className="hidden sm:inline">
+                              {t("Remove")}
+                            </span>
                           </button>
                         </span>
                       ) : (
@@ -393,16 +403,17 @@ export default function ShareDialog({
             )}
             {isOwner && (
               <p className="mt-2 text-xs leading-relaxed text-muted">
-                Viewers can view and comment but cannot edit cards. Role changes
-                and removals apply immediately, including to open windows.
+                {t(
+                  "Viewers can view and comment but cannot edit cards. Role changes and removals apply immediately, including to open windows.",
+                )}{" "}
               </p>
             )}
           </section>
 
           {isOwner && (
-            <section aria-label="Pending invitations">
+            <section aria-label={t("Pending invitations")}>
               <h3 className="mb-2 flex items-baseline justify-between text-sm font-bold text-ink">
-                Pending invitations
+                {t("Pending invitations")}{" "}
                 <span className="tnum text-xs font-semibold text-muted">
                   {invitations.length}
                 </span>
@@ -411,8 +422,9 @@ export default function ShareDialog({
                 <div className="skeleton h-12 rounded-xl" />
               ) : invitations.length === 0 ? (
                 <p className="rounded-xl bg-muted-surface px-3.5 py-3 text-sm text-muted ring-1 ring-line">
-                  No pending invitations. Create an invite link above and it
-                  will wait here until it is accepted, revoked or expires.
+                  {t(
+                    "No pending invitations. Create an invite link above and it will wait here until it is accepted, revoked or expires.",
+                  )}{" "}
                 </p>
               ) : (
                 <ul className="grid gap-1.5">
@@ -441,12 +453,12 @@ export default function ShareDialog({
                       <button
                         type="button"
                         className="btn btn-soft shrink-0 !px-2.5 !text-danger"
-                        aria-label={`Revoke invitation for ${invitation.email}`}
+                        aria-label={`${t("Revoke invitation for")} ${invitation.email}`}
                         onClick={() =>
                           setConfirm({ kind: "revoke", invitation })
                         }
                       >
-                        <X size={14} aria-hidden="true" /> Revoke
+                        <X size={14} aria-hidden="true" /> {t("Revoke")}{" "}
                       </button>
                     </li>
                   ))}
@@ -456,17 +468,18 @@ export default function ShareDialog({
           )}
 
           <section
-            aria-label="Ownership"
+            aria-label={t("Ownership")}
             className="rounded-2xl border border-line bg-muted-surface/60 p-3.5"
           >
             <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
-              <Crown size={15} /> Ownership
+              <Crown size={15} /> {t("Ownership")}{" "}
             </h3>
             {transfer ? (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
                 <span className="flex-1">
-                  Offered to{" "}
-                  <strong className="text-ink">{transfer.toName}</strong> until{" "}
+                  {t("Offered to")}{" "}
+                  <strong className="text-ink">{transfer.toName}</strong>{" "}
+                  {t("until")}{" "}
                   {new Date(transfer.expiresAt).toLocaleDateString()}.
                 </span>
                 {transfer.toUserId === currentUser.id && (
@@ -483,7 +496,7 @@ export default function ShareDialog({
                       void load();
                     }}
                   >
-                    Accept ownership
+                    {t("Accept ownership")}{" "}
                   </button>
                 )}
                 {(isOwner || transfer.toUserId === currentUser.id) && (
@@ -499,7 +512,7 @@ export default function ShareDialog({
                       onToast("Ownership offer cancelled.");
                     }}
                   >
-                    Cancel offer
+                    {t("Cancel offer")}{" "}
                   </button>
                 )}
               </div>
@@ -522,11 +535,11 @@ export default function ShareDialog({
               >
                 <Select
                   wrapperClassName="min-w-48 flex-1"
-                  aria-label="New owner"
+                  aria-label={t("New owner")}
                   value={transferTarget}
                   onChange={(event) => setTransferTarget(event.target.value)}
                 >
-                  <option value="">Choose a member…</option>
+                  <option value="">{t("Choose a member…")}</option>
                   {members
                     .filter((member) => member.role !== "owner")
                     .map((member) => (
@@ -540,16 +553,17 @@ export default function ShareDialog({
                   className="btn btn-soft"
                   disabled={!transferTarget}
                 >
-                  Transfer ownership
+                  {t("Transfer ownership")}{" "}
                 </button>
                 <p className="w-full text-xs text-muted">
-                  You stay owner until they accept. The demo account cannot
-                  transfer or receive ownership.
+                  {t(
+                    "You stay owner until they accept. The demo account cannot transfer or receive ownership.",
+                  )}{" "}
                 </p>
               </form>
             ) : (
               <p className="mt-1 text-sm text-muted">
-                Only the owner can offer ownership.
+                {t("Only the owner can offer ownership.")}{" "}
               </p>
             )}
           </section>
@@ -565,7 +579,7 @@ export default function ShareDialog({
                 className="btn btn-soft !min-h-8 !px-2.5 text-xs"
                 onClick={() => void load()}
               >
-                Retry
+                {t("Retry")}{" "}
               </button>
             </div>
           )}
@@ -573,15 +587,16 @@ export default function ShareDialog({
           {!isOwner && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
               <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-muted">
-                Leaving removes your access immediately. Cards assigned to you
-                become unassigned; your comments and history stay.
+                {t(
+                  "Leaving removes your access immediately. Cards assigned to you become unassigned; your comments and history stay.",
+                )}{" "}
               </p>
               <button
                 type="button"
                 className="btn btn-soft shrink-0 !text-danger"
                 onClick={() => setConfirm({ kind: "leave" })}
               >
-                <LogOut size={14} aria-hidden="true" /> Leave board
+                <LogOut size={14} aria-hidden="true" /> {t("Leave board")}{" "}
               </button>
             </div>
           )}
@@ -594,8 +609,8 @@ export default function ShareDialog({
           confirm?.kind === "remove"
             ? `Remove ${confirm.member.displayName}?`
             : confirm?.kind === "revoke"
-              ? "Revoke this invitation?"
-              : "Leave this board?"
+              ? t("Revoke this invitation?")
+              : t("Leave this board?")
         }
         message={
           confirm?.kind === "remove"
@@ -608,7 +623,7 @@ export default function ShareDialog({
           confirm?.kind === "remove"
             ? "Remove member"
             : confirm?.kind === "revoke"
-              ? "Revoke invitation"
+              ? t("Revoke invitation")
               : "Leave board"
         }
         onCancel={() => setConfirm(null)}

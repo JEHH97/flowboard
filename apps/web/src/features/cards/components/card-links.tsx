@@ -52,7 +52,7 @@ export default function CardLinks({
             {!readOnly && (
               <button
                 className="icon-btn"
-                aria-label="Delete link"
+                aria-label={t("Delete link")}
                 onClick={() =>
                   void request(
                     `/boards/${boardId}/cards/${cardId}/links/${link.id}`,
@@ -91,14 +91,14 @@ export default function CardLinks({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://…"
-            aria-label="Link URL"
+            aria-label={t("Link URL")}
           />
           <input
             className="input"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={t("Title (optional)")}
-            aria-label="Link title"
+            aria-label={t("Link title")}
           />
           <button className="btn btn-soft" type="submit">
             {t("Add")}

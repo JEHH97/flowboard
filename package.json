@@ -11,7 +11,7 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "npm run scan && npm run check:boundaries && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "check": "npm run scan && npm run check:boundaries && npm run check:i18n && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
     "scan": "node scripts/scan-forbidden.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -27,7 +27,8 @@
     "typecheck:prod": "tsc -b packages/shared apps/api apps/web",
     "test:unit": "vitest run tests/api/unit tests/web/unit tests/shared/unit",
     "test:integration": "vitest run tests/api/integration",
-    "check:boundaries": "node scripts/check-boundaries.mjs"
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

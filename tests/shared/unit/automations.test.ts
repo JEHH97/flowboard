@@ -184,6 +184,19 @@ describe("describeAutomation", () => {
     ).toBe("When a checklist is completed, add the Urgent label.");
   });
 
+  it("renders the rule in Spanish", () => {
+    expect(describeAutomation(moveRule, names, "es")).toBe(
+      "Cuando se complete una lista de verificación y está en In progress, muévela al final de In review.",
+    );
+    expect(
+      describeAutomation(
+        moveRule,
+        { columns: new Map(), labels: new Map(), members: new Map() },
+        "es",
+      ),
+    ).toContain("una columna ausente");
+  });
+
   it("falls back plainly when a referenced name is gone", () => {
     expect(
       describeAutomation(moveRule, {

@@ -70,11 +70,13 @@ export function CardDescriptionSection({
     <section aria-label={t("Description")} className="grid gap-4">
       <h3 className="eyebrow">{t("Description")}</h3>
       <label className="field-label">
-        <span className="sr-only">Description</span>
+        <span className="sr-only">{t("Description")}</span>
         <textarea
           className="input resize-y"
-          aria-label="Card description"
-          placeholder={readOnly ? "No description." : "Add a description…"}
+          aria-label={t("Card description")}
+          placeholder={
+            readOnly ? t("No description.") : t("Add a description…")
+          }
           value={description}
           onChange={(event) => onDescriptionChange(event.target.value)}
           maxLength={4000}
@@ -85,7 +87,7 @@ export function CardDescriptionSection({
       {description.trim() && (
         <div
           className="rounded-xl bg-muted-surface/60 p-3"
-          aria-label="Description preview"
+          aria-label={t("Description preview")}
         >
           <Markdown text={description} />
         </div>
@@ -95,7 +97,7 @@ export function CardDescriptionSection({
           {t("Assignee")}
           <Select
             wrapperClassName="w-full"
-            aria-label="Assignee"
+            aria-label={t("Assignee")}
             value={assigneeId}
             onChange={(event) => onAssigneeChange(event.target.value)}
             disabled={readOnly || saving}
@@ -139,7 +141,7 @@ export function CardDescriptionSection({
         <label className="field-label">
           {t("Due date")}
           <input
-            aria-label="Due date"
+            aria-label={t("Due date")}
             className="input"
             type="date"
             value={dueDate}
@@ -170,13 +172,13 @@ export function CardDescriptionSection({
             </label>
           ))}
           {labels.length === 0 && (
-            <span className="text-sm text-muted">No labels yet</span>
+            <span className="text-sm text-muted">{t("No labels yet")}</span>
           )}
         </div>
         {!readOnly && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="new-label-name">
-              New label name
+              {t("New label name")}{" "}
             </label>
             <input
               id="new-label-name"
@@ -189,16 +191,16 @@ export function CardDescriptionSection({
                   onCreateLabel();
                 }
               }}
-              placeholder="Create a label"
+              placeholder={t("Create a label")}
               maxLength={32}
             />
             <label className="sr-only" htmlFor="new-label-color">
-              New label color
+              {t("New label color")}{" "}
             </label>
             <input
               id="new-label-color"
               type="color"
-              aria-label="New label color"
+              aria-label={t("New label color")}
               value={newColor}
               onChange={(event) => onNewColorChange(event.target.value)}
             />
@@ -208,7 +210,7 @@ export function CardDescriptionSection({
               disabled={!newLabel.trim() || creatingLabel}
               onClick={onCreateLabel}
             >
-              {creatingLabel ? "Adding…" : "Create label"}
+              {creatingLabel ? t("Adding…") : t("Create label")}
             </button>
           </div>
         )}
@@ -236,10 +238,14 @@ export function CardActivitySection({
   liveActivity: ActivityEntry[];
   open: boolean;
 }) {
+  const { t } = useI18n();
   const feed = useActivityFeed(boardId, cardId, liveActivity, open);
   return (
-    <section aria-label="Card activity" className="border-t border-line pt-5">
-      <h3 className="eyebrow mb-3">Activity</h3>
+    <section
+      aria-label={t("Card activity")}
+      className="border-t border-line pt-5"
+    >
+      <h3 className="eyebrow mb-3">{t("Activity")}</h3>
       <div className="scrollbar-thin max-h-48 overflow-y-auto pr-1">
         <ActivityFeedBody feed={feed} filtered compact />
       </div>

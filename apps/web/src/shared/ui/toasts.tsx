@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../lib/i18n";
 import { CheckCircle2, X } from "lucide-react";
 import type { Toast } from "../lib/board-types";
 
@@ -10,6 +11,7 @@ export default function Toasts({
   toasts: Toast[];
   onDismiss: (id: number) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
@@ -44,7 +46,7 @@ export default function Toasts({
           <button
             type="button"
             className="icon-btn h-7 w-7 shrink-0"
-            aria-label="Dismiss notification"
+            aria-label={t("Dismiss notification")}
             onClick={() => onDismiss(toast.id)}
           >
             <X size={14} aria-hidden="true" />
@@ -56,8 +58,12 @@ export default function Toasts({
 }
 
 export function BoardSkeleton() {
+  const { t } = useI18n();
   return (
-    <div className="flex min-h-screen bg-bg" aria-label="Loading your board">
+    <div
+      className="flex min-h-screen bg-bg"
+      aria-label={t("Loading your board")}
+    >
       <div className="hidden w-64 shrink-0 border-r border-line bg-surface p-5 md:block">
         <div className="skeleton h-9 w-36" />
         <div className="skeleton mt-10 h-4 w-24" />

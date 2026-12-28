@@ -212,3 +212,37 @@ describe("member management activity", () => {
     expect(revoked.detail).toBe("for an editor invitation");
   });
 });
+
+describe("describeActivity in Spanish", () => {
+  it("renders leads, details and relative time in Spanish", () => {
+    expect(describeActivity(entry({}), "es")).toEqual({
+      actor: "Maya Chen",
+      lead: "creó la tarjeta",
+      subject: "Ship it",
+      detail: "en Ready",
+    });
+    expect(
+      describeActivity(
+        entry({
+          action: "card.moved",
+          metadata: {
+            title: "Ship it",
+            fromColumnName: "Ready",
+            toColumnName: "QA",
+          },
+        }),
+        "es",
+      ).detail,
+    ).toBe("de Ready a QA");
+    expect(describeActivity(entry({ actorName: null }), "es").actor).toBe(
+      "Alguien",
+    );
+    expect(
+      formatRelativeTime(
+        "2026-12-25T11:00:00.000Z",
+        new Date("2026-12-25T12:00:00.000Z"),
+        "es",
+      ),
+    ).toBe("hace 1 h");
+  });
+});

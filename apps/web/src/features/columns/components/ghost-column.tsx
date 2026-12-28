@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
@@ -13,6 +14,7 @@ export default function GhostColumn({
 }: {
   onCreate: (name: string) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [composing, setComposing] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,14 +45,14 @@ export default function GhostColumn({
       <button
         type="button"
         onClick={() => setComposing(true)}
-        aria-label="Add a new column"
+        aria-label={t("Add a new column")}
         className="group grid h-28 w-[19rem] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-line-strong bg-surface/40 text-sm font-semibold text-muted transition duration-300 hover:-translate-y-0.5 hover:border-accent hover:bg-accent-soft/50 hover:text-accent-strong"
       >
         <span className="flex items-center gap-2">
           <span className="grid h-7 w-7 place-items-center rounded-full bg-surface ring-1 ring-line transition group-hover:scale-110 group-hover:ring-accent">
             <Plus size={15} aria-hidden="true" />
           </span>
-          Add column
+          {t("Add column")}{" "}
         </span>
       </button>
     );
@@ -64,7 +66,7 @@ export default function GhostColumn({
       }}
     >
       <label className="field-label">
-        Column name
+        {t("Column name")}{" "}
         <input
           ref={inputRef}
           className="input"
@@ -90,12 +92,12 @@ export default function GhostColumn({
           className="btn btn-primary !px-3.5 !py-2"
           disabled={busy || !name.trim()}
         >
-          {busy ? "Adding…" : "Add column"}
+          {busy ? t("Adding…") : t("Add column")}
         </button>
         <button
           type="button"
           className="icon-btn"
-          aria-label="Cancel new column"
+          aria-label={t("Cancel new column")}
           onClick={() => {
             setComposing(false);
             setName("");

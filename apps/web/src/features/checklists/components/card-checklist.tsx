@@ -86,6 +86,7 @@ function ChecklistRow({
   onDelete: (item: ChecklistItemRecord) => void;
   onMoveBy: (item: ChecklistItemRecord, delta: number) => void;
 }) {
+  const { t } = useI18n();
   const {
     attributes,
     listeners,
@@ -116,7 +117,7 @@ function ChecklistRow({
         <button
           type="button"
           className="icon-btn h-7 w-6 shrink-0 cursor-grab touch-none text-muted opacity-60 transition group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing sm:opacity-35"
-          aria-label={`Reorder checklist item: ${item.title}. Drag, or use arrow keys to move it.`}
+          aria-label={`${t("Reorder checklist item:")} ${item.title} ${t(". Drag, or use arrow keys to move it.")}`}
           disabled={isTemp(item)}
           {...attributes}
           {...listeners}
@@ -153,7 +154,7 @@ function ChecklistRow({
         <input
           ref={editRef}
           className="input min-w-0 flex-1 !h-9"
-          aria-label={`Rename checklist item: ${item.title}`}
+          aria-label={`${t("Rename checklist item:")} ${item.title}`}
           value={editDraft}
           maxLength={CHECKLIST_TITLE_MAX_LENGTH}
           onChange={(event) => onEditDraftChange(event.target.value)}
@@ -185,11 +186,11 @@ function ChecklistRow({
         <button
           type="button"
           className="min-w-0 flex-1 rounded-lg px-1.5 py-1 text-left text-sm break-words text-ink transition hover:bg-raised"
-          aria-label={`Rename checklist item: ${item.title}`}
+          aria-label={`${t("Rename checklist item:")} ${item.title}`}
           title={
             item.done && item.doneByName
-              ? `Completed by ${item.doneByName} — click to rename`
-              : "Click to rename"
+              ? `${t("Completed by")} ${item.doneByName} — ${t("click to rename")}`
+              : t("Click to rename")
           }
           disabled={isTemp(item)}
           onClick={() => onStartRename(item)}
@@ -205,7 +206,7 @@ function ChecklistRow({
             name={item.doneByName}
             seed={item.doneBy}
             size="sm"
-            title={`Completed by ${item.doneByName}`}
+            title={`${t("Completed by")} ${item.doneByName}`}
           />
         </span>
       )}
@@ -213,7 +214,7 @@ function ChecklistRow({
         <button
           type="button"
           className="icon-btn h-7 w-7 shrink-0 text-muted opacity-60 transition group-hover:opacity-100 hover:!bg-danger-soft hover:!text-danger focus-visible:opacity-100 sm:opacity-35"
-          aria-label={`Delete checklist item: ${item.title}`}
+          aria-label={`${t("Delete checklist item:")} ${item.title}`}
           disabled={isTemp(item)}
           onClick={() => onDelete(item)}
         >
@@ -307,7 +308,7 @@ export default function CardChecklistSection({
     } catch {
       if (seq !== requestSeq.current) return;
       setLoadError(
-        "Could not load the checklist. Check your connection and retry.",
+        t("Could not load the checklist. Check your connection and retry."),
       );
     } finally {
       if (seq === requestSeq.current) setLoading(false);
@@ -372,7 +373,7 @@ export default function CardChecklistSection({
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setActionError(
-          "This checklist changed elsewhere — refreshed to the latest.",
+          t("This checklist changed elsewhere — refreshed to the latest."),
         );
         await load();
       } else {
@@ -400,7 +401,7 @@ export default function CardChecklistSection({
       items.map((entry) =>
         entry.id === item.id ? { ...entry, done: !entry.done } : entry,
       ),
-      "Could not update the checklist item",
+      t("Could not update the checklist item"),
     );
   }
 
@@ -438,7 +439,7 @@ export default function CardChecklistSection({
       } catch (error) {
         setItems((current) => current.filter((entry) => entry.id !== temp.id));
         setActionError(
-          error instanceof Error ? error.message : "Could not add the item",
+          error instanceof Error ? error.message : t("Could not add the item"),
         );
       }
     });
@@ -469,7 +470,7 @@ export default function CardChecklistSection({
       items.map((entry) =>
         entry.id === item.id ? { ...entry, title } : entry,
       ),
-      "Could not rename the checklist item",
+      t("Could not rename the checklist item"),
     );
   }
 
@@ -483,7 +484,7 @@ export default function CardChecklistSection({
           method: "DELETE",
         }),
       items.filter((entry) => entry.id !== item.id),
-      "Could not delete the checklist item",
+      t("Could not delete the checklist item"),
     );
   }
 
@@ -507,7 +508,7 @@ export default function CardChecklistSection({
           }),
         }),
       reordered,
-      "Could not reorder the checklist",
+      t("Could not reorder the checklist"),
     );
   }
 
@@ -559,9 +560,12 @@ export default function CardChecklistSection({
   const full = progress.total >= CHECKLIST_MAX_ITEMS;
 
   return (
-    <section aria-label="Card checklist" className="border-t border-line pt-5">
+    <section
+      aria-label={t("Card checklist")}
+      className="border-t border-line pt-5"
+    >
       <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <h3 className="eyebrow">Checklist</h3>
+        <h3 className="eyebrow">{t("Checklist")}</h3>
         {loaded && progress.total > 0 && (
           <>
             <span className="tnum text-xs font-semibold text-muted">
@@ -571,14 +575,14 @@ export default function CardChecklistSection({
             {progress.complete && (
               <span className="checklist-complete-badge inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent-strong">
                 <CheckCircle2 size={12} aria-hidden="true" />
-                All done
+                {t("All done")}{" "}
               </span>
             )}
           </>
         )}
         {loaded && progress.total >= CHECKLIST_MAX_ITEMS - 5 && (
           <span className="tnum text-xs text-muted">
-            {progress.total}/{CHECKLIST_MAX_ITEMS} max
+            {progress.total}/{CHECKLIST_MAX_ITEMS} {t("max")}{" "}
           </span>
         )}
         <button
@@ -614,7 +618,7 @@ export default function CardChecklistSection({
         <div
           className="mb-3 h-1.5 overflow-hidden rounded-full bg-muted-surface"
           role="progressbar"
-          aria-label={`Checklist progress: ${progress.done} of ${progress.total} done`}
+          aria-label={`${t("Checklist progress:")} ${progress.done} of ${progress.total} done`}
           aria-valuemin={0}
           aria-valuemax={progress.total}
           aria-valuenow={progress.done}
@@ -627,7 +631,7 @@ export default function CardChecklistSection({
       )}
 
       {loading && !loaded ? (
-        <div className="grid gap-2 py-1" aria-label="Loading checklist">
+        <div className="grid gap-2 py-1" aria-label={t("Loading checklist")}>
           {[0, 1, 2].map((index) => (
             <div key={index} className="flex items-center gap-2.5 px-1.5">
               <span className="skeleton h-5 w-5 shrink-0 !rounded-md" />
@@ -648,7 +652,7 @@ export default function CardChecklistSection({
             className="btn btn-soft mt-4"
             onClick={() => void load()}
           >
-            Retry
+            {t("Retry")}{" "}
           </button>
         </div>
       ) : items.length === 0 ? (
@@ -657,12 +661,14 @@ export default function CardChecklistSection({
             <ListChecks size={20} aria-hidden="true" />
           </span>
           <p className="font-display text-[0.9375rem] font-bold text-ink">
-            No checklist yet
+            {t("No checklist yet")}{" "}
           </p>
           <p className="mt-1 max-w-72 text-sm leading-relaxed text-muted">
             {readOnly
-              ? "This card has no checklist items."
-              : "Break this card into steps — add the first item below and tick them off as you go."}
+              ? t("This card has no checklist items.")
+              : t(
+                  "Break this card into steps — add the first item below and tick them off as you go.",
+                )}
           </p>
         </div>
       ) : (
@@ -675,7 +681,7 @@ export default function CardChecklistSection({
             items={items.map((item) => item.id)}
             strategy={verticalListSortingStrategy}
           >
-            <ul className="grid gap-0.5" aria-label="Checklist items">
+            <ul className="grid gap-0.5" aria-label={t("Checklist items")}>
               {items.map((item, index) => (
                 <>
                   {(index === 0 ||
@@ -687,7 +693,7 @@ export default function CardChecklistSection({
                       >
                         <span>
                           {groups.find((g) => g.id === item.checklistId)
-                            ?.title ?? "Checklist"}
+                            ?.title ?? t("Checklist")}
                         </span>
                         {!readOnly && item.checklistId && (
                           <button
@@ -701,7 +707,7 @@ export default function CardChecklistSection({
                               await load();
                             }}
                           >
-                            Delete checklist
+                            {t("Delete checklist")}{" "}
                           </button>
                         )}
                       </li>
@@ -754,11 +760,11 @@ export default function CardChecklistSection({
           {groups.length > 0 && (
             <select
               className="input w-44"
-              aria-label="Checklist for new item"
+              aria-label={t("Checklist for new item")}
               value={targetGroup}
               onChange={(e) => setTargetGroup(e.target.value)}
             >
-              <option value="">{groups[0]?.title ?? "Checklist"}</option>
+              <option value="">{groups[0]?.title ?? t("Checklist")}</option>
               {groups.slice(1).map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.title}
@@ -768,7 +774,7 @@ export default function CardChecklistSection({
           )}
           <input
             className="input min-w-36 flex-1"
-            placeholder="New checklist name"
+            placeholder={t("New checklist name")}
             value={newGroup}
             onChange={(e) => setNewGroup(e.target.value)}
           />
@@ -789,7 +795,7 @@ export default function CardChecklistSection({
               setNewGroup("");
             }}
           >
-            Add checklist
+            {t("Add checklist")}{" "}
           </button>
         </div>
       )}
@@ -804,7 +810,7 @@ export default function CardChecklistSection({
             <input
               ref={addInputRef}
               className="input !pl-9"
-              aria-label="Add a checklist item"
+              aria-label={t("Add a checklist item")}
               placeholder={
                 full
                   ? `Checklist full (${CHECKLIST_MAX_ITEMS} items max)`
@@ -839,7 +845,7 @@ export default function CardChecklistSection({
                     setActionError(
                       error instanceof ApiError
                         ? error.message
-                        : "Could not add items",
+                        : t("Could not add items"),
                     ),
                   );
               }}
@@ -861,7 +867,7 @@ export default function CardChecklistSection({
             disabled={!draft.trim() || full || !loaded}
             onClick={add}
           >
-            Add
+            {t("Add")}{" "}
           </button>
         </div>
       )}
@@ -870,7 +876,8 @@ export default function CardChecklistSection({
           className="tnum mt-1.5 text-right text-xs text-muted"
           aria-live="polite"
         >
-          {CHECKLIST_TITLE_MAX_LENGTH - draft.trim().length} characters left
+          {CHECKLIST_TITLE_MAX_LENGTH - draft.trim().length}{" "}
+          {t("characters left")}{" "}
         </p>
       )}
     </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import {
   useCallback,
   useEffect,
@@ -106,6 +107,7 @@ function MentionTextarea({
   autoFocus?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const listboxId = useId();
   const [mention, setMention] = useState<MentionState | null>(null);
@@ -215,7 +217,7 @@ function MentionTextarea({
         <ul
           id={listboxId}
           role="listbox"
-          aria-label="Mention a board member"
+          aria-label={t("Mention a board member")}
           className="animate-pop-in absolute right-0 bottom-full left-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-raised p-1.5 shadow-pop"
         >
           {options.map((member, index) => (
@@ -305,6 +307,7 @@ export default function CardCommentsSection({
   enabled: boolean;
   onCommentCount: (cardId: string, count: number) => void;
 }) {
+  const { t, locale } = useI18n();
   const [fetched, setFetched] = useState<CommentRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -348,7 +351,9 @@ export default function CardCommentsSection({
       setTotal(page.total);
     } catch {
       if (seq !== requestSeq.current) return;
-      setLoadError("Could not load comments. Check your connection and retry.");
+      setLoadError(
+        t("Could not load comments. Check your connection and retry."),
+      );
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -398,7 +403,7 @@ export default function CardCommentsSection({
       setNextCursor(page.nextCursor);
       setTotal(page.total);
     } catch {
-      setLoadError("Could not load earlier comments. Retry in a moment.");
+      setLoadError(t("Could not load earlier comments. Retry in a moment."));
     } finally {
       setLoadingEarlier(false);
     }
@@ -439,7 +444,9 @@ export default function CardCommentsSection({
       });
     } catch (error) {
       setSendError(
-        error instanceof Error ? error.message : "Could not post the comment",
+        error instanceof Error
+          ? error.message
+          : t("Could not post the comment"),
       );
     } finally {
       setSending(false);
@@ -479,7 +486,9 @@ export default function CardCommentsSection({
       setEditingId(null);
     } catch (error) {
       setEditError(
-        error instanceof Error ? error.message : "Could not save the comment",
+        error instanceof Error
+          ? error.message
+          : t("Could not save the comment"),
       );
     } finally {
       setEditSaving(false);
@@ -505,7 +514,9 @@ export default function CardCommentsSection({
       if (editingId === comment.id) setEditingId(null);
     } catch (error) {
       setDeleteError(
-        error instanceof Error ? error.message : "Could not delete the comment",
+        error instanceof Error
+          ? error.message
+          : t("Could not delete the comment"),
       );
     } finally {
       setDeletingId(null);
@@ -513,16 +524,19 @@ export default function CardCommentsSection({
   }
 
   return (
-    <section aria-label="Card comments" className="border-t border-line pt-5">
+    <section
+      aria-label={t("Card comments")}
+      className="border-t border-line pt-5"
+    >
       <div className="mb-4 flex items-baseline gap-2">
-        <h3 className="eyebrow">Comments</h3>
+        <h3 className="eyebrow">{t("Comments")}</h3>
         {!loading && !loadError && total !== null && (
           <span className="tnum text-xs font-semibold text-muted">{total}</span>
         )}
       </div>
 
       {loading && comments.length === 0 ? (
-        <div className="grid gap-4 py-1" aria-label="Loading comments">
+        <div className="grid gap-4 py-1" aria-label={t("Loading comments")}>
           {[0, 1].map((index) => (
             <div key={index} className="flex items-start gap-3">
               <span className="skeleton h-8 w-8 shrink-0 !rounded-full" />
@@ -543,7 +557,7 @@ export default function CardCommentsSection({
             className="btn btn-soft mt-4"
             onClick={() => void load()}
           >
-            Retry
+            {t("Retry")}{" "}
           </button>
         </div>
       ) : comments.length === 0 ? (
@@ -552,10 +566,12 @@ export default function CardCommentsSection({
             <MessageSquare size={20} aria-hidden="true" />
           </span>
           <p className="font-display text-[0.9375rem] font-bold text-ink">
-            No comments yet
+            {t("No comments yet")}{" "}
           </p>
           <p className="mt-1 max-w-64 text-sm leading-relaxed text-muted">
-            Start the conversation — mention a teammate with @ to loop them in.
+            {t(
+              "Start the conversation — mention a teammate with @ to loop them in.",
+            )}{" "}
           </p>
         </div>
       ) : (
@@ -568,11 +584,11 @@ export default function CardCommentsSection({
               onClick={() => void loadEarlier()}
             >
               {loadingEarlier
-                ? "Loading earlier comments…"
-                : "Load earlier comments"}
+                ? t("Loading earlier comments…")
+                : t("Load earlier comments")}
             </button>
           )}
-          <ol className="grid gap-4" aria-label="Comments">
+          <ol className="grid gap-4" aria-label={t("Comments")}>
             {comments.map((comment) => {
               const isAuthor = currentUser?.id === comment.authorId;
               const canDelete = isAuthor || boardRole === "owner";
@@ -596,14 +612,18 @@ export default function CardCommentsSection({
                         className="tnum text-xs text-muted"
                         title={new Date(comment.createdAt).toLocaleString()}
                       >
-                        {formatRelativeTime(comment.createdAt)}
+                        {formatRelativeTime(
+                          comment.createdAt,
+                          new Date(),
+                          locale,
+                        )}
                       </span>
                       {comment.editedAt && (
                         <span
                           className="text-xs text-muted italic"
-                          title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}
+                          title={`${t("Edited")} ${new Date(comment.editedAt).toLocaleString()}`}
                         >
-                          edited
+                          {t("edited")}{" "}
                         </span>
                       )}
                     </p>
@@ -619,8 +639,8 @@ export default function CardCommentsSection({
                           }
                           onSubmitShortcut={() => void saveEdit(comment)}
                           members={members}
-                          ariaLabel="Edit comment"
-                          placeholder="Edit your comment…"
+                          ariaLabel={t("Edit comment")}
+                          placeholder={t("Edit your comment…")}
                           rows={3}
                           autoFocus
                           disabled={editSaving}
@@ -642,7 +662,7 @@ export default function CardCommentsSection({
                               disabled={editSaving}
                               onClick={() => setEditingId(null)}
                             >
-                              Cancel
+                              {t("Cancel")}{" "}
                             </button>
                             <button
                               type="button"
@@ -654,7 +674,7 @@ export default function CardCommentsSection({
                               }
                               onClick={() => void saveEdit(comment)}
                             >
-                              {editSaving ? "Saving…" : "Save comment"}
+                              {editSaving ? t("Saving…") : t("Save comment")}
                             </button>
                           </span>
                         </div>
@@ -668,7 +688,7 @@ export default function CardCommentsSection({
                           (confirming ? (
                             <div className="animate-pop-in mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-danger-soft px-3 py-2">
                               <p className="text-sm font-medium text-danger">
-                                Delete this comment?
+                                {t("Delete this comment?")}{" "}
                               </p>
                               <span className="ml-auto flex gap-2">
                                 <button
@@ -677,7 +697,7 @@ export default function CardCommentsSection({
                                   disabled={deletingId === comment.id}
                                   onClick={() => setConfirmDeleteId(null)}
                                 >
-                                  Keep it
+                                  {t("Keep it")}{" "}
                                 </button>
                                 <button
                                   type="button"
@@ -687,8 +707,8 @@ export default function CardCommentsSection({
                                   onClick={() => void remove(comment)}
                                 >
                                   {deletingId === comment.id
-                                    ? "Deleting…"
-                                    : "Delete comment"}
+                                    ? t("Deleting…")
+                                    : t("Delete comment")}
                                 </button>
                               </span>
                             </div>
@@ -698,23 +718,25 @@ export default function CardCommentsSection({
                                 <button
                                   type="button"
                                   className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-hover hover:text-ink"
-                                  aria-label={`Edit comment by ${comment.authorName}`}
+                                  aria-label={`${t("Edit comment by")} ${comment.authorName}`}
                                   onClick={() => startEdit(comment)}
                                 >
-                                  <Pencil size={12} aria-hidden="true" /> Edit
+                                  <Pencil size={12} aria-hidden="true" />{" "}
+                                  {t("Edit")}{" "}
                                 </button>
                               )}
                               {canDelete && (
                                 <button
                                   type="button"
                                   className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-muted transition hover:bg-danger-soft hover:text-danger"
-                                  aria-label={`Delete comment by ${comment.authorName}`}
+                                  aria-label={`${t("Delete comment by")} ${comment.authorName}`}
                                   onClick={() => {
                                     setDeleteError("");
                                     setConfirmDeleteId(comment.id);
                                   }}
                                 >
-                                  <Trash2 size={12} aria-hidden="true" /> Delete
+                                  <Trash2 size={12} aria-hidden="true" />{" "}
+                                  {t("Delete")}{" "}
                                 </button>
                               )}
                             </div>
@@ -757,8 +779,8 @@ export default function CardCommentsSection({
             }
             onSubmitShortcut={() => void send()}
             members={members}
-            ariaLabel="Write a comment"
-            placeholder="Write a comment… use @ to mention a teammate"
+            ariaLabel={t("Write a comment")}
+            placeholder={t("Write a comment… use @ to mention a teammate")}
             rows={2}
             disabled={sending}
           />
@@ -783,7 +805,7 @@ export default function CardCommentsSection({
               onClick={() => void send()}
             >
               <SendHorizontal size={14} aria-hidden="true" />
-              {sending ? "Posting…" : "Comment"}
+              {sending ? t("Posting…") : t("Comment")}
             </button>
           </div>
         </div>

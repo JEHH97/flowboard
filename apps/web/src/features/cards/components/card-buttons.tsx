@@ -1,4 +1,5 @@
 "use client";
+import { useI18n } from "../../../shared/lib/i18n";
 import { useEffect, useState } from "react";
 import { Zap } from "lucide-react";
 import { request } from "../../../shared/lib/board-api";
@@ -17,6 +18,7 @@ export default function CardButtons({
   readOnly: boolean;
   onChanged?: () => void;
 }) {
+  const { t } = useI18n();
   const [buttons, setButtons] = useState<Button[]>([]);
   useEffect(() => {
     void request<{ items: Button[] }>(`/boards/${boardId}/card-buttons`)
@@ -25,7 +27,7 @@ export default function CardButtons({
   }, [boardId]);
   if (!buttons.length || readOnly) return null;
   return (
-    <div className="flex flex-wrap gap-2" aria-label="Card buttons">
+    <div className="flex flex-wrap gap-2" aria-label={t("Card buttons")}>
       {buttons.map((button) => (
         <button
           key={button.id}

@@ -45,7 +45,7 @@ export default function CollaborationPanel({
       setTasks(taskPage.items);
     } catch (loadError) {
       setError(
-        loadError instanceof Error ? loadError.message : "Could not load",
+        loadError instanceof Error ? loadError.message : t("Could not load"),
       );
     } finally {
       setLoading(false);
@@ -127,7 +127,7 @@ export default function CollaborationPanel({
           </div>
         )}
         <div className="scrollbar-thin flex-1 overflow-y-auto p-4">
-          {loading && <p className="p-4 text-sm text-muted">Loading…</p>}
+          {loading && <p className="p-4 text-sm text-muted">{t("Loading…")}</p>}
           {error && (
             <p
               className="rounded-xl bg-danger-soft p-3 text-sm text-danger"
@@ -181,7 +181,7 @@ export default function CollaborationPanel({
                   {!item.readAt && (
                     <span
                       className="mt-1 h-2 w-2 rounded-full bg-accent"
-                      aria-label="Unread"
+                      aria-label={t("Unread")}
                     />
                   )}
                 </span>
@@ -393,7 +393,9 @@ export function CommandPalette({
             </button>
           ))}
           {!filtered.length && (
-            <p className="p-4 text-center text-sm text-muted">No commands</p>
+            <p className="p-4 text-center text-sm text-muted">
+              {t("No commands")}
+            </p>
           )}
         </div>
       </div>

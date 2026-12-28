@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -19,6 +20,7 @@ export function Dialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -51,7 +53,7 @@ export function Dialog({
           <button
             type="button"
             className="icon-btn"
-            aria-label={`Close ${title}`}
+            aria-label={`${t("Close")} ${title}`}
             onClick={onClose}
           >
             <X size={18} aria-hidden="true" />
@@ -81,6 +83,7 @@ export function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -93,7 +96,7 @@ export function ConfirmDialog({
     <Dialog
       open={open}
       title={title}
-      eyebrow="Are you sure?"
+      eyebrow={t("Are you sure?")}
       onClose={onCancel}
     >
       <p className="text-sm leading-relaxed text-muted">{message}</p>
@@ -110,7 +113,7 @@ export function ConfirmDialog({
           disabled={busy}
           onClick={onCancel}
         >
-          Cancel
+          {t("Cancel")}{" "}
         </button>
         <button
           type="button"
@@ -124,14 +127,14 @@ export function ConfirmDialog({
               await onConfirm();
             } catch (err) {
               setError(
-                err instanceof Error ? err.message : "Something went wrong",
+                err instanceof Error ? err.message : t("Something went wrong"),
               );
             } finally {
               setBusy(false);
             }
           }}
         >
-          {busy ? "Working…" : confirmLabel}
+          {busy ? t("Working…") : confirmLabel}
         </button>
       </div>
     </Dialog>
@@ -157,6 +160,7 @@ export function TextDialog({
   onCancel: () => void;
   onSubmit: (value: string) => Promise<void> | void;
 }) {
+  const { t } = useI18n();
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -179,7 +183,7 @@ export function TextDialog({
             await onSubmit(value.trim());
           } catch (err) {
             setError(
-              err instanceof Error ? err.message : "Something went wrong",
+              err instanceof Error ? err.message : t("Something went wrong"),
             );
           } finally {
             setBusy(false);
@@ -204,14 +208,14 @@ export function TextDialog({
         )}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-soft" onClick={onCancel}>
-            Cancel
+            {t("Cancel")}{" "}
           </button>
           <button
             type="submit"
             className="btn btn-primary"
             disabled={busy || !value.trim()}
           >
-            {busy ? "Saving…" : submitLabel}
+            {busy ? t("Saving…") : submitLabel}
           </button>
         </div>
       </form>

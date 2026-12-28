@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useState } from "react";
 import { ArrowRight, Moon, Play, Sun } from "lucide-react";
 import Logo from "../../../shared/ui/logo";
@@ -22,6 +23,7 @@ export default function AuthScreen({
   ) => Promise<User>;
   onDemo: () => Promise<User>;
 }) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -36,7 +38,7 @@ export default function AuthScreen({
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : t("Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -55,7 +57,7 @@ export default function AuthScreen({
       <button
         type="button"
         className="icon-btn absolute top-5 right-5 bg-surface shadow-card ring-1 ring-line"
-        aria-label="Toggle color theme"
+        aria-label={t("Toggle color theme")}
         onClick={onToggleTheme}
       >
         {dark ? <Sun size={17} /> : <Moon size={17} />}
@@ -63,19 +65,21 @@ export default function AuthScreen({
       <section className="animate-pop-in relative w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
         <div className="mb-7">
           <Logo size={40} wordmarkClassName="text-[1.375rem]" />
-          <p className="eyebrow mt-6">A calmer way to collaborate</p>
+          <p className="eyebrow mt-6">{t("A calmer way to collaborate")}</p>
           <h1 className="font-display mt-1.5 text-[1.75rem] leading-[1.12] font-bold tracking-[-0.03em] text-ink">
-            Make work flow.
+            {t("Make work flow.")}{" "}
           </h1>
         </div>
         <p className="mb-6 text-sm leading-relaxed text-muted">
-          Bring your team, tasks, and momentum into one shared space.
+          {t(
+            "Bring your team, tasks, and momentum into one shared space.",
+          )}{" "}
         </p>
 
         <div
           className="mb-6 grid grid-cols-2 rounded-xl bg-muted-surface p-1"
           role="tablist"
-          aria-label="Authentication mode"
+          aria-label={t("Authentication mode")}
         >
           {(["login", "register"] as const).map((value) => (
             <button
@@ -93,7 +97,7 @@ export default function AuthScreen({
                 setError("");
               }}
             >
-              {value === "login" ? "Sign in" : "Create account"}
+              {value === "login" ? t("Sign in") : t("Create account")}
             </button>
           ))}
         </div>
@@ -111,7 +115,7 @@ export default function AuthScreen({
         >
           {mode === "register" && (
             <label className="field-label">
-              Your name
+              {t("Your name")}{" "}
               <input
                 className="input"
                 value={displayName}
@@ -124,7 +128,7 @@ export default function AuthScreen({
             </label>
           )}
           <label className="field-label">
-            Email
+            {t("Email")}{" "}
             <input
               className="input"
               type="email"
@@ -136,7 +140,7 @@ export default function AuthScreen({
             />
           </label>
           <label className="field-label">
-            Password
+            {t("Password")}{" "}
             <input
               className="input"
               type="password"
@@ -146,7 +150,7 @@ export default function AuthScreen({
               }
               required
               minLength={8}
-              placeholder="At least 8 characters"
+              placeholder={t("At least 8 characters")}
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
@@ -164,18 +168,17 @@ export default function AuthScreen({
             disabled={busy}
           >
             {busy
-              ? "One moment…"
+              ? t("One moment…")
               : mode === "login"
-                ? "Open your workspace"
-                : "Create my workspace"}
+                ? t("Open your workspace")
+                : t("Create my workspace")}
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </form>
 
         <div className="my-5 flex items-center gap-3 text-xs font-semibold text-muted">
           <span className="h-px flex-1 bg-line" />
-          or just look around
-          <span className="h-px flex-1 bg-line" />
+          {t("or just look around")} <span className="h-px flex-1 bg-line" />
         </div>
         <button
           type="button"
@@ -183,11 +186,12 @@ export default function AuthScreen({
           disabled={busy}
           onClick={() => void run(onDemo)}
         >
-          <Play size={15} aria-hidden="true" /> Try the live demo
+          <Play size={15} aria-hidden="true" /> {t("Try the live demo")}{" "}
         </button>
         <p className="mt-4 text-center text-xs leading-relaxed text-muted">
-          The demo board is shared with other visitors, so changes there are
-          public.
+          {t(
+            "The demo board is shared with other visitors, so changes there are public.",
+          )}{" "}
         </p>
       </section>
     </main>

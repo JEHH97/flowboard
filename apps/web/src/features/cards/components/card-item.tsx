@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -58,6 +59,7 @@ export function CardFace({
   members: BoardMember[];
   overlay?: boolean;
 }) {
+  const { t } = useI18n();
   const assignee = members.find((member) => member.id === card.assigneeId);
   const due = card.dueDate ? dueState(card.dueDate) : null;
   const commentCount = card.commentCount ?? 0;
@@ -106,10 +108,10 @@ export function CardFace({
           {card.description && (
             <span
               className="inline-flex items-center gap-1 text-xs text-muted"
-              title="Has a description"
+              title={t("Has a description")}
             >
               <AlignLeft size={13} aria-hidden="true" />
-              <span className="sr-only">Has a description</span>
+              <span className="sr-only">{t("Has a description")}</span>
             </span>
           )}
           {checklistTotal > 0 && (
@@ -117,7 +119,7 @@ export function CardFace({
               className={`tnum inline-flex items-center gap-1 text-xs font-medium ${
                 checklistComplete ? "text-accent-strong" : "text-muted"
               }`}
-              title={`Checklist: ${checklistDone} of ${checklistTotal} done`}
+              title={`${t("Checklist:")} ${checklistDone} of ${checklistTotal} done`}
             >
               {checklistComplete ? (
                 <CheckCircle2 size={13} aria-hidden="true" />
@@ -125,30 +127,31 @@ export function CardFace({
                 <ListChecks size={13} aria-hidden="true" />
               )}
               {checklistDone}/{checklistTotal}
-              <span className="sr-only">checklist items done</span>
+              <span className="sr-only">{t("checklist items done")}</span>
             </span>
           )}
           {commentCount > 0 && (
             <span
               className="tnum inline-flex items-center gap-1 text-xs font-medium text-muted"
-              title={`${commentCount} comment${commentCount === 1 ? "" : "s"}`}
+              title={`${commentCount} ${t("comments")}`}
             >
               <MessageSquare size={13} aria-hidden="true" />
               {commentCount}
               <span className="sr-only">
-                comment{commentCount === 1 ? "" : "s"}
+                {t("comment")}
+                {commentCount === 1 ? "" : "s"}
               </span>
             </span>
           )}
           {(card.openBlockerCount ?? 0) > 0 && (
             <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-danger">
-              Blocked {card.openBlockerCount}
+              {t("Blocked")} {card.openBlockerCount}
             </span>
           )}
           {(card.attachmentCount ?? 0) > 0 && (
             <span
               className="text-xs text-muted"
-              title={`${card.attachmentCount} attachments`}
+              title={`${card.attachmentCount} ${t("attachments")}`}
             >
               📎 {card.attachmentCount}
             </span>
@@ -163,7 +166,7 @@ export function CardFace({
           {card.startDate && (
             <span
               className="inline-flex items-center gap-1 text-xs text-muted"
-              title={`Starts ${new Date(card.startDate).toLocaleDateString()}`}
+              title={`${t("Starts")} ${new Date(card.startDate).toLocaleDateString()}`}
             >
               <CalendarDays size={12} aria-hidden="true" />
               {new Date(card.startDate).toLocaleDateString(undefined, {
@@ -186,7 +189,7 @@ export function CardFace({
                 name={assignee.displayName}
                 seed={assignee.id}
                 size="sm"
-                title={`Assigned to ${assignee.displayName}`}
+                title={`${t("Assigned to")} ${assignee.displayName}`}
               />
             </span>
           )}
@@ -196,7 +199,7 @@ export function CardFace({
         <div
           className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-muted-surface"
           role="progressbar"
-          aria-label={`Checklist progress: ${checklistDone} of ${checklistTotal} done`}
+          aria-label={`${t("Checklist progress:")} ${checklistDone} of ${checklistTotal} done`}
           aria-valuemin={0}
           aria-valuemax={checklistTotal}
           aria-valuenow={checklistDone}
@@ -236,6 +239,7 @@ export default function CardItem({
   onOpen: (card: Card) => void;
   onArchive: (card: Card) => void;
 }) {
+  const { t } = useI18n();
   const {
     attributes,
     listeners,
@@ -276,7 +280,7 @@ export default function CardItem({
       className={`group relative touch-manipulation ${isDragging ? "opacity-35" : ""} ${
         isNew ? "animate-card-in" : ""
       } ${isLeaving ? "pointer-events-none opacity-0 transition-opacity duration-200" : ""}`}
-      aria-label={`Open card: ${card.title}`}
+      aria-label={`${t("Open card:")} ${card.title}`}
       {...attributes}
       {...listeners}
       onClick={() => onOpen(card)}
@@ -298,7 +302,7 @@ export default function CardItem({
         <button
           type="button"
           ref={menuButtonRef}
-          aria-label={`Card options for ${card.title}`}
+          aria-label={`${t("Card options for")} ${card.title}`}
           aria-haspopup="menu"
           aria-expanded={menu !== null}
           className="icon-btn absolute top-2 right-2 h-7 w-7 bg-raised opacity-0 shadow-card transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-70"
@@ -326,7 +330,7 @@ export default function CardItem({
           />
           <div
             role="menu"
-            aria-label={`Actions for ${card.title}`}
+            aria-label={`${t("Actions for")} ${card.title}`}
             className="animate-pop-in fixed z-50 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
             style={{ top: menu.top, left: menu.left }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -347,7 +351,7 @@ export default function CardItem({
                 onOpen(card);
               }}
             >
-              <Pencil size={14} aria-hidden="true" /> Open card
+              <Pencil size={14} aria-hidden="true" /> {t("Open card")}{" "}
             </button>
             <button
               type="button"
@@ -358,7 +362,7 @@ export default function CardItem({
                 onArchive(card);
               }}
             >
-              <Archive size={14} aria-hidden="true" /> Archive card
+              <Archive size={14} aria-hidden="true" /> {t("Archive card")}{" "}
             </button>
           </div>
         </>

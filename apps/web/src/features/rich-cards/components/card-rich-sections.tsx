@@ -157,10 +157,10 @@ export default function CardRichSections({
                 setFieldType(e.target.value as CustomField["type"])
               }
             >
-              <option value="text">Text</option>
-              <option value="number">Number</option>
-              <option value="select">Select</option>
-              <option value="date">Date</option>
+              <option value="text">{t("Text")}</option>
+              <option value="number">{t("Number")}</option>
+              <option value="select">{t("Select")}</option>
+              <option value="date">{t("Date")}</option>
             </select>
             {fieldType === "select" && (
               <input
@@ -223,7 +223,7 @@ export default function CardRichSections({
                   <button
                     type="button"
                     className="icon-btn h-7 w-7"
-                    aria-label={`Remove blocker ${d.title}`}
+                    aria-label={`${t("Remove blocker")} ${d.title}`}
                     onClick={async () => {
                       try {
                         await request(
@@ -311,7 +311,7 @@ export default function CardRichSections({
                   <button
                     type="button"
                     className="icon-btn h-7 w-7"
-                    aria-label={`Delete attachment ${a.fileName}`}
+                    aria-label={`${t("Delete attachment")} ${a.fileName}`}
                     onClick={async () => {
                       try {
                         await request(

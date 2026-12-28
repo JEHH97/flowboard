@@ -105,13 +105,13 @@ export default function TableView({
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-muted-surface text-muted">
             <tr>
-              {header("title", "Card")}
-              {header("column", "Column")}
-              {header("assignee", "Assignee")}
+              {header("title", t("Card"))}
+              {header("column", t("Column"))}
+              {header("assignee", t("Assignee"))}
               <th className="px-3 py-2 text-left">{t("Labels")}</th>
-              {header("priority", "Priority")}
-              {header("due", "Due date")}
-              {header("checklist", "Checklist")}
+              {header("priority", t("Priority"))}
+              {header("due", t("Due date"))}
+              {header("checklist", t("Checklist"))}
               {customFields.map((f) => (
                 <th key={f.id} className="px-3 py-2 text-left font-bold">
                   {f.name}
@@ -127,7 +127,7 @@ export default function TableView({
                     className="w-full min-w-48 bg-transparent font-semibold outline-none focus:underline"
                     defaultValue={card.title}
                     disabled={readOnly}
-                    aria-label={`Card title ${card.title}`}
+                    aria-label={`${t("Card title")} ${card.title}`}
                     onBlur={(e) => {
                       if (
                         e.target.value.trim() &&
@@ -165,7 +165,7 @@ export default function TableView({
                     className="bg-transparent"
                     value={card.priority ?? "none"}
                     disabled={readOnly}
-                    aria-label="Priority"
+                    aria-label={t("Priority")}
                     onChange={(e) =>
                       onUpdateCard(card, {
                         priority: e.target.value as Card["priority"],
@@ -185,7 +185,7 @@ export default function TableView({
                     className="bg-transparent"
                     disabled={readOnly}
                     value={card.dueDate ? card.dueDate.slice(0, 10) : ""}
-                    aria-label="Due date"
+                    aria-label={t("Due date")}
                     onChange={(e) =>
                       onUpdateCard(card, {
                         dueDate: e.target.value

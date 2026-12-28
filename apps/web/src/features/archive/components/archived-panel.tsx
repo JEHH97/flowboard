@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatRelativeTime,
@@ -99,6 +100,7 @@ export default function ArchivedPanel({
   onDeleteCard: (card: ArchivedCardRecord) => Promise<void>;
   onDeleteColumn: (column: ArchivedColumnRecord) => Promise<void>;
 }) {
+  const { t, locale } = useI18n();
   const [data, setData] = useState<ArchivedBoard | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -121,7 +123,7 @@ export default function ArchivedPanel({
       setData(next);
     } catch {
       if (seq !== requestSeq.current) return;
-      setError("Could not load archived items. Check your connection.");
+      setError(t("Could not load archived items. Check your connection."));
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -189,7 +191,7 @@ export default function ArchivedPanel({
       await fetchArchived();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong. Retry.",
+        err instanceof Error ? err.message : t("Something went wrong. Retry."),
       );
       await fetchArchived();
     } finally {
@@ -212,20 +214,20 @@ export default function ArchivedPanel({
           type="button"
           className="btn btn-soft !min-h-9 !px-3 !py-1.5 text-[13px]"
           disabled={busyId !== null}
-          aria-label={`Restore ${title}`}
+          aria-label={`${t("Restore")} ${title}`}
           onClick={() => void act(id, onRestore)}
         >
           <ArchiveRestore size={14} aria-hidden="true" />
-          {busyId === id ? "Working…" : "Restore"}
+          {busyId === id ? t("Working…") : t("Restore")}
         </button>
         <button
           type="button"
           className="btn !min-h-9 !px-3 !py-1.5 text-[13px] text-danger hover:bg-danger-soft"
           disabled={busyId !== null}
-          aria-label={`Delete permanently: ${title}`}
+          aria-label={`${t("Delete permanently:")} ${title}`}
           onClick={onDelete}
         >
-          <Trash2 size={14} aria-hidden="true" /> Delete permanently
+          <Trash2 size={14} aria-hidden="true" /> {t("Delete permanently")}{" "}
         </button>
       </div>
     );
@@ -234,7 +236,7 @@ export default function ArchivedPanel({
     <div className="fixed inset-0 z-40" role="presentation">
       <button
         type="button"
-        aria-label="Close archived items panel"
+        aria-label={t("Close archived items panel")}
         className="animate-fade-in absolute inset-0 cursor-default bg-[rgb(10_18_14/0.45)] backdrop-blur-[2px]"
         onClick={onClose}
       />
@@ -242,26 +244,26 @@ export default function ArchivedPanel({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Archived items on ${boardName}`}
+        aria-label={`${t("Archived items on")} ${boardName}`}
         className="animate-drawer-in absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-raised shadow-pop sm:w-[27rem]"
       >
         <header className="border-b border-line px-5 py-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="eyebrow">ARCHIVED ITEMS</p>
+              <p className="eyebrow">{t("ARCHIVED ITEMS")}</p>
               <h2 className="font-display mt-0.5 truncate text-lg leading-tight font-bold tracking-[-0.02em] text-ink">
                 {boardName}
               </h2>
               <p className="mt-0.5 text-xs text-muted">
                 {readOnly
-                  ? "You can browse the trash; editors restore or delete."
-                  : "Restore anything here, or delete it for good."}
+                  ? t("You can browse the trash; editors restore or delete.")
+                  : t("Restore anything here, or delete it for good.")}
               </p>
             </div>
             <button
               type="button"
               className="icon-btn shrink-0"
-              aria-label="Close archived items"
+              aria-label={t("Close archived items")}
               onClick={onClose}
             >
               <X size={18} aria-hidden="true" />
@@ -277,8 +279,8 @@ export default function ArchivedPanel({
               ref={searchRef}
               className="input !pl-9"
               value={query}
-              placeholder="Search archived items…"
-              aria-label="Search archived items"
+              placeholder={t("Search archived items…")}
+              aria-label={t("Search archived items")}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
@@ -295,12 +297,15 @@ export default function ArchivedPanel({
                 className="btn btn-soft mt-2 !min-h-8 !px-3 !py-1 text-[13px]"
                 onClick={() => void fetchArchived()}
               >
-                Retry
+                {t("Retry")}{" "}
               </button>
             </div>
           )}
           {loading && !data ? (
-            <div className="grid gap-3" aria-label="Loading archived items">
+            <div
+              className="grid gap-3"
+              aria-label={t("Loading archived items")}
+            >
               {[0, 1, 2].map((index) => (
                 <div key={index} className="skeleton h-24 w-full" />
               ))}
@@ -311,11 +316,12 @@ export default function ArchivedPanel({
                 <Archive size={22} aria-hidden="true" />
               </span>
               <p className="font-display text-base font-bold text-ink">
-                Nothing archived yet
+                {t("Nothing archived yet")}{" "}
               </p>
               <p className="mt-1 max-w-64 text-sm leading-relaxed text-muted">
-                Archive a card or column and it will wait here — restorable
-                exactly as it left.
+                {t(
+                  "Archive a card or column and it will wait here — restorable exactly as it left.",
+                )}{" "}
               </p>
             </div>
           ) : visibleTotal === 0 ? (
@@ -324,25 +330,27 @@ export default function ArchivedPanel({
                 <Search size={22} aria-hidden="true" />
               </span>
               <p className="font-display text-base font-bold text-ink">
-                No archived items match
+                {t("No archived items match")}{" "}
               </p>
               <p className="mt-1 max-w-64 text-sm leading-relaxed text-muted">
-                Try a different search — titles, columns and labels all count.
+                {t(
+                  "Try a different search — titles, columns and labels all count.",
+                )}{" "}
               </p>
               <button
                 type="button"
                 className="btn btn-soft mt-4"
                 onClick={() => setQuery("")}
               >
-                Clear search
+                {t("Clear search")}{" "}
               </button>
             </div>
           ) : (
             <div className="grid gap-6">
               {filtered.columns.length > 0 && (
-                <section aria-label="Archived columns">
+                <section aria-label={t("Archived columns")}>
                   <h3 className="eyebrow !text-muted">
-                    Columns · {filtered.columns.length}
+                    {t("Columns ·")} {filtered.columns.length}
                   </h3>
                   <ul className="mt-3 grid gap-3">
                     {filtered.columns.map((column) => {
@@ -369,18 +377,22 @@ export default function ArchivedPanel({
                               {column.name}
                             </span>
                             <span className="tnum ml-auto shrink-0 rounded-full bg-muted-surface px-2 py-0.5 text-[11px] font-bold text-muted ring-1 ring-line">
-                              {column.cards.length} card
+                              {column.cards.length} {t("card")}{" "}
                               {column.cards.length === 1 ? "" : "s"}
                             </span>
                           </p>
                           <p className="mt-1 text-xs text-muted">
-                            Archived{" "}
+                            {t("Archived")}{" "}
                             <span
                               title={new Date(
                                 column.archivedAt,
                               ).toLocaleString()}
                             >
-                              {formatRelativeTime(column.archivedAt)}
+                              {formatRelativeTime(
+                                column.archivedAt,
+                                new Date(),
+                                locale,
+                              )}
                             </span>
                             {column.archivedByName
                               ? ` by ${column.archivedByName}`
@@ -401,7 +413,7 @@ export default function ArchivedPanel({
                                   </span>
                                   {card.archivedAt && (
                                     <span className="shrink-0 rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-muted uppercase ring-1 ring-line">
-                                      Archived
+                                      {t("Archived")}{" "}
                                     </span>
                                   )}
                                 </li>
@@ -421,9 +433,9 @@ export default function ArchivedPanel({
                 </section>
               )}
               {filtered.cards.length > 0 && (
-                <section aria-label="Archived cards">
+                <section aria-label={t("Archived cards")}>
                   <h3 className="eyebrow !text-muted">
-                    Cards · {filtered.cards.length}
+                    {t("Cards ·")} {filtered.cards.length}
                   </h3>
                   <ul className="mt-3 grid gap-3">
                     {filtered.cards.map((card) => (
@@ -452,11 +464,15 @@ export default function ArchivedPanel({
                           {card.title}
                         </p>
                         <p className="mt-1 text-xs text-muted">
-                          From {card.columnName} · archived{" "}
+                          {t("From")} {card.columnName} {t("· archived")}{" "}
                           <span
                             title={new Date(card.archivedAt).toLocaleString()}
                           >
-                            {formatRelativeTime(card.archivedAt)}
+                            {formatRelativeTime(
+                              card.archivedAt,
+                              new Date(),
+                              locale,
+                            )}
                           </span>
                           {card.archivedByName
                             ? ` by ${card.archivedByName}`
@@ -498,10 +514,10 @@ export default function ArchivedPanel({
         title={
           deleteTarget?.kind === "column"
             ? `Delete “${deleteTarget.column.name}” permanently?`
-            : "Delete this card permanently?"
+            : t("Delete this card permanently?")
         }
         message={deleteTarget ? deleteMessage(deleteTarget) : ""}
-        confirmLabel="Delete permanently"
+        confirmLabel={t("Delete permanently")}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={async () => {
           if (!deleteTarget) return;

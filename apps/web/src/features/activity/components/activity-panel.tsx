@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "../../../shared/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   describeActivity,
@@ -33,6 +34,7 @@ export function ActivityTimeline({
   entries: ActivityEntry[];
   compact?: boolean;
 }) {
+  const { t, locale } = useI18n();
   const [, setTick] = useState(0);
   // Keep relative times honest while the panel stays open.
   useEffect(() => {
@@ -40,9 +42,9 @@ export function ActivityTimeline({
     return () => clearInterval(timer);
   }, []);
   return (
-    <ol className="relative grid gap-0" aria-label="Activity timeline">
+    <ol className="relative grid gap-0" aria-label={t("Activity timeline")}>
       {entries.map((entry, index) => {
-        const description = describeActivity(entry);
+        const description = describeActivity(entry, locale);
         return (
           <li
             key={entry.id}
@@ -81,7 +83,7 @@ export function ActivityTimeline({
                 className="tnum mt-0.5 text-xs text-muted"
                 title={new Date(entry.createdAt).toLocaleString()}
               >
-                {formatRelativeTime(entry.createdAt)}
+                {formatRelativeTime(entry.createdAt, new Date(), locale)}
               </p>
             </div>
           </li>
@@ -92,18 +94,21 @@ export function ActivityTimeline({
 }
 
 function ActivityEmpty({ filtered }: { filtered?: boolean }) {
+  const { t } = useI18n();
   return (
     <div className="animate-pop-in grid place-items-center px-4 py-12 text-center">
       <span className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-accent">
         <History size={22} aria-hidden="true" />
       </span>
       <p className="font-display text-base font-bold text-ink">
-        {filtered ? "No activity on this card yet" : "Nothing here yet"}
+        {filtered ? t("No activity on this card yet") : t("Nothing here yet")}
       </p>
       <p className="mt-1 max-w-60 text-sm leading-relaxed text-muted">
         {filtered
-          ? "Edits, moves and assignments will show up here as they happen."
-          : "Create or move a card and the story of this board will start here."}
+          ? t("Edits, moves and assignments will show up here as they happen.")
+          : t(
+              "Create or move a card and the story of this board will start here.",
+            )}
       </p>
     </div>
   );
@@ -128,6 +133,7 @@ export function useActivityFeed(
   liveEntries: ActivityEntry[],
   enabled: boolean,
 ) {
+  const { t } = useI18n();
   const [state, setState] = useState<ActivityFeedState>({
     entries: [],
     nextCursor: null,
@@ -171,7 +177,7 @@ export function useActivityFeed(
           ...current,
           loading: false,
           loadingMore: false,
-          error: "Could not load activity. Check your connection and retry.",
+          error: t("Could not load activity. Check your connection and retry."),
         }));
       }
     },
@@ -227,9 +233,10 @@ export function ActivityFeedBody({
   filtered?: boolean;
   compact?: boolean;
 }) {
+  const { t } = useI18n();
   if (feed.loading && feed.entries.length === 0)
     return (
-      <div className="grid gap-4 py-2" aria-label="Loading activity">
+      <div className="grid gap-4 py-2" aria-label={t("Loading activity")}>
         {[0, 1, 2, 3].map((index) => (
           <div key={index} className="flex items-start gap-3">
             <span className="skeleton h-8 w-8 shrink-0 !rounded-full" />
@@ -252,7 +259,7 @@ export function ActivityFeedBody({
           className="btn btn-soft mt-4"
           onClick={feed.retry}
         >
-          Retry
+          {t("Retry")}{" "}
         </button>
       </div>
     );
@@ -272,7 +279,7 @@ export function ActivityFeedBody({
           disabled={feed.loadingMore}
           onClick={feed.loadMore}
         >
-          {feed.loadingMore ? "Loading…" : "Load earlier activity"}
+          {feed.loadingMore ? t("Loading…") : t("Load earlier activity")}
         </button>
       )}
     </>
@@ -292,6 +299,7 @@ export default function ActivityPanel({
   liveEntries: ActivityEntry[];
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const feed = useActivityFeed(boardId, undefined, liveEntries, open);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -312,7 +320,7 @@ export default function ActivityPanel({
     <div className="fixed inset-0 z-40" role="presentation">
       <button
         type="button"
-        aria-label="Close activity panel"
+        aria-label={t("Close activity panel")}
         className="animate-fade-in absolute inset-0 cursor-default bg-[rgb(10_18_14/0.45)] backdrop-blur-[2px]"
         onClick={onClose}
       />
@@ -320,12 +328,12 @@ export default function ActivityPanel({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Activity on ${boardName}`}
+        aria-label={`${t("Activity on")} ${boardName}`}
         className="animate-drawer-in absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-raised shadow-pop sm:w-[26rem]"
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            <p className="eyebrow">ACTIVITY</p>
+            <p className="eyebrow">{t("ACTIVITY")}</p>
             <h2 className="font-display mt-0.5 truncate text-lg leading-tight font-bold tracking-[-0.02em] text-ink">
               {boardName}
             </h2>
@@ -334,14 +342,14 @@ export default function ActivityPanel({
                 className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
                 aria-hidden="true"
               />
-              Updates live as the board changes
+              {t("Updates live as the board changes")}{" "}
             </p>
           </div>
           <button
             ref={closeRef}
             type="button"
             className="icon-btn shrink-0"
-            aria-label="Close activity"
+            aria-label={t("Close activity")}
             onClick={onClose}
           >
             <X size={18} aria-hidden="true" />
