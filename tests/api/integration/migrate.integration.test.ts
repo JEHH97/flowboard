@@ -52,6 +52,7 @@ suite("database migrations", () => {
         "0008_phase3_templates.sql",
         "0009_phase3_automations.sql",
         "0010_member_management.sql",
+        "0011_collaboration.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
