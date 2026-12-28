@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
-import { db } from "@api/db/index";
-import { users } from "@api/db/schema";
+import { db } from "@api/platform/db/index";
+import { users } from "@api/platform/db/schema";
 import { buildApp } from "@api/app";
-import { upsertDemoUser } from "@api/demo-user";
+import { upsertDemoUser } from "@api/modules/demo/user";
 
 const databaseReady = Boolean(process.env.DATABASE_URL);
 const suite = databaseReady ? describe : describe.skip;

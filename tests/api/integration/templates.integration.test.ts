@@ -3,12 +3,12 @@ import type { FastifyInstance } from "fastify";
 import { eq, inArray } from "drizzle-orm";
 import { BOARD_TEMPLATES, getBoardTemplate } from "@shared/domain/templates";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
-import { boards, memberships, workspaces } from "@api/db/schema";
+import { db } from "@api/platform/db/index";
+import { boards, memberships, workspaces } from "@api/platform/db/schema";
 import {
   BOARD_CREATE_RATE_LIMIT,
   applyBoardTemplate,
-} from "@api/services/boards";
+} from "@api/modules/boards/service";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 

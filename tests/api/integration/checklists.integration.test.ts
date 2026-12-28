@@ -3,9 +3,17 @@ import type { FastifyInstance } from "fastify";
 import { and, eq, inArray } from "drizzle-orm";
 import { CHECKLIST_MAX_ITEMS } from "@flowboard/shared";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
-import { boardActivity, cardComments, checklistItems } from "@api/db/schema";
-import { DEMO_CARDS, DEMO_CHECKLIST, seedDemoSprint } from "@api/demo-seed";
+import { db } from "@api/platform/db/index";
+import {
+  boardActivity,
+  cardComments,
+  checklistItems,
+} from "@api/platform/db/schema";
+import {
+  DEMO_CARDS,
+  DEMO_CHECKLIST,
+  seedDemoSprint,
+} from "@api/modules/demo/seed";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { describeActivity, formatRelativeTime } from "@shared/domain/activity";
-import { activityQuerySchema, type ActivityEntry } from "@shared/schemas";
+import {
+  activityQuerySchema,
+  type ActivityEntry,
+} from "@shared/contracts/board";
 
 const entry = (overrides: Partial<ActivityEntry>): ActivityEntry => ({
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

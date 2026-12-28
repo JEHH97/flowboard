@@ -13,7 +13,7 @@ import {
   createBoardSchema,
   updateBoardSchema,
   type ActivityEntry,
-} from "@shared/schemas";
+} from "@shared/contracts/board";
 
 describe("board template definitions (phase 3e)", () => {
   it("ships the five approved templates in gallery order", () => {

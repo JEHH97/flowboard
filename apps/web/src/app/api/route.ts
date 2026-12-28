@@ -1,4 +1,4 @@
-import { proxyApiRequest } from "../../lib/runtime-config";
+import { proxyApiRequest } from "../../shared/lib/runtime-config";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

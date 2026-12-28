@@ -1,4 +1,4 @@
-import { getWebSocketBaseUrl } from "../../../lib/runtime-config";
+import { getWebSocketBaseUrl } from "../../../shared/lib/runtime-config";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

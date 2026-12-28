@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
+import { db } from "@api/platform/db/index";
 import {
   boardLabels,
   boards,
@@ -11,7 +11,7 @@ import {
   memberships,
   users,
   workspaces,
-} from "@api/db/schema";
+} from "@api/platform/db/schema";
 import {
   DEMO_ARCHIVED_CARDS,
   DEMO_ARCHIVED_COLUMN,
@@ -23,7 +23,7 @@ import {
   DEMO_TEAM,
   demoDueDate,
   seedDemoSprint,
-} from "@api/demo-seed";
+} from "@api/modules/demo/seed";
 
 /**
  * Integration tests for the demo sprint seed. They assume a disposable

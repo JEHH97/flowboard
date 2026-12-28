@@ -1,7 +1,7 @@
 import { buildApp } from "./app.js";
-import { loadConfig } from "./config.js";
-import { closeDatabase } from "./db/index.js";
-import { seedDemoSprint } from "./demo-seed.js";
+import { loadConfig } from "./platform/config.js";
+import { closeDatabase } from "./platform/db/index.js";
+import { seedDemoSprint } from "./modules/demo/seed.js";
 
 const config = loadConfig();
 const app = await buildApp({ config });

@@ -1,4 +1,4 @@
-import type { ActivityEntry } from "../schemas.js";
+import type { ActivityEntry } from "../contracts/board.js";
 
 export interface ActivityDescription {
   actor: string;

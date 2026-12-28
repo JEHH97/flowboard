@@ -7,6 +7,32 @@ through a same-origin `/api/*` proxy so auth cookies stay first-party;
 realtime uses WebSockets with a short-lived, single-use, board-bound
 ticket issued through the authenticated proxy.
 
+## Code organization
+
+The code is feature-sliced by domain, not grouped by file type. The web
+app keeps domain UI under `apps/web/src/features/` (boards, cards,
+columns, comments, checklists, activity, archive, automations, members,
+notifications, auth and later views/search/settings), reusable
+primitives in `shared/ui`, pure helpers in `shared/lib`, and only route
+composition in `app/`. Dependencies point `app -> features -> shared`;
+shared code never imports a feature. The board screen is the explicit
+composition point that wires features together.
+
+The API keeps one module per domain under `apps/api/src/modules/`
+(routes and service together when both exist; no empty repository
+wrappers), while database, realtime, configuration, errors, logging,
+HTTP helpers and later metrics/storage/mail live in `platform/`.
+Platform code never imports a domain module. Services own transactions
+and board-sequence allocation exactly as before the reorganization.
+
+`packages/shared` contains framework-free Zod contracts under
+`contracts/` and pure domain rules under `domain/`. Tests stay
+centralized under `tests/`, mirrored by api/web/shared and
+unit/integration/e2e. `npm run check:boundaries` enforces the import
+direction above. Files aim for one responsibility and roughly under
+400 lines; large composition/seed files are split only where a real
+seam exists, never to satisfy a line-count dogma.
+
 ## Data and ordering
 
 - Checked-in SQL migrations in `apps/api/migrations/` apply in order

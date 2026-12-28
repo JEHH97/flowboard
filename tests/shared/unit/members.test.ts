@@ -11,7 +11,7 @@ import {
   boardEventSchema,
   membersPanelSchema,
   updateMemberRoleSchema,
-} from "@shared/schemas";
+} from "@shared/contracts/board";
 
 describe("member management domain", () => {
   it("only the owner manages members", () => {

@@ -1,4 +1,4 @@
-export * from "./schemas.js";
+export * from "./contracts/board.js";
 export * from "./domain/ordering.js";
 export * from "./domain/authorization.js";
 export * from "./domain/card-dates.js";

@@ -1,5 +1,5 @@
-import { pool } from "./db/index.js";
-import { DEMO_EMAIL, seedDemoSprint } from "./demo-seed.js";
+import { pool } from "./platform/db/index.js";
+import { DEMO_EMAIL, seedDemoSprint } from "./modules/demo/seed.js";
 
 if (process.env.NODE_ENV === "production" && !process.env.DEMO_PASSWORD)
   throw new Error("DEMO_PASSWORD must be set to seed the demo in production");

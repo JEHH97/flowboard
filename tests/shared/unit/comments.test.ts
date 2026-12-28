@@ -5,7 +5,10 @@ import {
   parseCommentBody,
   resolveMentionIds,
 } from "@shared/domain/comments";
-import { COMMENT_MAX_LENGTH, createCommentSchema } from "@shared/schemas";
+import {
+  COMMENT_MAX_LENGTH,
+  createCommentSchema,
+} from "@shared/contracts/board";
 
 const maya = { userId: "maya-id", displayName: "Maya Chen" };
 const ana = { userId: "ana-id", displayName: "Ana Torres" };

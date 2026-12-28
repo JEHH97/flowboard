@@ -10,7 +10,7 @@ import {
   type AutomationInput,
 } from "@shared/domain/automations";
 import { describeActivity } from "@shared/domain/activity";
-import type { ActivityEntry } from "@shared/schemas";
+import type { ActivityEntry } from "@shared/contracts/board";
 
 const colA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const colB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
