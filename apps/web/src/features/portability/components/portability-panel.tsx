@@ -52,6 +52,13 @@ export default function PortabilityPanel({
             <div className="mb-5 grid gap-2">
               <a
                 className="btn btn-primary justify-center"
+                href={`/api/boards/${board.id}/export.zip`}
+              >
+                <Download size={16} />{" "}
+                {t("Export board ZIP (with attachments)")}
+              </a>
+              <a
+                className="btn btn-soft justify-center"
                 href={`/api/boards/${board.id}/export.json`}
               >
                 <Download size={16} /> {t("Export board JSON")}
@@ -62,6 +69,11 @@ export default function PortabilityPanel({
               >
                 <Download size={16} /> {t("Export cards CSV")}
               </a>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                {t(
+                  "The ZIP includes attachment files (up to 500 files / 100 MB). JSON and CSV carry attachment metadata only — name, type, size and sha256, no file bytes. For a full server backup, also copy the uploads volume.",
+                )}
+              </p>
             </div>
           )}
           <label className="btn btn-soft w-full cursor-pointer justify-center">

@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -27,9 +29,15 @@ import {
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
+import type { ApiConfig } from "../../platform/config.js";
+import { ApiError } from "../../platform/errors.js";
 import { createBoardForUser, loadBoard } from "../boards/service.js";
+import { safeEntryName, writeZip, type ZipEntry } from "./zip.js";
 
 const MAX_IMPORT_BYTES = 5_000_000;
+/** ZIP export ceilings: bounded work and response size per request. */
+export const MAX_EXPORT_ZIP_FILES = 500;
+export const MAX_EXPORT_ZIP_BYTES = 100 * 1024 * 1024;
 const linkSchema = z.object({
   url: z
     .string()
@@ -554,7 +562,10 @@ async function importBoard(user: string, raw: unknown) {
   return board;
 }
 
-export function registerPortabilityRoutes(app: FastifyInstance) {
+export function registerPortabilityRoutes(
+  app: FastifyInstance,
+  config: ApiConfig,
+) {
   app.get(
     "/boards/:boardId/export.json",
     authenticate,
@@ -567,6 +578,107 @@ export function registerPortabilityRoutes(app: FastifyInstance) {
         `attachment; filename="${data.board.name.replace(/[^a-z0-9-_]+/gi, "-")}.flowboard.json"`,
       );
       return data;
+    },
+  );
+  app.get(
+    "/boards/:boardId/export.zip",
+    authenticate,
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      await requireRole(userId(request), boardId, "read");
+      const data = await exportBoard(boardId);
+      const rows = await db
+        .select()
+        .from(cardAttachments)
+        .where(eq(cardAttachments.boardId, boardId))
+        .orderBy(asc(cardAttachments.createdAt));
+      const live = rows.filter(
+        (row) => !row.expiresAt || row.expiresAt > new Date(),
+      );
+      if (live.length > MAX_EXPORT_ZIP_FILES)
+        throw new ApiError(
+          413,
+          "EXPORT_TOO_LARGE",
+          `Board has ${live.length} attachments; ZIP export is limited to ${MAX_EXPORT_ZIP_FILES} files. Export the JSON instead and copy the uploads volume.`,
+        );
+      const totalBytes = live.reduce((sum, row) => sum + row.sizeBytes, 0);
+      if (totalBytes > MAX_EXPORT_ZIP_BYTES)
+        throw new ApiError(
+          413,
+          "EXPORT_TOO_LARGE",
+          "Attachments exceed the 100 MB ZIP export limit. Export the JSON instead and copy the uploads volume.",
+        );
+      const root = resolve(config.uploadDir);
+      const entries: ZipEntry[] = [];
+      const missing: string[] = [];
+      const pathByKey = new Map<string, string[]>();
+      for (const row of live) {
+        const target = resolve(join(root, row.storageKey));
+        const info = target.startsWith(root + sep)
+          ? await stat(target).catch(() => null)
+          : null;
+        if (!info?.isFile()) {
+          missing.push(row.fileName);
+          continue;
+        }
+        const entryName = `attachments/${row.cardId}/${row.id}-${safeEntryName(row.fileName)}`;
+        entries.push({ name: entryName, filePath: target });
+        const key = `${row.cardId}:${row.sha256}:${row.fileName}`;
+        pathByKey.set(key, [...(pathByKey.get(key) ?? []), entryName]);
+      }
+      // board.json inside the ZIP points each attachment at its file.
+      for (const card of data.cards as Array<Record<string, unknown>>) {
+        for (const attachment of card.attachments as Array<
+          Record<string, unknown>
+        >) {
+          const key = `${String(card.id)}:${String(attachment.sha256)}:${String(attachment.fileName)}`;
+          const paths = pathByKey.get(key);
+          attachment.path = paths?.shift() ?? null;
+        }
+      }
+      const readme = [
+        `Flowboard export: ${data.board.name}`,
+        "",
+        "board.json contains the full board (same format as the JSON",
+        "export). Attachment files live under attachments/<cardId>/ and",
+        "each attachment in board.json names its path, content type,",
+        "size and sha256.",
+        ...(missing.length
+          ? [
+              "",
+              `Missing on disk at export time (${missing.length}):`,
+              ...missing.map((name) => `- ${name}`),
+            ]
+          : []),
+        "",
+      ].join("\n");
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${data.board.name.replace(/[^a-z0-9-_]+/gi, "-")}.flowboard.zip"`,
+        "x-content-type-options": "nosniff",
+      });
+      try {
+        await writeZip(
+          [
+            { name: "README.txt", data: Buffer.from(readme, "utf8") },
+            {
+              name: "board.json",
+              data: Buffer.from(JSON.stringify(data, null, 2), "utf8"),
+            },
+            ...entries,
+          ],
+          async (chunk) => {
+            if (!reply.raw.write(chunk))
+              await new Promise<void>((resolveDrain) =>
+                reply.raw.once("drain", resolveDrain),
+              );
+          },
+        );
+      } finally {
+        reply.raw.end();
+      }
+      return reply;
     },
   );
   app.get(

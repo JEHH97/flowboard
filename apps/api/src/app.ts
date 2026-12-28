@@ -212,7 +212,7 @@ export async function buildApp(
   registerCollaborationRoutes(app, realtime);
   registerTemplateRoutes(app);
   registerSearchRoutes(app);
-  registerPortabilityRoutes(app);
+  registerPortabilityRoutes(app, config);
   registerRichCardRoutes(app, config, realtime);
   registerApiPublicRoutes(app, config, realtime);
   registerLiveRoutes(app, config, realtime);

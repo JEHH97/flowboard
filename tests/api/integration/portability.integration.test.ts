@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildApp } from "@api/app";
+import { loadConfig } from "@api/platform/config";
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 suite("portability", () => {
   let app: FastifyInstance;
   beforeAll(async () => {
-    app = await buildApp();
+    const uploadDir = await mkdtemp(join(tmpdir(), "flowboard-uploads-"));
+    app = await buildApp({
+      config: { ...loadConfig(), uploadDir, demoMode: false },
+    });
   });
   afterAll(async () => app.close());
   it("exports, reimports, imports Trello and stores safe links", async () => {
@@ -61,6 +68,33 @@ suite("portability", () => {
     expect(JSON.stringify(exported.json())).toContain(
       "https://example.com/spec",
     );
+    const upload = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards/${cardId}/attachments`,
+      headers: {
+        cookie,
+        "content-type": "text/plain",
+        "x-file-name": encodeURIComponent("notes.txt"),
+      },
+      payload: Buffer.from("hello zip export"),
+    });
+    expect(upload.statusCode).toBe(201);
+    const zip = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/export.zip`,
+      headers: { cookie },
+    });
+    expect(zip.statusCode).toBe(200);
+    expect(zip.headers["content-type"]).toContain("application/zip");
+    expect(zip.rawPayload.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zip.rawPayload.includes(Buffer.from("board.json"))).toBe(true);
+    expect(zip.rawPayload.includes(Buffer.from("hello zip export"))).toBe(true);
+    expect(zip.rawPayload.includes(Buffer.from("attachments/"))).toBe(true);
+    const anonZip = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/export.zip`,
+    });
+    expect(anonZip.statusCode).toBe(401);
     const csv = await app.inject({
       method: "GET",
       url: `/boards/${boardId}/export.csv`,

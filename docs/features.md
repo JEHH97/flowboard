@@ -40,6 +40,12 @@ runs transactionally through board creation, and also accepts a basic
 Trello JSON export (lists, cards, labels, checklists and due dates;
 Trello attachments are not imported). Cards can carry safe http(s)
 link attachments with a title.
+Attachment files travel in the ZIP export (`export.zip`: `board.json`
+plus `attachments/<cardId>/…`, each attachment naming its path; up to
+500 files / 100 MB per board, streamed). The JSON and CSV exports
+carry attachment metadata only — file name, content type, size and
+sha256, never the bytes — so for a full server backup also copy the
+uploads volume (`/data/uploads`) alongside the database dump.
 
 ## API, webhooks, email and card buttons
 
