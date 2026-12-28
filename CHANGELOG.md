@@ -9,6 +9,24 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Added
 
+- **Rich cards and PWA:** secure file attachments on a local volume
+  (auth-served, type/size/quota limits, disableable, off in demo),
+  card dependencies with cycle detection and blocker badges,
+  lightweight Timeline and assignee Swimlanes, simple custom fields
+  integrated into table/filters/templates/export, multiple named
+  checklists per card, installable PWA shell, and lightweight
+  Activity/snapshot analytics. Workspaces/OIDC/instance admin remain
+  conditional on real demand.
+- **API and integrations:** public `/api/v1` with personal revocable
+  scoped tokens, per-token rate limits and OpenAPI; signed HMAC
+  webhooks with SSRF protection and job retries; optional operator
+  SMTP for invitation mail and notification digest (off in demo);
+  due-soon/overdue automation triggers; card action buttons.
+- **Platform:** paginated board snapshot with board-scoped counts,
+  short event replay log, per-board Redis channels, PostgreSQL job
+  queue with outbox enqueue and retries, configurable Activity/event
+  retention, optional Prometheus `/metrics`, backup/restore scripts
+  and a load-test script with honest target reporting.
 - **Portability:** versioned board JSON and CSV export, validated
   Flowboard and Trello JSON import with quotas, and safe http(s) link
   attachments on cards.

@@ -23,7 +23,11 @@ import { registerInviteRoutes } from "./modules/members/invite-routes.js";
 import { registerLiveRoutes } from "./platform/realtime/routes.js";
 import { registerMemberRoutes } from "./modules/members/routes.js";
 import { registerCollaborationRoutes } from "./modules/notifications/routes.js";
+import { recordRequest, renderMetrics } from "./platform/metrics.js";
+import { jobs } from "./platform/db/schema.js";
+import { registerApiPublicRoutes } from "./modules/api-public/routes.js";
 import { registerPortabilityRoutes } from "./modules/portability/routes.js";
+import { registerRichCardRoutes } from "./modules/rich-cards/routes.js";
 import { registerSearchRoutes } from "./modules/search/routes.js";
 import { registerTemplateRoutes } from "./modules/templates/routes.js";
 import { RealtimeHub } from "./platform/realtime/hub.js";
@@ -69,6 +73,7 @@ export async function buildApp(
 
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
+    recordRequest(reply.statusCode, reply.elapsedTime);
   });
 
   // CSRF defense for cookie-authenticated mutations: browsers always send
@@ -90,6 +95,13 @@ export async function buildApp(
     "transferId",
     "templateId",
     "linkId",
+    "tokenId",
+    "webhookId",
+    "buttonId",
+    "fieldId",
+    "attachmentId",
+    "dependsOnCardId",
+    "groupId",
   ];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -142,6 +154,18 @@ export async function buildApp(
   });
 
   app.get("/health", async () => ({ status: "ok" }));
+  if (config.metricsEnabled)
+    app.get("/metrics", async (_request, reply) => {
+      const [jobRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(jobs)
+        .where(sql`${jobs.status} in ('pending','running','failed')`);
+      reply.header("content-type", "text/plain; version=0.0.4");
+      return renderMetrics({
+        realtime_sockets: realtime.socketCount(),
+        jobs_active: jobRow?.count ?? 0,
+      });
+    });
   app.get("/ready", async (_request, reply) => {
     try {
       await db.execute(sql`select 1`);
@@ -181,7 +205,10 @@ export async function buildApp(
   registerTemplateRoutes(app);
   registerSearchRoutes(app);
   registerPortabilityRoutes(app);
+  registerRichCardRoutes(app, config, realtime);
+  registerApiPublicRoutes(app, config, realtime);
   registerLiveRoutes(app, config, realtime);
+  (app as unknown as { realtime: RealtimeHub }).realtime = realtime;
 
   return app;
 }

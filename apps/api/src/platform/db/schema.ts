@@ -291,6 +291,34 @@ export const commentMentions = pgTable(
   ],
 );
 
+export const checklists = pgTable(
+  "checklists",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    title: text("title").notNull(),
+    position: doublePrecision("position").notNull().default(1024),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("checklists_card_position_idx").on(
+      table.cardId,
+      table.position,
+      table.id,
+    ),
+  ],
+);
+
 export const checklistItems = pgTable(
   "checklist_items",
   {
@@ -303,6 +331,9 @@ export const checklistItems = pgTable(
     boardId: uuid("board_id")
       .references(() => boards.id, { onDelete: "cascade" })
       .notNull(),
+    checklistId: uuid("checklist_id").references(() => checklists.id, {
+      onDelete: "cascade",
+    }),
     title: text("title").notNull(),
     done: boolean("done").notNull().default(false),
     // Who completed the item; history survives account deletion.
@@ -503,4 +534,198 @@ export const cardLinks = pgTable(
       .notNull(),
   },
   (table) => [index("card_links_card_idx").on(table.cardId, table.createdAt)],
+);
+export const boardEventLog = pgTable(
+  "board_event_log",
+  {
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    seq: integer("seq").notNull(),
+    event: jsonb("event").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.boardId, table.seq] })],
+);
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    type: text("type").notNull(),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    runAt: timestamp("run_at", { withTimezone: true }).defaultNow().notNull(),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockedBy: text("locked_by"),
+    lastError: text("last_error"),
+    dedupeKey: text("dedupe_key"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("jobs_ready_idx").on(table.status, table.runAt, table.createdAt),
+  ],
+);
+export const apiTokens = pgTable("api_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  scopes: text("scopes").array().notNull().default(["read"]),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+export const webhooks = pgTable("webhooks", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  boardId: uuid("board_id")
+    .references(() => boards.id, { onDelete: "cascade" })
+    .notNull(),
+  createdBy: uuid("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  url: text("url").notNull(),
+  secret: text("secret").notNull(),
+  events: text("events").array().notNull().default(["*"]),
+  enabled: boolean("enabled").notNull().default(true),
+  lastStatus: integer("last_status"),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+export const cardButtons = pgTable("card_buttons", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  boardId: uuid("board_id")
+    .references(() => boards.id, { onDelete: "cascade" })
+    .notNull(),
+  name: text("name").notNull(),
+  action: jsonb("action").$type<Record<string, unknown>>().notNull(),
+  position: doublePrecision("position").notNull().default(1024),
+  createdBy: uuid("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const cardDependencies = pgTable(
+  "card_dependencies",
+  {
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    dependsOnCardId: uuid("depends_on_card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.cardId, table.dependsOnCardId] }),
+    index("card_dependencies_board_idx").on(table.boardId),
+  ],
+);
+export const customFields = pgTable(
+  "custom_fields",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    name: text("name").notNull(),
+    type: text("type").$type<"text" | "number" | "select" | "date">().notNull(),
+    options: jsonb("options").$type<string[]>().notNull().default([]),
+    position: doublePrecision("position").notNull().default(1024),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("custom_fields_board_position_idx").on(
+      table.boardId,
+      table.position,
+      table.id,
+    ),
+  ],
+);
+export const cardCustomValues = pgTable(
+  "card_custom_values",
+  {
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    fieldId: uuid("field_id")
+      .references(() => customFields.id, { onDelete: "cascade" })
+      .notNull(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    value: jsonb("value").$type<string | number>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.cardId, table.fieldId] }),
+    index("card_custom_values_board_idx").on(table.boardId),
+  ],
+);
+export const cardAttachments = pgTable(
+  "card_attachments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .references(() => boards.id, { onDelete: "cascade" })
+      .notNull(),
+    cardId: uuid("card_id")
+      .references(() => cards.id, { onDelete: "cascade" })
+      .notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("card_attachments_card_idx").on(table.cardId, table.createdAt),
+    index("card_attachments_board_idx").on(table.boardId),
+  ],
 );

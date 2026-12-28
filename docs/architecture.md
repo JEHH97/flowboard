@@ -134,9 +134,25 @@ the API/WebSocket origin. Redis credentials, when needed, live in
 `REDIS_URL` from your secret store; nothing is committed. The
 Compose Redis profile is internal-only with no published port.
 
-Known limits: one global Redis channel for board events and one for
-presence (every instance filters by board), and no event replay log
-(resync is a snapshot).
+Board events and presence publish on per-board Redis channels
+(`flowboard:board:<id>`, `flowboard:presence:<id>`). A short replay
+log keeps the newest 1000 sequenced events per board;
+`GET /boards/:id/events?afterSeq=N` returns them with a `complete`
+flag, and clients fall back to a snapshot when the log no longer
+covers their gap. Snapshots page cards per column (first 200, then
+`GET /boards/:id/cards?columnId=…&afterOrder=…`), and comment/checklist
+counts are scoped to the board being loaded.
+
+Background work runs on a PostgreSQL job queue (`jobs` table,
+`FOR UPDATE SKIP LOCKED`, exponential backoff, dedupe keys). Jobs are
+enqueued in the same transaction as the event that needs them
+(outbox), so Redis is never required for correctness. Retention is
+configurable: `ACTIVITY_RETENTION_DAYS` (unset keeps everything),
+`EVENT_LOG_RETENTION_HOURS` (default 24). `METRICS_ENABLED=true`
+exposes Prometheus `/metrics` (request counts, rolling p95, sockets,
+active jobs); there is no outbound telemetry. `scripts/backup.sh`,
+`scripts/restore.sh` and `scripts/load-test.mjs` cover verified
+backup/restore and load measurement against the stated targets.
 
 ## Demo seed
 

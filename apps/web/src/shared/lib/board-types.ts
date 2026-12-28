@@ -11,6 +11,10 @@ export type Card = {
   priority?: "none" | "low" | "medium" | "high" | "urgent";
   assigneeId?: string | null;
   commentCount?: number;
+  attachmentCount?: number;
+  blockedByCount?: number;
+  openBlockerCount?: number;
+  customValues?: Record<string, string | number>;
   checklistDone?: number;
   checklistTotal?: number;
   archivedAt?: string | null;
@@ -28,10 +32,19 @@ export type Column = {
   cards: Card[];
 };
 
+export type CustomField = {
+  id: string;
+  boardId: string;
+  name: string;
+  type: "text" | "number" | "select" | "date";
+  options: string[];
+  position: number;
+};
 export type Board = {
   id: string;
   name: string;
   role: string;
+  customFields?: CustomField[];
   /** Board event sequence at snapshot time (Phase 2 resync). */
   realtimeSeq?: number;
   columns: Column[];
@@ -80,4 +93,6 @@ export type Filters = {
   assignee: string;
   priority: string;
   overdueOnly: boolean;
+  customField?: string;
+  customValue?: string;
 };

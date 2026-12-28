@@ -19,22 +19,42 @@ an onboarding checklist and a personal My tasks view across boards.
 
 ## Views and global search
 
-The same board snapshot and filters drive three views: Board,
-Calendar (month/week, drag a card to change its due date) and Table
-(sortable by column, assignee, label, priority, due date and checklist
-progress, with inline title/priority/due editing). Global search looks
+The same board snapshot and filters drive Board, Calendar
+(month/week, drag a card to change its due date), Table (sortable,
+with inline title/priority/due/custom-field editing), Timeline
+(start/due bars, no critical path) and Swimlanes grouped by
+assignee. Lightweight Analytics summarizes cards by column,
+assignee, label and priority, plus overdue/blocked counts and recent
+activity. Global search looks
 across only the boards you belong to, using PostgreSQL trigram indexes
 over card titles and descriptions, with cursor pagination.
 
 ## Export, import and links
 
 A board exports as versioned `flowboard-board/v1` JSON (columns, WIP,
-labels, cards with priority/dates, checklists, comments, links and
-automations) or as a cards CSV. Import validates size and counts,
+labels, custom fields and values, cards with priority/dates,
+checklist groups, dependencies, comments, links, attachment metadata
+(not file bytes) and automations) or as a cards CSV with custom-field
+columns. Import validates size and counts,
 runs transactionally through board creation, and also accepts a basic
 Trello JSON export (lists, cards, labels, checklists and due dates;
 Trello attachments are not imported). Cards can carry safe http(s)
 link attachments with a title.
+
+## API, webhooks, email and card buttons
+
+Personal API tokens (read/write scopes, revocable, rate-limited,
+shown once) authenticate the public `/api/v1` REST API; an OpenAPI
+document lives at `/api/v1/openapi.json`. Board webhooks POST signed
+(`x-flowboard-signature: sha256=…`) HTTPS payloads for activity
+events, with private-address SSRF blocking, timeouts and job-queue
+retries; `WEBHOOKS_ENABLED=false` disables them per instance.
+Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`) sends invitation
+mail and a daily unread-notification digest through the job queue;
+the demo never sends mail and the product works without email.
+Automations gain due-soon and due-overdue triggers scanned hourly,
+and boards can define card action buttons (move, checklist, priority,
+archive).
 
 ## Activity log
 
@@ -64,7 +84,7 @@ paginate by cursor.
 
 ## Checklists
 
-One checklist per card, with add / rename / delete / reorder and
+Multiple named checklists per card, with add / rename / delete / reorder and
 mark-done recording who completed each item. Progress (`2/3` plus a
 thin bar) shows on the card face and updates live in every open
 client. Editors and owners write; viewers read. Completing a
@@ -164,13 +184,29 @@ if you want the round trip. The pair cannot ping-pong: the forward
 rule only matches in the origin column and the inverse only in the
 destination.
 
+## Rich cards
+
+Cards can carry file attachments stored on the instance volume
+(`UPLOAD_DIR`, `/data/uploads` in Compose), served only to board
+members with type/size/per-board quota limits; `ATTACHMENTS_ENABLED=false`
+disables uploads and the demo never accepts files. Operators are
+responsible for scanning/backing up uploaded content. Dependencies
+mark a card as blocked by another card on the same board, reject
+cycles, and surface open blockers on the card face, timeline and
+analytics without shifting dates. Custom fields (text, number,
+select, date) are board-scoped and integrated into the card dialog,
+table, filters/search, templates and export/import. Flowboard is an
+installable PWA; its service worker caches only the shell and never
+API or authenticated data.
+
 ## Current scope
 
-Deliberately not part of the product today: attachments, comment
-markdown, threads or reactions, mention notifications, card
-dependencies ("blocked by"), more than one checklist per card, and
-ownership transfer. Each is a design decision to revisit explicitly,
-not an omission.
+Workspaces/teams beyond per-board membership, OIDC/SSO and an
+instance-admin console are conditional: they enter only with real
+operator demand, because each adds identity, permission and support
+surface. Deliberately not part of the product today: docs/wiki/chat,
+CRM/OKR/portfolio, critical-path Gantt, configurable workflow
+engines, integration marketplaces and outbound telemetry.
 
 ## Ownership transfer
 

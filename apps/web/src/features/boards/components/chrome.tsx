@@ -569,6 +569,69 @@ export function BoardHeading({
           <option value="low">Low</option>
           <option value="none">None</option>
         </Select>
+        {(board.customFields ?? []).length > 0 && (
+          <>
+            <Select
+              id="filter-custom-field"
+              wrapperClassName="shrink-0"
+              className="w-[10rem]"
+              value={filters.customField ?? ""}
+              onChange={(event) =>
+                setFilters((f) => ({
+                  ...f,
+                  customField: event.target.value,
+                  customValue: "",
+                }))
+              }
+            >
+              <option value="">{t("Custom fields")}</option>
+              {(board.customFields ?? []).map((field) => (
+                <option key={field.id} value={field.id}>
+                  {field.name}
+                </option>
+              ))}
+            </Select>
+            {filters.customField &&
+              (() => {
+                const field = board.customFields?.find(
+                  (f) => f.id === filters.customField,
+                );
+                return field?.type === "select" ? (
+                  <Select
+                    id="filter-custom-value"
+                    wrapperClassName="shrink-0"
+                    className="w-[10rem]"
+                    value={filters.customValue ?? ""}
+                    onChange={(event) =>
+                      setFilters((f) => ({
+                        ...f,
+                        customValue: event.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">{t("Any value")}</option>
+                    {field.options.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <input
+                    className="input w-36"
+                    placeholder={field?.name}
+                    value={filters.customValue ?? ""}
+                    onChange={(event) =>
+                      setFilters((f) => ({
+                        ...f,
+                        customValue: event.target.value,
+                      }))
+                    }
+                  />
+                );
+              })()}
+          </>
+        )}
         <button
           type="button"
           aria-pressed={filters.overdueOnly}

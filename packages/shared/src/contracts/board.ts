@@ -171,6 +171,7 @@ const checklistTitleSchema = z
   .max(CHECKLIST_TITLE_MAX_LENGTH);
 export const createChecklistItemSchema = z.object({
   title: checklistTitleSchema,
+  checklistId: z.string().uuid().nullable().optional(),
 });
 export const updateChecklistItemSchema = z
   .object({
@@ -202,6 +203,7 @@ export type MoveChecklistItem = z.infer<typeof moveChecklistItemSchema>;
 
 export const checklistItemRecordSchema = z.object({
   id: z.string().uuid(),
+  checklistId: z.string().uuid().nullable().optional(),
   cardId: z.string().uuid(),
   boardId: z.string().uuid(),
   title: z.string().max(CHECKLIST_TITLE_MAX_LENGTH),
@@ -223,6 +225,19 @@ export type ChecklistItemRecord = z.infer<typeof checklistItemRecordSchema>;
  */
 export const checklistStateSchema = z.object({
   cardId: z.string().uuid(),
+  groups: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        cardId: z.string().uuid(),
+        boardId: z.string().uuid(),
+        title: z.string(),
+        position: z.number(),
+        createdAt: z.string().datetime(),
+        updatedAt: z.string().datetime(),
+      }),
+    )
+    .default([]),
   items: z.array(checklistItemRecordSchema),
   checklistDone: z.number().int().min(0),
   checklistTotal: z.number().int().min(0),
@@ -383,6 +398,13 @@ export const activityActionSchema = z.enum([
   "automation.assigned",
   "automation.labeled",
   "automation.archived",
+  "attachment.created",
+  "attachment.deleted",
+  "dependency.created",
+  "dependency.deleted",
+  "custom_field.created",
+  "custom_field.updated",
+  "custom_field.deleted",
 ]);
 export const activityEntityTypeSchema = z.enum([
   "card",
@@ -394,6 +416,9 @@ export const activityEntityTypeSchema = z.enum([
   "comment",
   "checklist",
   "automation",
+  "attachment",
+  "dependency",
+  "custom_field",
 ]);
 /**
  * Metadata is a render snapshot taken at mutation time (titles, column
@@ -657,6 +682,19 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     ...sequenced,
     type: z.literal("checklist.updated"),
     cardId: z.string().uuid(),
+    groups: z
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          cardId: z.string().uuid(),
+          boardId: z.string().uuid(),
+          title: z.string(),
+          position: z.number(),
+          createdAt: z.string().datetime(),
+          updatedAt: z.string().datetime(),
+        }),
+      )
+      .default([]),
     items: z.array(checklistItemRecordSchema),
     checklistDone: z.number().int().min(0),
     checklistTotal: z.number().int().min(0),
@@ -684,6 +722,17 @@ export const boardEventSchema = z.discriminatedUnion("type", [
   // Phase 3a (additive, still v2): every recorded mutation is followed
   // by its activity entry as the next sequenced event, so open panels
   // update live without a separate channel or sequence.
+  z.object({
+    ...sequenced,
+    type: z.literal("rich.updated"),
+    cardId: z.string().uuid().nullable(),
+    kind: z.enum([
+      "attachment",
+      "dependency",
+      "custom_field",
+      "checklist_group",
+    ]),
+  }),
   z.object({
     ...sequenced,
     type: z.literal("activity.created"),

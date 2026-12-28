@@ -56,6 +56,11 @@ import CalendarView from "../views/calendar/components/calendar-view";
 import TableView from "../views/table/components/table-view";
 import GlobalSearch from "../search/components/global-search";
 import PortabilityPanel from "../portability/components/portability-panel";
+import SettingsPanel from "../settings/components/settings-panel";
+import TimelineView, {
+  SwimlanesView,
+} from "../views/timeline/components/timeline-view";
+import AnalyticsPanel from "../analytics/components/analytics-panel";
 import {
   boardStats,
   filtersAreActive,
@@ -202,6 +207,8 @@ function BoardAppInner({
   const [viewMode, setViewMode] = useState<BoardViewMode>("board");
   const [searchOpen, setSearchOpen] = useState(false);
   const [portabilityOpen, setPortabilityOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [onboarding, setOnboarding] = useState<{
     dismissed: boolean;
     steps: Record<string, boolean>;
@@ -252,6 +259,16 @@ function BoardAppInner({
   const lastSeqRef = useRef<{ boardId: string; seq: number } | null>(null);
   const eventQueueRef = useRef<SequencedBoardEvent[]>([]);
   const resyncingRef = useRef(false);
+  // Replay-on-reconnect is single-flight per board: a second
+  // sync.hello while a replay runs only extends its target seq, and
+  // the generation token lets a superseded replay (board switch, a
+  // newer replay) abort without touching the new owner's state.
+  const replayRef = useRef<{
+    boardId: string;
+    generation: number;
+    targetSeq: number;
+  } | null>(null);
+  const replayGenerationRef = useRef(0);
   const eventStateRef = useRef<BoardEventState>({
     board: null,
     labels: [],
@@ -408,6 +425,26 @@ function BoardAppInner({
     [],
   );
 
+  // Access revoked while we were away: leave the ghost board
+  // instead of retrying forever. Shared by the snapshot resync
+  // (403 on load) and the replay fetch (403 on /events).
+  const leaveBoardAfterAccessLoss = useCallback(
+    (boardId: string) => {
+      if (boardRef.current?.id !== boardId) return;
+      pushToast("You no longer have access to this board.");
+      setInviteOpen(false);
+      setSelectedCard(null);
+      setFilters(EMPTY_FILTERS);
+      setViewers([]);
+      lastSeqRef.current = null;
+      eventQueueRef.current = [];
+      resyncingRef.current = false;
+      replayRef.current = null;
+      void loadBoard().catch(() => undefined);
+    },
+    [loadBoard, pushToast],
+  );
+
   const scheduleReload = useCallback(
     (boardId: string, refreshList = false) => {
       if (draggingRef.current) {
@@ -424,25 +461,13 @@ function BoardAppInner({
             // Access revoked while we were away (the member.removed
             // event itself was missed): a snapshot now answers 403.
             // Leave the ghost board instead of retrying forever.
-            if (
-              error instanceof ApiError &&
-              error.status === 403 &&
-              boardRef.current?.id === boardId
-            ) {
-              pushToast("You no longer have access to this board.");
-              setInviteOpen(false);
-              setSelectedCard(null);
-              setFilters(EMPTY_FILTERS);
-              setViewers([]);
-              lastSeqRef.current = null;
-              eventQueueRef.current = [];
-              void loadBoard().catch(() => undefined);
-            }
+            if (error instanceof ApiError && error.status === 403)
+              leaveBoardAfterAccessLoss(boardId);
           },
         );
       }, 200);
     },
-    [loadBoard, pushToast],
+    [leaveBoardAfterAccessLoss, loadBoard],
   );
 
   // ---- Incremental realtime events (Phase 2) -----------------------------
@@ -463,8 +488,13 @@ function BoardAppInner({
     });
   }, []);
 
+  // Side effects that ride along with applying an event (activity,
+  // comments, checklists, panel version bumps). In replay mode the
+  // state sync still happens, but stale toasts are suppressed and a
+  // rich.updated does not reload per event: the caller is told via
+  // the return value and reloads once at the end if any occurred.
   const captureActivity = useCallback(
-    (event: SequencedBoardEvent) => {
+    (event: SequencedBoardEvent, replay = false): boolean => {
       if (
         event.type === "card.archived" ||
         event.type === "card.restored" ||
@@ -478,6 +508,7 @@ function BoardAppInner({
       // commitEventState closes it; say why instead of vanishing.
       const selected = selectedCardRef.current;
       if (
+        !replay &&
         selected &&
         event.actorId &&
         event.actorId !== userRef.current?.id &&
@@ -500,6 +531,7 @@ function BoardAppInner({
       )
         setMembersLiveVersion((value) => value + 1);
       if (
+        !replay &&
         event.type === "member.updated" &&
         event.member.id === userRef.current?.id &&
         event.actorId !== userRef.current?.id
@@ -509,13 +541,17 @@ function BoardAppInner({
             ? "Your role changed to viewer — you can view and comment, but no longer edit."
             : "Your role changed to editor — you can create, edit and move cards again.",
         );
+      if (event.type === "rich.updated") {
+        if (!replay) scheduleReload(event.boardId);
+        return true;
+      }
       if (event.type === "activity.created") {
         setLiveActivity((current) =>
           current.some((entry) => entry.id === event.activity.id)
             ? current
             : [event.activity, ...current].slice(0, 100),
         );
-        return;
+        return false;
       }
       if (
         event.type === "comment.created" ||
@@ -557,6 +593,7 @@ function BoardAppInner({
             ...current.filter((entry) => entry.cardId !== checklist.cardId),
             {
               cardId: checklist.cardId,
+              groups: checklist.groups ?? [],
               items: checklist.items,
               checklistDone: checklist.checklistDone,
               checklistTotal: checklist.checklistTotal,
@@ -566,8 +603,9 @@ function BoardAppInner({
           ].slice(-100),
         );
       }
+      return false;
     },
-    [pushToast],
+    [pushToast, scheduleReload],
   );
 
   // The open dialog reports its merged conversation length so the
@@ -625,12 +663,69 @@ function BoardAppInner({
     [],
   );
 
+  // The one dispatch for sequenced events, shared by the live
+  // socket, the drag/resync queue drain and reconnect replay, so
+  // every path applies (or exits on) an event identically. Callers
+  // own the sequence gate: live/drain check duplicate/gap first,
+  // replay validates an unbroken chain up to the hello seq.
+  // `terminal` means the board is gone for us (deleted, or we were
+  // removed/left) and state was already reset; `rich` reports a
+  // rich.updated so replay can reload once at the end instead of
+  // per event. Terminal toasts stay even in replay: they explain
+  // why the board just exited, unlike stale per-event toasts.
+  const dispatchSequenced = useCallback(
+    (
+      event: SequencedBoardEvent,
+      replay = false,
+    ): { terminal: boolean; rich: boolean } => {
+      if (event.type === "board.deleted") {
+        pushToast("This board was deleted by its owner.");
+        setFilters(EMPTY_FILTERS);
+        lastSeqRef.current = null;
+        eventQueueRef.current = [];
+        resyncingRef.current = false;
+        replayRef.current = null;
+        void loadBoard().catch(() => undefined);
+        return { terminal: true, rich: false };
+      }
+      if (
+        (event.type === "member.removed" || event.type === "member.left") &&
+        event.userId === userRef.current?.id
+      ) {
+        pushToast(
+          event.type === "member.removed"
+            ? "You were removed from this board by its owner."
+            : "You left this board.",
+        );
+        setInviteOpen(false);
+        setSelectedCard(null);
+        setFilters(EMPTY_FILTERS);
+        setViewers([]);
+        setConnected(false);
+        lastSeqRef.current = null;
+        eventQueueRef.current = [];
+        resyncingRef.current = false;
+        replayRef.current = null;
+        void loadBoard().catch(() => undefined);
+        return { terminal: true, rich: false };
+      }
+      if (event.type === "card.restored") cancelLeaving(event.card.id);
+      if (event.type === "column.restored") cancelLeaving(event.column.id);
+      const next = applyBoardEvent(eventStateRef.current, event);
+      lastSeqRef.current = { boardId: event.boardId, seq: event.seq };
+      const rich = captureActivity(event, replay);
+      commitEventState(next);
+      return { terminal: false, rich };
+    },
+    [cancelLeaving, captureActivity, commitEventState, loadBoard, pushToast],
+  );
+
   const applySequencedEvent = useCallback(
     (event: SequencedBoardEvent) => {
       if (boardRef.current?.id !== event.boardId) return;
       if (draggingRef.current || resyncingRef.current) {
         // Never swap the board under an active drag, and never apply
-        // out of order while a snapshot resync is in flight.
+        // out of order while a resync (snapshot or replay) runs.
         if (
           !eventQueueRef.current.some(
             (queued) => queued.eventId === event.eventId,
@@ -651,14 +746,9 @@ function BoardAppInner({
         scheduleReload(event.boardId);
         return;
       }
-      if (event.type === "card.restored") cancelLeaving(event.card.id);
-      if (event.type === "column.restored") cancelLeaving(event.column.id);
-      const next = applyBoardEvent(eventStateRef.current, event);
-      lastSeqRef.current = { boardId: event.boardId, seq: event.seq };
-      captureActivity(event);
-      commitEventState(next);
+      dispatchSequenced(event);
     },
-    [cancelLeaving, captureActivity, commitEventState, scheduleReload],
+    [dispatchSequenced, scheduleReload],
   );
 
   const drainEventQueue = useCallback(() => {
@@ -682,15 +772,123 @@ function BoardAppInner({
         scheduleReload(boardId);
         return;
       }
-      if (event.type === "card.restored") cancelLeaving(event.card.id);
-      if (event.type === "column.restored") cancelLeaving(event.column.id);
-      const next = applyBoardEvent(eventStateRef.current, event);
-      lastSeqRef.current = { boardId, seq: event.seq };
-      captureActivity(event);
-      commitEventState(next);
+      if (dispatchSequenced(event).terminal) return;
     }
-  }, [cancelLeaving, captureActivity, commitEventState, scheduleReload]);
+  }, [dispatchSequenced, scheduleReload]);
   drainQueueRef.current = drainEventQueue;
+
+  // Reconnect replay: an optimisation over the snapshot resync,
+  // never a replacement for it. Pages the bounded event log from
+  // the last applied seq up to the sync.hello seq, validating the
+  // schema, board and an unbroken seq chain for every event, and
+  // applies through the same dispatch as live events (with stale
+  // toasts and per-event rich reloads suppressed; one reload at
+  // the end if any rich.updated was replayed). Live events queue
+  // meanwhile (resyncing) and drain afterwards. Any gap, invalid
+  // page or fetch error falls back to the snapshot resync; a 403
+  // means access was revoked while away and exits the board.
+  // Single-flight: the caller extends replayRef.targetSeq instead
+  // of starting a second replay, and the generation + board +
+  // anchor checks make a superseded replay abort silently without
+  // clearing state its successor (or a snapshot) now owns.
+  const replayMissedEvents = useCallback(
+    async (boardId: string, fromSeq: number, targetSeq: number) => {
+      const generation = ++replayGenerationRef.current;
+      replayRef.current = { boardId, generation, targetSeq };
+      resyncingRef.current = true;
+      let cursor = fromSeq;
+      let richUpdated = false;
+      const isCurrent = () =>
+        replayRef.current?.generation === generation &&
+        boardRef.current?.id === boardId;
+      const finish = (
+        outcome: "done" | "fallback" | "access-lost" | "superseded",
+      ) => {
+        // A newer replay owns the refs now; touch nothing.
+        if (replayRef.current?.generation !== generation) return;
+        replayRef.current = null;
+        if (outcome === "done") {
+          resyncingRef.current = false;
+          drainEventQueue();
+          if (richUpdated && boardRef.current?.id === boardId)
+            scheduleReload(boardId);
+        } else if (outcome === "fallback") {
+          // Snapshot resync takes over; resyncing stays on until
+          // it anchors (scheduleReload queues behind a drag).
+          resyncingRef.current = true;
+          scheduleReload(boardId);
+        } else if (outcome === "access-lost") {
+          leaveBoardAfterAccessLoss(boardId);
+        }
+        // "superseded": board switch / snapshot / terminal event
+        // already reset or re-anchored state; leave it alone.
+      };
+      try {
+        while (cursor < (replayRef.current?.targetSeq ?? cursor)) {
+          const page = await request<{
+            events: unknown;
+            hasMore?: unknown;
+          }>(`/boards/${boardId}/events?afterSeq=${cursor}&limit=500`);
+          if (!isCurrent()) return finish("superseded");
+          // Never swap the board under a drag that started while
+          // the page was in flight; the snapshot queues behind it.
+          if (draggingRef.current)
+            throw new Error("Replay interrupted by drag");
+          const anchor = lastSeqRef.current;
+          if (anchor?.boardId !== boardId || anchor.seq !== cursor) {
+            // A snapshot (or board switch) re-anchored meanwhile.
+            // If it already covers the hello seq we are done;
+            // otherwise its owner drives the resync, not us.
+            return finish(
+              anchor?.boardId === boardId &&
+                anchor.seq >= (replayRef.current?.targetSeq ?? cursor)
+                ? "done"
+                : "superseded",
+            );
+          }
+          if (!page || !Array.isArray(page.events))
+            throw new Error("Invalid replay page");
+          let advanced = false;
+          for (const raw of page.events) {
+            if (cursor >= (replayRef.current?.targetSeq ?? cursor)) break;
+            const parsed = boardEventSchema.safeParse(raw);
+            if (
+              !parsed.success ||
+              parsed.data.boardId !== boardId ||
+              parsed.data.type === "presence.snapshot" ||
+              parsed.data.type === "sync.hello" ||
+              parsed.data.seq !== cursor + 1
+            )
+              throw new Error("Replay sequence gap");
+            const result = dispatchSequenced(parsed.data, true);
+            richUpdated = richUpdated || result.rich;
+            if (result.terminal) return finish("superseded");
+            cursor = parsed.data.seq;
+            advanced = true;
+          }
+          if (cursor >= (replayRef.current?.targetSeq ?? cursor)) break;
+          // No progress, or the log ends before the hello seq
+          // (pruned / best-effort insert missed): snapshot.
+          if (!advanced || page.hasMore === false)
+            throw new Error("Replay log incomplete");
+        }
+        return finish("done");
+      } catch (error) {
+        if (!isCurrent()) return finish("superseded");
+        return finish(
+          error instanceof ApiError && error.status === 403
+            ? "access-lost"
+            : "fallback",
+        );
+      }
+    },
+    [
+      dispatchSequenced,
+      drainEventQueue,
+      leaveBoardAfterAccessLoss,
+      scheduleReload,
+    ],
+  );
 
   // Phase 3d: archiving hits the server immediately; the Undo toast
   // simply calls restore. Closing the tab can no longer leave a
@@ -777,8 +975,9 @@ function BoardAppInner({
 
   // Realtime presence + incremental board events, with reconnect
   // backoff so a server restart or network blip self-heals. Missed
-  // events are detected by sequence (sync.hello / gaps) and resynced
-  // from a snapshot; the common path applies events in place.
+  // events are detected by sequence (sync.hello / gaps): reconnect
+  // tries a bounded log replay first and falls back to a snapshot
+  // resync on any gap or error; the common path applies in place.
   useEffect(() => {
     if (!board?.id) return;
     const boardId = board.id;
@@ -849,6 +1048,9 @@ function BoardAppInner({
             if (!parsed.success) return;
             const message = parsed.data;
             if (message.boardId !== boardId) return;
+            // Stale socket for a board we already left: its hello
+            // must not resync (or exit) the board now on screen.
+            if (boardRef.current?.id !== boardId) return;
             if (message.type === "presence.snapshot") {
               setViewers(message.users);
               return;
@@ -858,55 +1060,51 @@ function BoardAppInner({
                 lastSeqRef.current?.boardId === boardId
                   ? lastSeqRef.current.seq
                   : null;
-              if (lastSeq === null || message.seq !== lastSeq) {
-                // Missed events while disconnected (or no snapshot
-                // anchor yet): resync once from a snapshot.
-                if (!draggingRef.current) {
-                  resyncingRef.current = true;
-                  scheduleReload(boardId);
+              if (lastSeq !== null && message.seq === lastSeq) return;
+              // Missed events while disconnected. With a snapshot
+              // anchor on this same board and a hello seq ahead of
+              // it, replay the bounded log as an optimisation
+              // (snapshot fallback on any gap/error). No anchor, a
+              // hello seq behind us, an active drag, or a snapshot
+              // resync already in flight keep the snapshot path.
+              if (
+                lastSeq !== null &&
+                message.seq > lastSeq &&
+                boardRef.current?.id === boardId &&
+                !draggingRef.current
+              ) {
+                const active = replayRef.current;
+                if (active?.boardId === boardId) {
+                  // Single-flight: extend the running replay.
+                  active.targetSeq = Math.max(active.targetSeq, message.seq);
+                } else if (!resyncingRef.current) {
+                  void replayMissedEvents(boardId, lastSeq, message.seq);
                 } else {
-                  reloadQueuedFor.current = boardId;
+                  scheduleReload(boardId);
                 }
+              } else if (!draggingRef.current) {
+                resyncingRef.current = true;
+                scheduleReload(boardId);
+              } else {
+                reloadQueuedFor.current = boardId;
               }
               return;
             }
-            if (message.type === "board.deleted") {
-              const lastSeq =
-                lastSeqRef.current?.boardId === boardId
-                  ? lastSeqRef.current.seq
-                  : null;
-              if (decideSeq(lastSeq, message.seq) === "duplicate") return;
-              pushToast("This board was deleted by its owner.");
-              setFilters(EMPTY_FILTERS);
-              lastSeqRef.current = null;
-              eventQueueRef.current = [];
-              void loadBoard().catch(() => undefined);
-              return;
-            }
+            // Terminal events exit immediately, even mid-drag or
+            // mid-resync, and even across a sequence gap; only a
+            // duplicate is ignored. Same dispatch as replay/drain.
             if (
-              (message.type === "member.removed" ||
+              message.type === "board.deleted" ||
+              ((message.type === "member.removed" ||
                 message.type === "member.left") &&
-              message.userId === userRef.current?.id
+                message.userId === userRef.current?.id)
             ) {
               const lastSeq =
                 lastSeqRef.current?.boardId === boardId
                   ? lastSeqRef.current.seq
                   : null;
               if (decideSeq(lastSeq, message.seq) === "duplicate") return;
-              pushToast(
-                message.type === "member.removed"
-                  ? "You were removed from this board by its owner."
-                  : "You left this board.",
-              );
-              setInviteOpen(false);
-              setSelectedCard(null);
-              setFilters(EMPTY_FILTERS);
-              setViewers([]);
-              setConnected(false);
-              lastSeqRef.current = null;
-              eventQueueRef.current = [];
-              resyncingRef.current = false;
-              void loadBoard().catch(() => undefined);
+              dispatchSequenced(message);
               return;
             }
             applySequencedEvent(message);
@@ -926,7 +1124,14 @@ function BoardAppInner({
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [board?.id, scheduleReload, pushToast, applySequencedEvent, loadBoard]);
+  }, [
+    board?.id,
+    scheduleReload,
+    pushToast,
+    applySequencedEvent,
+    dispatchSequenced,
+    replayMissedEvents,
+  ]);
 
   useEffect(() => {
     if (!user) return;
@@ -1851,7 +2056,15 @@ function BoardAppInner({
                 role="tablist"
                 aria-label="Board view"
               >
-                {(["board", "calendar", "table"] as const).map((mode) => (
+                {(
+                  [
+                    "board",
+                    "calendar",
+                    "table",
+                    "timeline",
+                    "swimlanes",
+                  ] as const
+                ).map((mode) => (
                   <button
                     key={mode}
                     role="tab"
@@ -1864,12 +2077,22 @@ function BoardAppInner({
                         ? "Board"
                         : mode === "calendar"
                           ? "Calendar"
-                          : "Table",
+                          : mode === "table"
+                            ? "Table"
+                            : mode === "timeline"
+                              ? "Timeline"
+                              : "Swimlanes",
                     )}
                   </button>
                 ))}
                 <button
                   className="btn btn-soft ml-auto"
+                  onClick={() => setAnalyticsOpen(true)}
+                >
+                  {t("Analytics")}
+                </button>
+                <button
+                  className="btn btn-soft"
                   onClick={() => setSearchOpen(true)}
                 >
                   {t("Search all boards")}
@@ -1886,9 +2109,35 @@ function BoardAppInner({
                     void updateCardFromView(card, { dueDate })
                   }
                 />
+              ) : viewMode === "timeline" ? (
+                <TimelineView
+                  columns={visibleColumns}
+                  members={members}
+                  onOpenCard={(card) => {
+                    setCardError("");
+                    setSelectedCard(card);
+                  }}
+                />
+              ) : viewMode === "swimlanes" ? (
+                <SwimlanesView
+                  columns={visibleColumns}
+                  members={members}
+                  onOpenCard={(card) => {
+                    setCardError("");
+                    setSelectedCard(card);
+                  }}
+                />
               ) : viewMode === "table" ? (
                 <TableView
                   columns={visibleColumns}
+                  customFields={board.customFields ?? []}
+                  onCustomValue={async (card, fieldId, value) => {
+                    await request(
+                      `/boards/${board.id}/cards/${card.id}/custom-fields/${fieldId}`,
+                      { method: "PUT", body: JSON.stringify({ value }) },
+                    );
+                    await loadBoard(board.id);
+                  }}
                   members={members}
                   labels={labels}
                   readOnly={readOnly}
@@ -1976,6 +2225,41 @@ function BoardAppInner({
                               );
                             }}
                             onArchiveRequest={setArchiveColumnTarget}
+                            onLoadMoreCards={async (column) => {
+                              if (!board) return;
+                              const last = column.cards.at(-1);
+                              const page = await request<{
+                                items: Card[];
+                                nextAfterOrder: number | null;
+                              }>(
+                                `/boards/${board.id}/cards?columnId=${column.id}&limit=200${last ? `&afterOrder=${last.order}` : ""}`,
+                              );
+                              setBoard((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      columns: current.columns.map((item) =>
+                                        item.id === column.id
+                                          ? {
+                                              ...item,
+                                              cards: [
+                                                ...item.cards,
+                                                ...page.items.filter(
+                                                  (card) =>
+                                                    !item.cards.some(
+                                                      (c) => c.id === card.id,
+                                                    ),
+                                                ),
+                                              ],
+                                              hasMoreCards:
+                                                page.nextAfterOrder !== null,
+                                            }
+                                          : item,
+                                      ),
+                                    }
+                                  : current,
+                              );
+                            }}
                             automationCount={
                               automations.filter(
                                 (rule) =>
@@ -2082,6 +2366,9 @@ function BoardAppInner({
         liveChecklists={liveChecklists}
         members={members}
         labels={labels}
+        columns={board?.columns ?? []}
+        customFields={board?.customFields ?? []}
+        onRichChanged={() => board && void loadBoard(board.id)}
         open={selectedCard !== null}
         readOnly={readOnly}
         saving={savingCard}
@@ -2227,6 +2514,17 @@ function BoardAppInner({
         onBoardCreated={(boardId) => void loadBoard(boardId)}
         onChanged={() => board && void loadBoard(board.id)}
       />
+      <AnalyticsPanel
+        board={board}
+        members={members}
+        open={analyticsOpen}
+        onClose={() => setAnalyticsOpen(false)}
+      />
+      <SettingsPanel
+        open={settingsOpen}
+        board={board}
+        onClose={() => setSettingsOpen(false)}
+      />
       <PortabilityPanel
         open={portabilityOpen}
         board={board}
@@ -2292,6 +2590,31 @@ function BoardAppInner({
             run: () => setViewMode("calendar"),
           },
           { id: "table", label: t("Table"), run: () => setViewMode("table") },
+          {
+            id: "timeline",
+            label: t("Timeline"),
+            run: () => setViewMode("timeline"),
+          },
+          {
+            id: "swimlanes",
+            label: t("Swimlanes"),
+            run: () => setViewMode("swimlanes"),
+          },
+          {
+            id: "analytics",
+            label: t("Analytics"),
+            run: () => setAnalyticsOpen(true),
+          },
+          {
+            id: "settings",
+            label: t("Settings"),
+            run: () => setSettingsOpen(true),
+          },
+          {
+            id: "portability",
+            label: t("Export / import"),
+            run: () => setPortabilityOpen(true),
+          },
           {
             id: "templates",
             label: t("Templates"),
