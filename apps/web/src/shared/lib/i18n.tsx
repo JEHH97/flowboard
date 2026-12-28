@@ -653,6 +653,14 @@ const ES: Record<string, string> = {
   comments: "comentarios",
   "from the board": "del tablero",
   "to reorder": "para reordenar",
+  "Apply to card": "Aplicar a la tarjeta",
+  "Add to column": "Añadir a la columna",
+  "No cards on this board yet — add a card first, then apply the checklist.":
+    "Aún no hay tarjetas en este tablero: añade una primero y luego aplica la lista.",
+  "Checklist applied to": "Lista aplicada a",
+  private: "privada",
+  board: "tablero",
+  checklist: "lista de verificación",
 };
 
 interface I18nValue {

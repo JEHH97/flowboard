@@ -5,6 +5,7 @@ import { Download, FileUp, LayoutTemplate, Trash2, X } from "lucide-react";
 import { request } from "../../../shared/lib/board-api";
 import type { Board } from "../../../shared/lib/board-types";
 import { useI18n } from "../../../shared/lib/i18n";
+import Select from "../../../shared/ui/select";
 
 interface TemplateRow {
   id: string;
@@ -37,6 +38,17 @@ export default function TemplatesPanel({
   const [includeCards, setIncludeCards] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Destination chosen per template, so applying a checklist never
+  // depends on a card being selected behind the panel.
+  const [destinations, setDestinations] = useState<Record<string, string>>({});
+  const [applied, setApplied] = useState("");
+  const allCards = (board?.columns ?? []).flatMap((column) =>
+    column.cards.map((card) => ({ card, columnName: column.name })),
+  );
+  const defaultCardId =
+    (selectedCardId && allCards.some(({ card }) => card.id === selectedCardId)
+      ? selectedCardId
+      : allCards[0]?.card.id) ?? "";
   const load = useCallback(async () => {
     const data = await request<{ items: TemplateRow[] }>(
       board ? `/templates?boardId=${board.id}` : "/templates",
@@ -179,7 +191,7 @@ export default function TemplatesPanel({
                   <div>
                     <h3 className="font-semibold">{item.name}</h3>
                     <p className="text-xs tracking-wide text-muted uppercase">
-                      {item.kind} · {item.scope}
+                      {t(item.kind)} · {t(item.scope)}
                     </p>
                     {item.description && (
                       <p className="mt-1 text-sm text-muted">
@@ -232,73 +244,149 @@ export default function TemplatesPanel({
                   </button>
                 )}
                 {item.kind === "card" && board?.columns[0] && (
-                  <button
-                    className="btn btn-soft mt-3"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const card = (item.payload.card ?? {}) as {
-                          title?: string;
-                          description?: string;
-                          labels?: string[];
-                          priority?: string;
-                          checklist?: string[];
-                        };
-                        const created = await request<{ id: string }>(
-                          `/boards/${board.id}/cards`,
-                          {
-                            method: "POST",
-                            body: JSON.stringify({
-                              columnId: board.columns[0]?.id,
-                              title: card.title ?? item.name,
-                              description: card.description ?? "",
-                              labels: card.labels ?? [],
-                              priority: card.priority ?? "none",
-                            }),
-                          },
-                        );
-                        if (card.checklist?.length)
-                          await request(
-                            `/boards/${board.id}/cards/${created.id}/checklist/bulk`,
+                  <div className="mt-3 grid gap-2">
+                    <label className="field-label">
+                      {t("Add to column")}
+                      <Select
+                        wrapperClassName="w-full"
+                        aria-label={t("Add to column")}
+                        value={
+                          destinations[item.id] ?? board.columns[0]?.id ?? ""
+                        }
+                        onChange={(e) =>
+                          setDestinations((current) => ({
+                            ...current,
+                            [item.id]: e.target.value,
+                          }))
+                        }
+                      >
+                        {board.columns.map((column) => (
+                          <option key={column.id} value={column.id}>
+                            {column.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                    <button
+                      className="btn btn-soft justify-self-start"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          const card = (item.payload.card ?? {}) as {
+                            title?: string;
+                            description?: string;
+                            labels?: string[];
+                            priority?: string;
+                            checklist?: string[];
+                          };
+                          const created = await request<{ id: string }>(
+                            `/boards/${board.id}/cards`,
                             {
                               method: "POST",
-                              body: JSON.stringify({ items: card.checklist }),
+                              body: JSON.stringify({
+                                columnId:
+                                  destinations[item.id] ?? board.columns[0]?.id,
+                                title: card.title ?? item.name,
+                                description: card.description ?? "",
+                                labels: card.labels ?? [],
+                                priority: card.priority ?? "none",
+                              }),
                             },
                           );
-                        onChanged();
-                      })
-                    }
-                  >
-                    {t("Add card")}
-                  </button>
+                          if (card.checklist?.length)
+                            await request(
+                              `/boards/${board.id}/cards/${created.id}/checklist/bulk`,
+                              {
+                                method: "POST",
+                                body: JSON.stringify({ items: card.checklist }),
+                              },
+                            );
+                          onChanged();
+                        })
+                      }
+                    >
+                      {t("Add card")}
+                    </button>
+                  </div>
                 )}
-                {item.kind === "checklist" && board && selectedCardId && (
-                  <button
-                    className="btn btn-soft mt-3"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const checklist = (item.payload.checklist ?? {}) as {
-                          items?: string[];
-                        };
-                        await request(
-                          `/boards/${board.id}/cards/${selectedCardId}/checklist/bulk`,
-                          {
-                            method: "POST",
-                            body: JSON.stringify({
-                              items: checklist.items ?? [],
-                            }),
-                          },
-                        );
-                        onChanged();
-                      })
-                    }
-                  >
-                    {t("Apply checklist")}
-                  </button>
+                {item.kind === "checklist" && board && (
+                  <div className="mt-3 grid gap-2">
+                    {allCards.length === 0 ? (
+                      <p className="text-sm text-muted">
+                        {t(
+                          "No cards on this board yet — add a card first, then apply the checklist.",
+                        )}
+                      </p>
+                    ) : (
+                      <>
+                        <label className="field-label">
+                          {t("Apply to card")}
+                          <Select
+                            wrapperClassName="w-full"
+                            aria-label={t("Apply to card")}
+                            value={destinations[item.id] ?? defaultCardId}
+                            onChange={(e) =>
+                              setDestinations((current) => ({
+                                ...current,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            {board.columns.map((column) => (
+                              <optgroup key={column.id} label={column.name}>
+                                {column.cards.map((card) => (
+                                  <option key={card.id} value={card.id}>
+                                    {card.title}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </Select>
+                        </label>
+                        <button
+                          className="btn btn-soft justify-self-start"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const checklist = (item.payload.checklist ??
+                                {}) as { items?: string[] };
+                              const targetId =
+                                destinations[item.id] ?? defaultCardId;
+                              await request(
+                                `/boards/${board.id}/cards/${targetId}/checklist/bulk`,
+                                {
+                                  method: "POST",
+                                  body: JSON.stringify({
+                                    items: checklist.items ?? [],
+                                  }),
+                                },
+                              );
+                              const target = allCards.find(
+                                ({ card }) => card.id === targetId,
+                              );
+                              setApplied(
+                                `${t("Checklist applied to")} ${target?.card.title ?? ""}`,
+                              );
+                              onChanged();
+                            })
+                          }
+                        >
+                          {t("Apply checklist")}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </article>
             ))}
+            {applied && (
+              <p
+                className="text-sm font-medium text-accent-strong"
+                role="status"
+              >
+                {applied}
+              </p>
+            )}
             {!items.length && (
               <p className="text-sm text-muted">
                 {t("No saved templates yet.")}
