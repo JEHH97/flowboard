@@ -31,6 +31,10 @@
     0 1px 2px rgb(23 35 31 / 0.06), 0 4px 14px rgb(23 35 31 / 0.05);
   --shadow-pop: 0 12px 32px rgb(23 35 31 / 0.16), 0 2px 8px rgb(23 35 31 / 0.1);
   --ring: rgb(23 108 82 / 0.35);
+  --scrollbar-thumb: #b9cabd;
+  --scrollbar-thumb-hover: #8fae97;
+  --scrollbar-track: rgb(23 35 31 / 0.04);
+  color-scheme: light;
 }
 
 .dark {
@@ -55,6 +59,10 @@
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
   --ring: rgba(76, 195, 138, 0.45);
+  --scrollbar-thumb: #3d5044;
+  --scrollbar-thumb-hover: #57755f;
+  --scrollbar-track: rgb(232 239 233 / 0.05);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -196,6 +204,152 @@
   }
   ::selection {
     background: var(--accent-soft);
+  }
+  /* Premium scrollbars everywhere: thin, rounded, token-coloured,
+     no arrow buttons, a whisper of track so the affordance is never
+     hidden. Firefox via scrollbar-*, WebKit via pseudo-elements.
+     The thumb uses a transparent border + padding-box clip so it
+     floats inside its gutter instead of touching content. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+    min-height: 2.5rem;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    border-width: 2px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* Native controls speak the design system in both themes.
+     color-scheme (tokens above) themes the date picker, select
+     dropdown and other UA surfaces; accent-color themes the rest. */
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    accent-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check) {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 0.35rem;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--on-accent);
+    cursor: pointer;
+    vertical-align: -0.2em;
+    transition:
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      transform 0.12s ease;
+  }
+  input[type="checkbox"]:not(.checklist-check):hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check):checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check):checked::after {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    background: currentColor;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  }
+  input[type="checkbox"]:not(.checklist-check):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  input[type="radio"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    cursor: pointer;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.55;
+    border-radius: 0.35rem;
+    padding: 0.15rem;
+    transition:
+      opacity 0.16s ease,
+      background-color 0.16s ease;
+  }
+  input[type="date"]:hover::-webkit-calendar-picker-indicator,
+  input[type="date"]:focus::-webkit-calendar-picker-indicator {
+    opacity: 1;
+    background: var(--accent-soft);
+  }
+  /* Colour swatch as a proper control, same 42px height and radius
+     as inputs/buttons instead of the chunky UA block. */
+  .color-input {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 2.625rem;
+    height: 2.625rem;
+    flex-shrink: 0;
+    padding: 0.3rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.65rem;
+    background: var(--surface);
+    cursor: pointer;
+    transition:
+      border-color 0.16s ease,
+      box-shadow 0.16s ease,
+      transform 0.12s ease;
+  }
+  .color-input:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .color-input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+  .color-input:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .color-input::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+  .color-input::-webkit-color-swatch {
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+  }
+  .color-input::-moz-color-swatch {
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+  }
+  textarea.input {
+    scrollbar-gutter: stable;
+    resize: vertical;
   }
 }
 
@@ -405,7 +559,7 @@
     padding: 0;
     max-width: min(34rem, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
+    overflow: hidden;
     width: 100%;
   }
   .dialog-shell-wide {
@@ -619,17 +773,11 @@
     background: var(--surface-muted);
     animation: shimmer 1.4s ease-in-out infinite;
   }
+  /* Scroll regions reserve their gutter so content never jumps when
+     a scrollbar appears, and keep breathing room from the thumb. */
   .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
-  }
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 8px;
-  }
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border-radius: 999px;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
   }
 
   /* Checklist (Phase 3c): animated checkbox, soft strike-through and

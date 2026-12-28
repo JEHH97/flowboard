@@ -199,6 +199,7 @@ export function CardDescriptionSection({
             </label>
             <input
               id="new-label-color"
+              className="color-input"
               type="color"
               aria-label={t("New label color")}
               value={newColor}

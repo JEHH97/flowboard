@@ -42,8 +42,8 @@ export function Dialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="p-6">
-        <header className="mb-5 flex items-start justify-between gap-4">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <header className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4">
           <div>
             {eyebrow && <p className="eyebrow mb-1">{eyebrow}</p>}
             <h2 className="font-display text-[1.25rem] leading-tight font-bold tracking-[-0.025em] text-ink">
@@ -59,7 +59,9 @@ export function Dialog({
             <X size={18} aria-hidden="true" />
           </button>
         </header>
-        {children}
+        <div className="scrollbar-thin min-h-0 overflow-y-auto px-6 pb-6">
+          {children}
+        </div>
       </div>
     </dialog>
   );

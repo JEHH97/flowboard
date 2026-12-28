@@ -31,7 +31,7 @@ export default function CalendarView({
   const key = (date: Date) => date.toLocaleDateString("en-CA");
   return (
     <section
-      className="flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="scrollbar-thin flex-1 overflow-auto px-4 py-5 sm:px-6"
       aria-label={t("Calendar")}
     >
       <div className="mb-4 flex flex-wrap items-center gap-2">

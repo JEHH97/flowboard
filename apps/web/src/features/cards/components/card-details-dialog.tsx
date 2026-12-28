@@ -276,7 +276,7 @@ export default function CardDetailsDialog({
 
   return (
     <dialog
-      className="dialog-shell card-dialog-shell m-auto"
+      className="dialog-shell card-dialog-shell m-auto flex max-h-[calc(100dvh-1rem)] flex-col"
       ref={dialogRef}
       aria-labelledby="card-details-title"
       aria-describedby="card-details-description"
@@ -289,7 +289,7 @@ export default function CardDetailsDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <header className="flex items-start justify-between gap-4 px-5 pt-6 sm:px-6">
+      <header className="flex shrink-0 items-start justify-between gap-4 px-5 pt-6 pb-4 sm:px-6">
         <div>
           <p className="eyebrow">{t("CARD DETAILS")}</p>
           <h2
@@ -319,131 +319,137 @@ export default function CardDetailsDialog({
             )}
       </p>
       <form
-        className="grid gap-5 px-5 pb-6 sm:px-6"
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => void submit(event)}
       >
-        <label className="field-label">
-          {t("Title")}{" "}
-          <input
-            className="input"
-            ref={titleRef}
-            autoFocus
-            aria-label={t("Card title")}
-            value={title}
-            onChange={(event) => {
-              setDirty(true);
-              setTitle(event.target.value);
-            }}
-            maxLength={180}
-            required
-            disabled={readOnly || saving}
-          />
-        </label>
-        <CardDescriptionSection
-          description={description}
-          assigneeId={assigneeId}
-          selectedLabels={selectedLabels}
-          dueDate={dueDate}
-          startDate={startDate}
-          priority={priority}
-          members={members}
-          labels={labels}
-          readOnly={readOnly}
-          saving={saving}
-          newLabel={newLabel}
-          newColor={newColor}
-          creatingLabel={creatingLabel}
-          labelError={labelError}
-          onDescriptionChange={(value) => {
-            setDirty(true);
-            setDescription(value);
-          }}
-          onAssigneeChange={(value) => {
-            setDirty(true);
-            setAssigneeId(value);
-          }}
-          onToggleLabel={toggleLabel}
-          onDueDateChange={(value) => {
-            setDirty(true);
-            setDueDate(value);
-          }}
-          onStartDateChange={(value) => {
-            setDirty(true);
-            setStartDate(value);
-          }}
-          onPriorityChange={(value) => {
-            setDirty(true);
-            setPriority(value);
-          }}
-          onNewLabelChange={setNewLabel}
-          onNewColorChange={setNewColor}
-          onCreateLabel={() => void createLabel()}
-        />
-        {error && (
-          <p
-            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-        <CardChecklistSection
-          key={card.id}
-          boardId={boardId}
-          cardId={card.id}
-          readOnly={readOnly}
-          liveEvents={liveChecklists}
-          enabled={open}
-          onProgress={onChecklistProgress}
-          onAutomations={onAutomations}
-        />
-        {boardId && card && (
-          <CardButtons boardId={boardId} cardId={card.id} readOnly={readOnly} />
-        )}
-        {boardId && card && (
-          <CardLinks boardId={boardId} cardId={card.id} readOnly={readOnly} />
-        )}
-        {boardId && card && (
-          <CardRichSections
-            boardId={boardId}
-            card={card as Card}
-            columns={columns}
-            customFields={customFields}
+        <div className="scrollbar-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pt-1 pb-6 sm:px-6">
+          <label className="field-label">
+            {t("Title")}{" "}
+            <input
+              className="input"
+              ref={titleRef}
+              autoFocus
+              aria-label={t("Card title")}
+              value={title}
+              onChange={(event) => {
+                setDirty(true);
+                setTitle(event.target.value);
+              }}
+              maxLength={180}
+              required
+              disabled={readOnly || saving}
+            />
+          </label>
+          <CardDescriptionSection
+            description={description}
+            assigneeId={assigneeId}
+            selectedLabels={selectedLabels}
+            dueDate={dueDate}
+            startDate={startDate}
+            priority={priority}
+            members={members}
+            labels={labels}
             readOnly={readOnly}
-            onChanged={onRichChanged}
+            saving={saving}
+            newLabel={newLabel}
+            newColor={newColor}
+            creatingLabel={creatingLabel}
+            labelError={labelError}
+            onDescriptionChange={(value) => {
+              setDirty(true);
+              setDescription(value);
+            }}
+            onAssigneeChange={(value) => {
+              setDirty(true);
+              setAssigneeId(value);
+            }}
+            onToggleLabel={toggleLabel}
+            onDueDateChange={(value) => {
+              setDirty(true);
+              setDueDate(value);
+            }}
+            onStartDateChange={(value) => {
+              setDirty(true);
+              setStartDate(value);
+            }}
+            onPriorityChange={(value) => {
+              setDirty(true);
+              setPriority(value);
+            }}
+            onNewLabelChange={setNewLabel}
+            onNewColorChange={setNewColor}
+            onCreateLabel={() => void createLabel()}
           />
-        )}
-        <CardCommentsSection
-          boardId={boardId}
-          cardId={card.id}
-          members={members}
-          currentUser={currentUser}
-          boardRole={boardRole}
-          liveEvents={liveComments}
-          enabled={open}
-          onCommentCount={onCommentCount}
-        />
-        <CardActivitySection
-          boardId={boardId}
-          cardId={cardId}
-          liveActivity={liveActivity}
-          open={open}
-        />
-        {(templateStatus === "saved" || templateStatus === "error") && (
-          <p
-            className={
-              templateStatus === "saved"
-                ? "text-sm font-medium text-accent-strong"
-                : "text-sm font-medium text-danger"
-            }
-            role={templateStatus === "saved" ? "status" : "alert"}
-          >
-            {templateStatus === "saved"
-              ? t("Template saved")
-              : t("Could not save template")}
-          </p>
-        )}
-        <footer className="sticky bottom-0 -mx-5 flex items-center gap-1.5 border-t border-line bg-raised px-5 py-3 sm:-mx-6 sm:gap-2 sm:px-6">
+          {error && (
+            <p
+              className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+          <CardChecklistSection
+            key={card.id}
+            boardId={boardId}
+            cardId={card.id}
+            readOnly={readOnly}
+            liveEvents={liveChecklists}
+            enabled={open}
+            onProgress={onChecklistProgress}
+            onAutomations={onAutomations}
+          />
+          {boardId && card && (
+            <CardButtons
+              boardId={boardId}
+              cardId={card.id}
+              readOnly={readOnly}
+            />
+          )}
+          {boardId && card && (
+            <CardLinks boardId={boardId} cardId={card.id} readOnly={readOnly} />
+          )}
+          {boardId && card && (
+            <CardRichSections
+              boardId={boardId}
+              card={card as Card}
+              columns={columns}
+              customFields={customFields}
+              readOnly={readOnly}
+              onChanged={onRichChanged}
+            />
+          )}
+          <CardCommentsSection
+            boardId={boardId}
+            cardId={card.id}
+            members={members}
+            currentUser={currentUser}
+            boardRole={boardRole}
+            liveEvents={liveComments}
+            enabled={open}
+            onCommentCount={onCommentCount}
+          />
+          <CardActivitySection
+            boardId={boardId}
+            cardId={cardId}
+            liveActivity={liveActivity}
+            open={open}
+          />
+          {(templateStatus === "saved" || templateStatus === "error") && (
+            <p
+              className={
+                templateStatus === "saved"
+                  ? "text-sm font-medium text-accent-strong"
+                  : "text-sm font-medium text-danger"
+              }
+              role={templateStatus === "saved" ? "status" : "alert"}
+            >
+              {templateStatus === "saved"
+                ? t("Template saved")
+                : t("Could not save template")}
+            </p>
+          )}
+        </div>
+        <footer className="flex shrink-0 items-center gap-1.5 border-t border-line bg-raised px-5 py-3 sm:gap-2 sm:px-6">
           {!readOnly && onArchive && (
             <button
               className="btn btn-soft mr-auto shrink-0 px-2.5 sm:px-4"

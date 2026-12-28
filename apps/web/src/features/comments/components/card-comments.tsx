@@ -218,7 +218,7 @@ function MentionTextarea({
           id={listboxId}
           role="listbox"
           aria-label={t("Mention a board member")}
-          className="animate-pop-in absolute right-0 bottom-full left-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+          className="scrollbar-thin animate-pop-in absolute right-0 bottom-full left-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-raised p-1.5 shadow-pop"
         >
           {options.map((member, index) => (
             <li

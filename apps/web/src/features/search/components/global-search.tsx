@@ -76,7 +76,7 @@ export default function GlobalSearch({
           </button>
         </div>
         {error && <p className="mt-3 text-sm text-danger">{error}</p>}
-        <div className="mt-3 max-h-[55vh] space-y-1 overflow-y-auto">
+        <div className="scrollbar-thin mt-3 max-h-[55vh] space-y-1 overflow-y-auto pr-1">
           {items.map((item) => (
             <button
               key={item.id}

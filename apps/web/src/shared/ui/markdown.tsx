@@ -97,7 +97,7 @@ export default function Markdown({
           return (
             <pre
               key={index}
-              className="overflow-x-auto rounded-xl bg-muted-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
+              className="scrollbar-thin overflow-x-auto rounded-xl bg-muted-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
             >
               {block.text}
             </pre>

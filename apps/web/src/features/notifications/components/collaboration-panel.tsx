@@ -372,7 +372,10 @@ export function CommandPalette({
             Esc
           </kbd>
         </label>
-        <div className="max-h-[50vh] overflow-y-auto p-2" role="listbox">
+        <div
+          className="scrollbar-thin max-h-[50vh] overflow-y-auto p-2"
+          role="listbox"
+        >
           {filtered.map((command, index) => (
             <button
               key={command.id}

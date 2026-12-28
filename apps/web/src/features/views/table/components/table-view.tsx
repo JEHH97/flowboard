@@ -98,10 +98,10 @@ export default function TableView({
   );
   return (
     <section
-      className="flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="scrollbar-thin flex-1 overflow-auto px-4 py-5 sm:px-6"
       aria-label={t("Table")}
     >
-      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+      <div className="scrollbar-thin overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-muted-surface text-muted">
             <tr>
