@@ -1,33 +1,20 @@
 # Documentation
 
-## Product
+Flowboard as it is: what it does, how it is built, and how to run it.
 
-- [Member management](member-management.md): Share panel, role changes,
-  removal/leave, invitation revocation, demo-seed behaviour.
-- [Release procedure and host checklist](RELEASE.md): version choice,
-  tagging, GHCR publishing, backup/upgrade/rollback for the demo host.
-- Deployment guide: [DEPLOY-DOCKER.md](../DEPLOY-DOCKER.md) (GHCR +
-  Compose, the supported route).
-
-## Project history
-
-The app was built in reviewed phases, each documented in
-[`history/`](history/):
-
-- [Phase 0 — Backend stabilization](history/phase-0-backend.md):
-  migrations, labels join table, server-side ordering, secret fail-fast.
-- [Phase 1 — Redesign and UX](history/phase-1-redesign.md): design
-  tokens, themes, component split.
-- [Phase 2 — Scalable realtime](history/phase-2-realtime.md): sequenced
-  events, presence, why Redis is optional.
-- [Phase 3a — Activity log](history/phase-3a-activity.md)
-- [Phase 3b — Comments with mentions](history/phase-3b-comments.md)
-- [Phase 3c — Checklists](history/phase-3c-checklists.md)
-- [Phase 3d — Archive with trash](history/phase-3d-archive.md)
-- [Phase 3e — Board templates](history/phase-3e-templates.md)
-- [Phase 3f — Automations](history/phase-3f-automations.md)
-- [Phase 4 — Release hardening](history/phase-4-release.md):
-  dependency/image audit, QA fixes, honest residuals.
+- [Features](features.md): boards, activity, comments, checklists,
+  archive, templates and automations, including the anti-loop and
+  round-trip rules.
+- [Member management](member-management.md): Share panel, roles,
+  invitations, removal and leaving, and their immediate effects.
+- [Architecture](architecture.md): data and ordering, auth and
+  security, realtime, why Redis is optional, and the demo seed.
+- [Deployment guide](../DEPLOY-DOCKER.md): GHCR images with Compose,
+  the supported route, including backup, upgrade and rollback.
+- [Release procedure](RELEASE.md): version choice, tagging, GHCR
+  publishing and the host upgrade checklist.
+- [Contributing](../CONTRIBUTING.md) and the
+  [changelog](../CHANGELOG.md).
 
 Screenshots in [`assets/`](assets/) (`board-light.png`,
 `board-dark.png`, `board-mobile.png`, `card-details.png`) are

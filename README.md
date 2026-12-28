@@ -138,7 +138,7 @@ profile) only when running more than one API instance, so a change
 announced by one instance reaches browsers connected to another and
 presence is shared. `REDIS_REQUIRED=true` makes a scaled deployment
 fail fast instead of silently degrading. Details:
-[docs/history/phase-2-realtime.md](docs/history/phase-2-realtime.md).
+[docs/architecture.md](docs/architecture.md#why-redis-is-optional).
 
 ### Roles and permissions
 
@@ -185,8 +185,9 @@ regenerates the screenshots in `docs/assets/`.
 
 Production refuses to start with missing, short (< 32 chars),
 placeholder or identical signing secrets. Back up the database before
-upgrading: some migrations (Phase 0 drops the legacy `cards.labels`
-JSON column) are not reversible by pinning the previous image alone —
+upgrading: migrations are one-way (one drops the legacy
+`cards.labels` JSON column) and are not reversible by pinning the
+previous image alone —
 rollback means restoring the backup. See
 [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md#backup-upgrade-and-rollback).
 
@@ -197,25 +198,21 @@ apps/api         Fastify service, schema, migrations, demo seed
 apps/web         Next.js app
 packages/shared  Shared Zod contracts and pure domain rules
 tests            All tests, centralised by area (see tests/README.md)
-docs             Product and release docs; history/ holds phase notes
+docs             Feature, architecture and release documentation
 deploy           Production Compose stack and environment template
 ```
 
-## Project history
+## Documentation
 
-The app was built in reviewed phases, each documented:
-[Phase 0 backend](docs/history/phase-0-backend.md) ·
-[Phase 1 redesign](docs/history/phase-1-redesign.md) ·
-[Phase 2 realtime](docs/history/phase-2-realtime.md) ·
-[3a activity](docs/history/phase-3a-activity.md) ·
-[3b comments](docs/history/phase-3b-comments.md) ·
-[3c checklists](docs/history/phase-3c-checklists.md) ·
-[3d archive](docs/history/phase-3d-archive.md) ·
-[3e templates](docs/history/phase-3e-templates.md) ·
-[3f automations](docs/history/phase-3f-automations.md) ·
-[Phase 4 release hardening](docs/history/phase-4-release.md).
-See also [CHANGELOG.md](CHANGELOG.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md).
+- [Features](docs/features.md) — behaviour of boards, comments,
+  checklists, archive, templates and automations.
+- [Architecture](docs/architecture.md) — data, auth, realtime and
+  why Redis is optional.
+- [Member management](docs/member-management.md) — roles, invites and
+  their immediate effects.
+- [Deployment](DEPLOY-DOCKER.md) and
+  [release procedure](docs/RELEASE.md).
+- [Changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md).
 
 ## License
 

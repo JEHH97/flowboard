@@ -6,20 +6,16 @@ maintainer decides the version, tags, and only then do images publish.
 
 ## Choosing the version
 
-Tags before this release were `v1.0.0` and `v1.0.1`. Since `v1.0.1` the app gained a redesign, scalable
-realtime, activity, comments, checklists, archive, templates and
-automations — and a few breaking changes:
+Versions follow Semantic Versioning. Bump the major version when a
+release carries a breaking surface, for example:
 
-- Database migrations are one-way (Phase 0 drops the legacy
-  `cards.labels` JSON column); rollback requires a backup restore.
-- `GET /boards/:boardId/cards/:cardId/comments` returns a page object
-  (`{ items, nextCursor, total }`), not a bare array.
-- Access tokens minted before Phase 4 are rejected once (clients
-  refresh transparently into session-bound tokens).
+- one-way database migrations, where rollback requires restoring a
+  backup rather than pinning the previous image;
+- an API contract change that older clients cannot consume;
+- access tokens or sessions being invalidated by a security change.
 
-**Chosen version: `v2.0.0`** (2026-12-25). A minor bump (`v1.1.0`,
-floated earlier) would undersell two breaking surfaces and six
-feature areas; semver reserves major for exactly this.
+Minor releases add features compatibly; patch releases fix defects.
+The current release is recorded in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Cutting the release (maintainer)
 
@@ -109,8 +105,8 @@ floating tag.
 ### Rollback
 
 Pinning the previous image tag is **not** a rollback on its own: the
-new schema may not match the old code (Phase 0 dropped
-`cards.labels`). To roll back:
+new schema may not match the old code (migrations are one-way; one
+dropped the legacy `cards.labels` column). To roll back:
 
 1. Stop the stack: `docker compose ... down` (keep the volume).
 2. Restore the pre-upgrade dump into a fresh database/volume:

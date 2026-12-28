@@ -43,7 +43,7 @@ import { placementOrder, withLabels, type CardWithLabels } from "./cards.js";
  * an activity entry naming the rule, and other clients apply the
  * effects incrementally like any other edit.
  *
- * Anti-loop contract (documented in docs/history/phase-3f-automations.md):
+ * Anti-loop contract (documented in docs/features.md):
  * - Rules evaluate in deterministic order: position (creation
  *   order), then created_at, then id.
  * - Each rule fires at most once per originating mutation, so a rule

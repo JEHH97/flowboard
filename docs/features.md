@@ -1,0 +1,139 @@
+# Features
+
+How Flowboard behaves today, feature by feature. Roles are owner,
+editor and viewer per board; the permission table is in the
+[README](../README.md#roles-and-permissions) and member administration
+is documented in [member management](member-management.md).
+
+## Boards, columns and cards
+
+Cards and columns drag with mouse, touch long-press or keyboard.
+Ordering is fractional and server-computed with optimistic-concurrency
+versions, so simultaneous moves conflict cleanly instead of losing
+updates. Search is accent-insensitive and combines with label,
+assignee and overdue filters. Labels are board-scoped and coloured;
+due dates render as overdue / today / tomorrow in local time.
+
+## Activity log
+
+Every board mutation records exactly one activity entry in the same
+transaction as the mutation, so a rollback leaves no phantom entry
+and a committed change never lacks one. Entries snapshot the names
+that matter (card title, source and destination columns, actor), so
+history stays readable after renames and deletions. The log is
+visible to every member, paginated by cursor, filterable per card,
+and updates live while open. Automation effects and membership
+changes are recorded the same way: nothing happens silently.
+
+## Comments and mentions
+
+Every role can comment, viewers included; editing cards stays
+editor/owner. Only the author edits a comment; the author or the
+board owner deletes one. Mentions are structured data validated
+against board membership, highlighted in place, and carry no
+notifications. Comments are plain text with safely detected links:
+no markdown and no HTML injection surface. Length and rate limits
+keep a public board from becoming a spam target, and long threads
+paginate by cursor.
+
+## Checklists
+
+One checklist per card, with add / rename / delete / reorder and
+mark-done recording who completed each item. Progress (`2/3` plus a
+thin bar) shows on the card face and updates live in every open
+client. Editors and owners write; viewers read. Completing a
+checklist does not move the card by itself: movement is an explicit
+[automation rule](#automations), defined by the board.
+
+## Archive and trash
+
+Archiving is the primary, reversible action for cards and columns;
+permanent deletion exists only inside the trash. Archiving a column
+archives its cards with it, and restoring returns everything to its
+preserved position. A card archived individually before its column
+stays archived when the column is restored. Archived content is
+excluded from the board, stats, search and filters, and is read-only
+until restored. The undo toast restores through the same API, so
+undo works across clients instead of hiding a deferred delete.
+
+## Board templates
+
+New boards can start blank or from a predefined template (Software
+sprint, Simple Kanban, Bug triage, Product launch, Personal), with
+columns, coloured labels, optional sample cards and, where the flow
+calls for it, automation rules. Seeding is one transaction; an
+unknown template creates nothing. A new account's first board starts
+from Simple Kanban. The activity log records which template a board
+came from.
+
+## Automations
+
+Boards carry user-defined **"when X, do Y"** rules. A rule is
+deliberately small: one trigger, optional conditions, one action, so
+it reads as one sentence and behaves predictably.
+
+> When a checklist is completed and it is in In progress, move it to
+> the bottom of In review.
+
+| Slot       | Options                                                                 |
+| ---------- | ----------------------------------------------------------------------- |
+| Trigger    | Checklist completed · Checklist reopened · Card enters a column         |
+| Conditions | Card is in column X (optional) · Card has label Y (optional)            |
+| Action     | Move to column Z (top/bottom) · Assign a person · Add a label · Archive |
+
+Triggers are transitions, not states: _checklist completed_ fires
+when the list crosses from incomplete to complete, _checklist
+reopened_ on the way back, and _card enters a column_ when a card
+arrives by drag, creation or another rule's move. Reordering inside a
+column is not an entry, and restoring from the trash does not count
+as entering. At most 25 rules per board; references to columns,
+labels and people are validated against the board on create and edit.
+Owners and editors manage rules; viewers can read them.
+
+### Execution: same transaction, never silent
+
+Rules run on the server inside the same database transaction as the
+mutation that triggered them, so trigger and effects commit or roll
+back together. Every effect is explained three ways: a toast to the
+person who triggered it, an activity entry naming the rule, and the
+ordinary sequenced realtime events other clients apply live.
+
+### Anti-loop contract
+
+- Rules evaluate in deterministic order and always see the card's
+  freshest state, including earlier actions in the same cascade.
+- Each rule fires at most once per originating mutation, and at most
+  five automation actions run per mutation. Two rules moving a card
+  back and forth stop instead of ping-ponging.
+- No-op actions do not fire: already in the destination column,
+  already assigned, label already present.
+- If a referenced column is archived or deleted, a label deleted, or
+  the assignee leaves the board, the rule switches itself off with a
+  human-readable reason shown in the panel. The original mutation
+  still succeeds, and switching a broken rule back on is refused
+  until its references resolve again.
+
+### Going back is its own rule
+
+A rule is not a state the board maintains. "When the checklist is
+completed in In progress, move to In review" fires on the transition
+and is done; unticking an item afterwards does not undo it by
+itself. The return trip is another rule with the opposite trigger:
+
+> When a checklist is reopened and it is in In review, move it to
+> the bottom of In progress.
+
+Templates and the demo board ship both directions as a pair, and the
+panel's one-click examples create the pair together. A single rule
+you create yourself does not reverse on its own; create its inverse
+if you want the round trip. The pair cannot ping-pong: the forward
+rule only matches in the origin column and the inverse only in the
+destination.
+
+## Current scope
+
+Deliberately not part of the product today: attachments, comment
+markdown, threads or reactions, mention notifications, card
+dependencies ("blocked by"), more than one checklist per card, and
+ownership transfer. Each is a design decision to revisit explicitly,
+not an omission.

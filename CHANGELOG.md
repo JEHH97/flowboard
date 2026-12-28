@@ -10,11 +10,17 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 ### Changed
 
 - **Repository presentation cleanup.** README badges and corrected
-  feature claims, phase notes moved to `docs/history/`, screenshots to
-  `docs/assets/`, the stale Vercel/Render deployment route removed
-  (GHCR + Compose is the supported route), and `SECURITY.md`, issue/PR
-  templates, `CODEOWNERS`, `.gitattributes` and `.editorconfig`
-  added.
+  feature claims, screenshots in `docs/assets/`, the stale
+  Vercel/Render deployment route removed (GHCR + Compose is the
+  supported route), and `SECURITY.md`, issue/PR templates,
+  `CODEOWNERS`, `.gitattributes` and `.editorconfig` added.
+- **Documentation presents the project as it is.** The build-history
+  notes are gone; the knowledge that still describes the
+  product (features, automations and their round-trip rules,
+  architecture, realtime and why Redis is optional, permissions,
+  archive, templates, comments, checklists, activity) now lives in
+  `docs/features.md` and `docs/architecture.md`, written in the
+  present tense.
 
 ### Changed
 

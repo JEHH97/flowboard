@@ -1,0 +1,122 @@
+# Architecture
+
+Flowboard is a TypeScript monorepo: a Next.js web app, a Fastify API,
+and shared Zod contracts and domain rules in `packages/shared`.
+PostgreSQL is the source of truth. The browser talks to the API
+through a same-origin `/api/*` proxy so auth cookies stay first-party;
+realtime uses WebSockets with a short-lived, single-use, board-bound
+ticket issued through the authenticated proxy.
+
+## Data and ordering
+
+- Checked-in SQL migrations in `apps/api/migrations/` apply in order
+  on API startup, each in its own transaction under an advisory lock,
+  recorded in `schema_migrations` and checksum-verified. Migrations
+  are append-only and one-way: rollback means restoring a database
+  backup, not just pinning an older image.
+- Card labels live in a `card_labels` join table with foreign keys;
+  the API returns them as `labels: string[]`.
+- Card and column ordering is fractional and computed on the server.
+  Clients send placement (neighbour ids) plus the expected `version`;
+  the server computes the order, rebalances when a gap is exhausted,
+  and answers `409 CONFLICT` for a stale version instead of losing an
+  update.
+- Registration, board creation, invitation acceptance, card writes
+  with labels, activity recording, automation effects and
+  refresh-token rotation are transactional: they commit together or
+  not at all.
+
+## Auth and security
+
+- Passwords are hashed with Argon2. Access cookies live 15 minutes
+  and are bound to revocable, rotating refresh sessions, so logout
+  and rotation kill captured access tokens immediately. Refresh
+  rotation is a conditional update: a reused token can never win
+  twice.
+- Socket tickets are a separate token kind and never work as access
+  tokens.
+- Helmet headers, origin checks on cookie-authenticated mutations,
+  stricter rate limits on credential endpoints, one error shape
+  (`{ error, code, requestId }`), `x-request-id` on every response,
+  and structured logs with credential redaction.
+- Production refuses to start with missing, short, placeholder or
+  identical signing secrets. `/health` is liveness; `/ready` reports
+  database and realtime readiness. Shutdown on SIGTERM/SIGINT is
+  graceful.
+- Board permissions (owner / editor / viewer) are checked by the API
+  on every read, mutation and socket join. The UI only mirrors them.
+  See [member management](member-management.md).
+
+## Realtime
+
+Every board mutation is broadcast as a sequenced event. The sequence
+is allocated inside the mutation transaction, so sequence order
+matches commit order even across API instances. Clients apply events
+incrementally, ignore duplicates and stale echoes, and resync from a
+board snapshot when they detect a gap instead of guessing. Events
+arriving during a drag or a resync are queued and applied in order;
+items inside their undo window stay hidden so remote events cannot
+resurrect them. Publishing happens after commit and never throws: a
+fan-out failure leaves local delivery working, and other clients
+detect the gap and resync. No event log is kept; the snapshot is the
+resync source.
+
+Presence is ephemeral and unsequenced: each socket carries a 45s TTL
+refreshed by a 15s heartbeat, closing a tab removes presence
+immediately, and presence is deduplicated per user across tabs and
+instances.
+
+Socket tickets live 60 seconds and are single-use, enforced in
+PostgreSQL: the first instance to record the ticket wins and every
+replay is rejected, with or without Redis.
+
+### Why Redis is optional
+
+PostgreSQL is the source of truth; Redis only carries live
+notifications _between API instances_, like a radio channel between
+offices. A single instance can notify every connected browser
+itself, which is all a small deployment needs, so the default runs
+with in-memory realtime and no Redis service at all. With more than
+one API instance, a change announced by one instance must reach
+browsers connected to another, and presence must be shared: that is
+what Redis pub/sub provides. Making it mandatory would force every
+deployment to run and maintain an extra service for no benefit until
+it actually scales out.
+
+| Mode                | When                                       | Behaviour                                                                                                                                       |
+| ------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| In-memory (default) | `REDIS_URL` unset                          | Rooms and presence live in the API process. Correct for exactly one instance.                                                                   |
+| Redis               | `REDIS_URL` set and reachable              | Board events and presence fan out over Redis pub/sub; presence lives in Redis with a TTL. Any number of API instances can serve the same board. |
+| Degraded            | `REDIS_URL` set but unreachable at startup | Loud error log, then in-memory mode. Restart to retry Redis. With `REDIS_REQUIRED=true` startup fails instead.                                  |
+
+`/ready` reports the realtime mode. An optional Redis being degraded
+does not fail readiness, so a one-instance deployment stays in
+rotation; a `REDIS_REQUIRED=true` deployment does fail readiness
+while Redis is disconnected, so a load balancer drains it. Degraded
+startup does not auto-upgrade when Redis returns; restart the API to
+enter Redis mode.
+
+To run two instances locally:
+
+```sh
+REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up --build
+```
+
+Every instance must share `DATABASE_URL`, `JWT_SECRET`,
+`REFRESH_TOKEN_SECRET` and `REDIS_URL`, behind a load balancer for
+the API/WebSocket origin. Redis credentials, when needed, live in
+`REDIS_URL` from your secret store; nothing is committed. The
+Compose Redis profile is internal-only with no published port.
+
+Known limits: one global Redis channel for board events and one for
+presence (every instance filters by board), and no event replay log
+(resync is a snapshot).
+
+## Demo seed
+
+The seeded Sprint 24 board belongs exclusively to the demo account.
+It is never seeded into registered or other users' accounts, other
+users cannot open the demo board, and reruns only refresh canonical
+due dates and restore canonical rows: visitor edits, cards, comments
+and rules are preserved. With `RUN_SEED=true` the seed also refreshes
+every six hours so relative due dates stay current.

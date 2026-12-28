@@ -1,9 +1,8 @@
 # Member management
 
-The Share dialog is the board's member panel. Before this feature,
-sharing was invite-only: an owner could create a 7-day, single-use,
-email-bound invite link, but could not see who was on the board,
-revoke a pending invitation, change a role, or remove anyone. Now:
+The Share dialog is the board's member panel: who is on the board,
+who is invited, and what each person may do. Invite links are
+7-day, single-use and bound to the invited email.
 
 - **Everyone** on the board sees the member list (avatar, name,
   email, role, live presence) from **Share** (owner) / **Members**
@@ -16,15 +15,15 @@ revoke a pending invitation, change a role, or remove anyone. Now:
 - **Editors and viewers** see the list read-only and can **leave**
   the board themselves, with a confirmation that spells out the
   consequences.
-- Role copy is honest about Phase 3b: **"Viewer — can view and
-  comment"** (it used to say "can only look").
+- Role copy says what the role does: **"Viewer — can view and
+  comment"**.
 
 ## Invariants
 
 - **The owner is protected.** Nobody can remove or demote the owner,
   and the owner cannot leave or remove themselves, so a board is
   never left ownerless. Attempts answer `409` with the reason.
-- **Ownership transfer is out of scope in v1.** It is not a role
+- **Ownership transfer is out of scope.** It is not a role
   edit: a safe transfer needs an acceptance step (the new owner
   should agree), a decision about the old owner's resulting role,
   and a guard for the public demo (a visitor signed in as the demo
@@ -67,7 +66,7 @@ is broadcast as a sequenced realtime event (additive v2):
   restore cannot resurrect a ghost assignee), with version bumps
   carried in the event so clients stay exact. **Automations that
   assign to the departing person switch off** in the same
-  transaction with the Phase 3f reason ("The person this rule
+  transaction with the reason ("The person this rule
   assigns is no longer on the board.") and its `automation.disabled`
   activity entry. Comments, mentions and activity history are
   preserved with their author names.
