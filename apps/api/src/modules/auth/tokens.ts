@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { ApiConfig } from "../../platform/config.js";
+import { isLocalNetworkHost, type ApiConfig } from "../../platform/config.js";
 import { db, type Executor } from "../../platform/db/index.js";
 import { refreshSessions } from "../../platform/db/schema.js";
 
@@ -48,12 +48,28 @@ export async function insertRefreshSession(
   });
 }
 
+/**
+ * Secure cookies on https (production), but a locally hosted stack is
+ * reached over plain http on a LAN/Tailscale address — a Secure cookie
+ * would silently never be stored there and login would loop. Only a
+ * local-network Host over http in local mode drops the flag; public
+ * production hosts always keep it.
+ */
+export function cookieSecure(
+  config: ApiConfig,
+  request: { protocol: string; hostname: string },
+): boolean {
+  if (request.protocol === "https") return true;
+  if (!config.isProduction) return false;
+  return !(config.allowLocalOrigins && isLocalNetworkHost(request.hostname));
+}
+
 export function setAuthCookies(
   reply: FastifyReply,
   config: ApiConfig,
   tokens: AuthTokens,
 ): void {
-  const secure = config.isProduction;
+  const secure = cookieSecure(config, reply.request);
   reply.setCookie("access_token", tokens.access, {
     httpOnly: true,
     secure,

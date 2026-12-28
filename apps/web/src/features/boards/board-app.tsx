@@ -73,6 +73,7 @@ import CollaborationPanel, {
   type CollaborationTab,
 } from "../notifications/components/collaboration-panel";
 import { I18nProvider, useI18n, type Locale } from "../../shared/lib/i18n";
+import { resolveWebSocketBaseUrl } from "../../shared/lib/runtime-config";
 import {
   applyBoardEvent,
   decideSeq,
@@ -999,7 +1000,7 @@ function BoardAppInner({
         .then(async (response) => {
           if (!response.ok)
             throw new Error("Runtime configuration unavailable");
-          return (await response.json()) as { webSocketUrl: string };
+          return (await response.json()) as { webSocketUrl: string | null };
         })
         .then(({ webSocketUrl }) =>
           request<{ ticket: string }>(`/boards/${boardId}/live-ticket`, {
@@ -1011,7 +1012,7 @@ function BoardAppInner({
           if (cancelled) return;
           const socketUrl = new URL(
             `/boards/${boardId}/live?ticket=${encodeURIComponent(ticket)}`,
-            webSocketUrl || window.location.origin,
+            resolveWebSocketBaseUrl(webSocketUrl, window.location.href),
           );
           if (socketUrl.protocol === "https:") socketUrl.protocol = "wss:";
           else if (socketUrl.protocol === "http:") socketUrl.protocol = "ws:";

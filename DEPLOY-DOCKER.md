@@ -132,8 +132,11 @@ location / {
 }
 ```
 
-For a local HTTP-only test, set `WEB_ORIGIN=http://localhost:3000` and
-`WS_PUBLIC_URL=http://localhost:4000`; do not use `wss://` without TLS. In
+For a local HTTP-only test, leave `WS_PUBLIC_URL` empty: the browser
+derives `ws://<page-host>:4000`, and with `ALLOW_LOCAL_ORIGINS=true`
+(the bundled local compose sets it) LAN/Tailscale origins on the web
+port are accepted, so a phone can open `http://<lan-or-tailscale-ip>:3001`.
+Never set `ALLOW_LOCAL_ORIGINS` on an internet deployment. In
 production behind TLS, use `https://` in `WS_PUBLIC_URL` (the runtime client
 will connect using `wss://`).
 

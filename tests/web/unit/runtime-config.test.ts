@@ -2,17 +2,38 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getApiProxyUrl,
   getWebSocketBaseUrl,
+  resolveWebSocketBaseUrl,
   proxyApiRequest,
 } from "@web/shared/lib/runtime-config";
 
 describe("runtime deployment configuration", () => {
-  it("reads the WebSocket URL from runtime environment values", () => {
+  it("reads the WebSocket override from runtime environment values", () => {
     expect(
       getWebSocketBaseUrl({ WS_PUBLIC_URL: "https://live.example.test/" }),
     ).toBe("https://live.example.test");
-    expect(getWebSocketBaseUrl({}, "https://board.example.test")).toBe(
-      "https://board.example.test",
+    // No override: the browser derives it from the page host.
+    expect(getWebSocketBaseUrl({})).toBeNull();
+  });
+
+  it("derives the realtime host from the page on LAN/Tailscale", () => {
+    expect(resolveWebSocketBaseUrl(null, "http://192.168.1.50:3001/")).toBe(
+      "http://192.168.1.50:4000",
     );
+    expect(resolveWebSocketBaseUrl(null, "http://100.64.1.2:3001/")).toBe(
+      "http://100.64.1.2:4000",
+    );
+    expect(resolveWebSocketBaseUrl(null, "http://localhost:3001/")).toBe(
+      "http://localhost:4000",
+    );
+    expect(
+      resolveWebSocketBaseUrl(null, "https://flowboard.example.com/"),
+    ).toBe("https://flowboard.example.com");
+    expect(
+      resolveWebSocketBaseUrl(
+        "https://api.example.com",
+        "http://192.168.1.50:3001/",
+      ),
+    ).toBe("https://api.example.com");
   });
 
   it("proxies the same API path and query to the runtime API origin", () => {

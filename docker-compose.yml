@@ -25,6 +25,9 @@ services:
       JWT_SECRET: local-flowboard-access-secret-change-this
       REFRESH_TOKEN_SECRET: local-flowboard-refresh-secret-change-this
       WEB_ORIGIN: http://localhost:3001
+      # Local stack: also accept LAN/Tailscale browser origins on :3001
+      # (phone on the same network / tailnet). Remove for internet deploys.
+      ALLOW_LOCAL_ORIGINS: "true"
       DEMO_PASSWORD: flowboard-demo-password
       RUN_SEED: "true"
       PORT: 4000
@@ -78,6 +81,9 @@ services:
       JWT_SECRET: local-flowboard-access-secret-change-this
       REFRESH_TOKEN_SECRET: local-flowboard-refresh-secret-change-this
       WEB_ORIGIN: http://localhost:3001
+      # Local stack: also accept LAN/Tailscale browser origins on :3001
+      # (phone on the same network / tailnet). Remove for internet deploys.
+      ALLOW_LOCAL_ORIGINS: "true"
       DEMO_PASSWORD: flowboard-demo-password
       RUN_SEED: "false"
       PORT: 4000
@@ -106,7 +112,8 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       API_ORIGIN: http://api:4000
-      WS_PUBLIC_URL: http://localhost:4000
+      # No WS_PUBLIC_URL: the browser derives ws://<page-host>:4000,
+      # so LAN/Tailscale hosts work without a baked-in localhost.
     ports:
       - "3001:3000"
     depends_on:

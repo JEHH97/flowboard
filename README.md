@@ -89,6 +89,43 @@ deleted canonical rows — visitor edits and extra content are preserved.
 While the API runs with `RUN_SEED=true` the seed also refreshes every
 six hours, so overdue/due-today stats stay current without restarts.
 
+### From your phone (LAN / Tailscale)
+
+The local stack accepts browser origins on private, loopback and
+Tailscale (`100.64.0.0/10`) addresses on the web port, and the browser
+derives the realtime endpoint from the host it loaded
+(`ws://<same-host>:4000`), so no per-IP configuration is needed:
+
+- **Tailscale:** open `http://<tailscale-ip>:3001` (for example
+  `http://100.64.1.2:3001`) from any device on the tailnet.
+- **LAN:** open `http://<windows-lan-ip>:3001` (the IPv4 of your
+  Ethernet/Wi-Fi adapter in `ipconfig`, e.g. `192.168.1.50`) from a
+  phone on the same network. Do **not** use the WSL-internal
+  `172.25.x.x` address — in WSL2 NAT mode it is only reachable from
+  Windows itself.
+
+If the page does not load from the phone, Windows Firewall is almost
+certainly dropping the inbound connection (Docker/WSL only forwards
+localhost by default). In an **administrator** PowerShell, allow the
+two ports on the **Private** profile only:
+
+```powershell
+New-NetFirewallRule -DisplayName "Flowboard local (3001,4000)" -Direction Inbound -Protocol TCP -LocalPort 3001,4000 -Action Allow -Profile Private
+```
+
+Also make sure the network is classified Private
+(`Get-NetConnectionProfile`; if it says Public, fix that in Windows
+Settings instead of widening the rule), and that the phone is on the
+same Wi-Fi without AP/client isolation. The alternative is WSL2
+mirrored networking (`networkingMode=mirrored` in `%USERPROFILE%\.wslconfig`,
+then `wsl --shutdown`), which shares the Windows interfaces with WSL —
+heavier change, and the firewall rule is still required.
+
+This local mode is for your own network only: never port-forward
+3001/4000 from the router, and never set `ALLOW_LOCAL_ORIGINS=true`
+on an internet deployment, where `WEB_ORIGIN` must stay the exact
+public origin.
+
 Stop and remove local services and data with `docker compose down -v`.
 
 To prove cross-instance realtime locally (second API on :4001):

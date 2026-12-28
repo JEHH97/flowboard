@@ -22,6 +22,7 @@ import { applyBoardTemplate, recordBoardCreated } from "../boards/service.js";
 import {
   createAuthTokens,
   insertRefreshSession,
+  cookieSecure,
   issueTokens,
   setAuthCookies,
   sha256,
@@ -221,7 +222,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     const options = {
       path: "/",
       httpOnly: true,
-      secure: config.isProduction,
+      secure: cookieSecure(config, request),
       sameSite: "lax" as const,
     };
     reply

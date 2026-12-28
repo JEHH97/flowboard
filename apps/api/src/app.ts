@@ -7,7 +7,11 @@ import jwt from "@fastify/jwt";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
 import { sql } from "drizzle-orm";
-import { loadConfig, type ApiConfig } from "./platform/config.js";
+import {
+  isAllowedOrigin,
+  loadConfig,
+  type ApiConfig,
+} from "./platform/config.js";
 import { db } from "./platform/db/index.js";
 import { ApiError, errorHandler, notFoundHandler } from "./platform/errors.js";
 import { loggerOptions } from "./platform/logging.js";
@@ -117,7 +121,7 @@ export async function buildApp(
   app.addHook("preHandler", async (request) => {
     if (!MUTATING_METHODS.has(request.method)) return;
     const origin = request.headers.origin;
-    if (origin && !config.webOrigins.includes(origin))
+    if (origin && !isAllowedOrigin(config, origin))
       throw new ApiError(403, "FORBIDDEN_ORIGIN", "Origin is not allowed");
     if (request.headers["sec-fetch-site"] === "cross-site")
       throw new ApiError(403, "FORBIDDEN_ORIGIN", "Origin is not allowed");
@@ -129,7 +133,8 @@ export async function buildApp(
   });
   await app.register(cookie);
   await app.register(cors, {
-    origin: config.webOrigins,
+    origin: (origin, callback) =>
+      callback(null, !origin || isAllowedOrigin(config, origin)),
     credentials: true,
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
   });

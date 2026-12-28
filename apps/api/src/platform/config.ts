@@ -9,6 +9,15 @@ export interface ApiConfig {
   refreshTokenSecret: string;
   webOrigins: string[];
   /**
+   * Local-network mode: also accept browser origins on private /
+   * loopback / Tailscale addresses (same port as a WEB_ORIGIN entry),
+   * so a phone on the LAN or tailnet can use a locally hosted stack
+   * without editing WEB_ORIGIN per IP. On in development, and in
+   * production only with ALLOW_LOCAL_ORIGINS=true (the bundled local
+   * docker-compose sets it; an internet deployment must not).
+   */
+  allowLocalOrigins: boolean;
+  /**
    * Single public origin used to build links sent outside the browser
    * (invitation emails and the invite response). Resolved from
    * APP_PUBLIC_URL, falling back to the first WEB_ORIGIN entry. Never
@@ -144,6 +153,7 @@ export function loadConfig(
   const jwtSecret = env.JWT_SECRET ?? DEV_JWT_SECRET;
   const refreshTokenSecret =
     env.REFRESH_TOKEN_SECRET ?? env.JWT_SECRET ?? DEV_JWT_SECRET;
+  const allowLocalOrigins = !isProduction || env.ALLOW_LOCAL_ORIGINS === "true";
   const webOrigins = (env.WEB_ORIGIN ?? "http://localhost:3000")
     .split(",")
     .map((origin) => origin.trim().replace(/\/$/, ""))
@@ -228,6 +238,7 @@ export function loadConfig(
     jwtSecret,
     refreshTokenSecret,
     webOrigins,
+    allowLocalOrigins,
     appPublicUrl,
     logLevel: env.LOG_LEVEL ?? (isProduction ? "info" : "debug"),
     trustProxy: env.TRUST_PROXY === "true",
@@ -252,4 +263,58 @@ export function loadConfig(
     mailFrom: env.MAIL_FROM ?? "Flowboard <no-reply@localhost>",
     demoMode: env.DEMO_MODE === "true" || env.RUN_SEED === "true",
   };
+}
+
+/** Loopback, RFC1918, CGNAT (Tailscale 100.64/10), mDNS and MagicDNS hosts. */
+export function isLocalNetworkHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host === "::1") return true;
+  if (host.endsWith(".local") || host.endsWith(".ts.net")) return true;
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d+$/.test(part)))
+    return false;
+  const [a, b] = parts.map(Number);
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254)
+  );
+}
+
+/**
+ * Exact WEB_ORIGIN match always; in local-network mode also any
+ * http(s) origin on a local-network host using a configured web port.
+ * Public origins are never widened, so an internet site still cannot
+ * drive cookie-authenticated mutations (CSRF) against a local stack.
+ */
+export function isAllowedOrigin(
+  config: Pick<ApiConfig, "webOrigins" | "allowLocalOrigins">,
+  origin: string | undefined,
+): boolean {
+  if (!origin) return false;
+  if (config.webOrigins.includes(origin)) return true;
+  if (!config.allowLocalOrigins) return false;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (!isLocalNetworkHost(url.hostname)) return false;
+  const ports = new Set(
+    config.webOrigins.map((entry) => {
+      try {
+        const parsed = new URL(entry);
+        return parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+      } catch {
+        return "";
+      }
+    }),
+  );
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return ports.has(port);
 }

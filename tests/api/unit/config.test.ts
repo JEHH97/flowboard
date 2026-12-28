@@ -61,3 +61,53 @@ describe("loadConfig", () => {
     expect(config.webOrigins).toEqual(["https://flowboard.example.com"]);
   });
 });
+
+describe("local-network origins", () => {
+  it("accepts LAN/Tailscale origins on the web port in local mode", async () => {
+    const { isAllowedOrigin, loadConfig: load } =
+      await import("@api/platform/config");
+    const local = load({ WEB_ORIGIN: "http://localhost:3001" });
+    expect(local.allowLocalOrigins).toBe(true);
+    for (const origin of [
+      "http://localhost:3001",
+      "http://192.168.1.50:3001",
+      "http://100.64.1.2:3001",
+      "http://10.0.0.5:3001",
+      "http://172.25.25.196:3001",
+      "http://my-pc.local:3001",
+      "http://host.tail1234.ts.net:3001",
+    ])
+      expect(isAllowedOrigin(local, origin), origin).toBe(true);
+    for (const origin of [
+      "http://192.168.1.50:9999",
+      "https://evil.example.com",
+      "http://8.8.8.8:3001",
+      "not a url",
+      undefined,
+    ])
+      expect(isAllowedOrigin(local, origin), String(origin)).toBe(false);
+  });
+
+  it("keeps WEB_ORIGIN exact in production unless opted in", async () => {
+    const { isAllowedOrigin, loadConfig: load } =
+      await import("@api/platform/config");
+    const base = {
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://x",
+      JWT_SECRET: strong,
+      REFRESH_TOKEN_SECRET: strongRefresh,
+      WEB_ORIGIN: "https://flowboard.example.com",
+    };
+    const prod = load(base);
+    expect(prod.allowLocalOrigins).toBe(false);
+    expect(isAllowedOrigin(prod, "https://flowboard.example.com")).toBe(true);
+    expect(isAllowedOrigin(prod, "http://192.168.1.10:3001")).toBe(false);
+    const optedIn = load({
+      ...base,
+      WEB_ORIGIN: "http://localhost:3001",
+      ALLOW_LOCAL_ORIGINS: "true",
+    });
+    expect(isAllowedOrigin(optedIn, "http://192.168.1.10:3001")).toBe(true);
+    expect(isAllowedOrigin(optedIn, "https://evil.example.com")).toBe(false);
+  });
+});

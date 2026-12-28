@@ -12,15 +12,53 @@ const hopByHopHeaders = [
   "host",
 ];
 
+/**
+ * Operator override for the realtime endpoint, or null to derive it
+ * from the page host in the browser. Deriving is what makes a local
+ * stack work from any LAN/Tailscale address: the API always sits on
+ * the same host as the page, port 4000, instead of a baked-in
+ * localhost that only resolves on the hosting machine.
+ */
 export function getWebSocketBaseUrl(
   environment: RuntimeEnvironment = process.env,
-  requestOrigin = "http://localhost:3000",
-) {
+): string | null {
+  const override = environment.WS_PUBLIC_URL ?? environment.NEXT_PUBLIC_API_URL;
+  return override ? override.replace(/\/$/, "") : null;
+}
+
+function isLocalNetworkHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host === "::1") return true;
+  if (host.endsWith(".local") || host.endsWith(".ts.net")) return true;
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d+$/.test(part)))
+    return false;
+  const [a, b] = parts.map(Number);
   return (
-    environment.WS_PUBLIC_URL ??
-    environment.NEXT_PUBLIC_API_URL ??
-    requestOrigin
-  ).replace(/\/$/, "");
+    a === 127 ||
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254)
+  );
+}
+
+/**
+ * Realtime base URL for this page: the operator override when set,
+ * else same host as the page — port 4000 on local-network hosts
+ * (where web :3001 and API :4000 are sibling published ports), and
+ * the page origin itself on public hosts (reverse-proxied deploys).
+ */
+export function resolveWebSocketBaseUrl(
+  override: string | null | undefined,
+  pageUrl: string,
+): string {
+  if (override) return override.replace(/\/$/, "");
+  const page = new URL(pageUrl);
+  if (isLocalNetworkHost(page.hostname))
+    return `${page.protocol}//${page.hostname}:4000`;
+  return page.origin;
 }
 
 export function getApiProxyUrl(requestUrl: string, apiOrigin: string) {

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { can, type BoardEvent } from "@flowboard/shared";
-import type { ApiConfig } from "../config.js";
+import { isAllowedOrigin, type ApiConfig } from "../config.js";
 import { db } from "../db/index.js";
 import { boards, users } from "../db/schema.js";
 import { getRole } from "../http/helpers.js";
@@ -15,7 +15,7 @@ export function registerLiveRoutes(
   app.get("/boards/:boardId/live", { websocket: true }, (socket, request) => {
     const { boardId } = request.params as { boardId: string };
     const origin = request.headers.origin;
-    if (origin && !config.webOrigins.includes(origin)) return socket.close();
+    if (origin && !isAllowedOrigin(config, origin)) return socket.close();
     const { ticket } = request.query as { ticket?: string };
     if (!ticket || ticket.length > 4096) return socket.close();
     let claims: {
