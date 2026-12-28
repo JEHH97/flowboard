@@ -53,10 +53,11 @@ suite("database migrations", () => {
         "0009_phase3_automations.sql",
         "0010_member_management.sql",
         "0011_collaboration.sql",
+        "0012_user_templates.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(11);
+      expect(second.skipped).toHaveLength(12);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns

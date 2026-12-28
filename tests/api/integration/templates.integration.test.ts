@@ -146,7 +146,7 @@ suite("board templates (phase 3e)", () => {
       expect(board.role).toBe("owner");
       expect(board.realtimeSeq).toBe(1);
       expect(board.columns.map((column) => column.name)).toEqual(
-        template.columns,
+        template.columns.map((c) => (typeof c === "string" ? c : c.name)),
       );
       expect(board.columns.map((column) => column.order)).toEqual(
         template.columns.map((_, index) => (index + 1) * 1024),
@@ -224,7 +224,7 @@ suite("board templates (phase 3e)", () => {
     const { id } = response.json() as { id: string };
     const board = await getBoard(owner, id);
     expect(board.columns.map((column) => column.name)).toEqual(
-      template.columns,
+      template.columns.map((c) => (typeof c === "string" ? c : c.name)),
     );
     expect(board.columns.every((column) => column.cards.length === 0)).toBe(
       true,
