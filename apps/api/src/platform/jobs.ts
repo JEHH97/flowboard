@@ -14,7 +14,9 @@ export type JobHandlers = Record<string, JobHandler>;
  * covers sends the handler skipped/discarded (no SMTP configured, or
  * the invitation was no longer live), which finish as `done`.
  * Payloads of jobs still pending retry are kept intact, since the
- * handler needs them to deliver the mail.
+ * handler needs them to deliver the mail; the sensitive text inside
+ * them is stored encrypted (see platform/mail/job-payload.ts), so a
+ * pending row never holds a live invite token in clear.
  */
 export function terminalJobPayload(
   type: string,

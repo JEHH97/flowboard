@@ -11,6 +11,7 @@ import {
   users,
 } from "../../platform/db/schema.js";
 import { enqueueJob, type JobHandlers } from "../../platform/jobs.js";
+import { mailTextFromJobPayload } from "../../platform/mail/job-payload.js";
 import { sendMail } from "../../platform/mail/mailer.js";
 import {
   finalizePendingMutations,
@@ -47,10 +48,17 @@ export function jobHandlers(
           .limit(1);
         if (!invite) return;
       }
+      // Current payloads store the text encrypted (it carries the
+      // invite token); legacy clear-text payloads are still honoured.
+      // An undecryptable payload (tampered, or the instance secret
+      // rotated while pending) is discarded like a dead invitation:
+      // finishing as `done` redacts it instead of retrying forever.
+      const text = mailTextFromJobPayload(config.refreshTokenSecret, payload);
+      if (text === null) return;
       await sendMail(config, {
         to: String(payload.to ?? ""),
         subject: String(payload.subject ?? "Flowboard"),
-        text: String(payload.text ?? ""),
+        text,
       });
     },
     "mail.digest": async () => {

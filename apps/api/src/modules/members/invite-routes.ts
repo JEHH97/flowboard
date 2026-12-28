@@ -7,6 +7,7 @@ import {
 } from "@flowboard/shared";
 import type { ApiConfig } from "../../platform/config.js";
 import { enqueueJob } from "../../platform/jobs.js";
+import { inviteMailJobPayload } from "../../platform/mail/job-payload.js";
 import { db } from "../../platform/db/index.js";
 import {
   boards,
@@ -107,21 +108,27 @@ export function registerInviteRoutes(
         tokenHash,
         expiresAt: new Date(Date.now() + 7 * 86400000),
       });
-      // The payload carries the invite link (and therefore the token)
-      // until the job reaches a terminal state, when jobs.ts redacts
-      // it. inviteTokenHash lets the handler verify the invitation is
-      // still live before sending, so a revoked/replaced/expired
-      // invitation never produces a working emailed link.
-      await enqueueJob(tx, "mail.send", {
-        to: email,
-        subject: "You were invited to a Flowboard board",
-        text:
-          `You were invited to join a Flowboard board as ${parsed.role}.\n\n` +
-          `Open this link to accept the invitation:\n${inviteUrl}\n\n` +
-          "It expires in 7 days. If you were not expecting this " +
-          "invitation, you can ignore this email.",
-        inviteTokenHash: tokenHash,
-      });
+      // The message text carries the invite link (and therefore the
+      // token), so it is stored encrypted under a key derived from
+      // the instance secret while the job is pending; jobs.ts also
+      // redacts the payload at terminal state. inviteTokenHash lets
+      // the handler verify the invitation is still live before
+      // sending, so a revoked/replaced/expired invitation never
+      // produces a working emailed link.
+      await enqueueJob(
+        tx,
+        "mail.send",
+        inviteMailJobPayload(config.refreshTokenSecret, {
+          to: email,
+          subject: "You were invited to a Flowboard board",
+          text:
+            `You were invited to join a Flowboard board as ${parsed.role}.\n\n` +
+            `Open this link to accept the invitation:\n${inviteUrl}\n\n` +
+            "It expires in 7 days. If you were not expecting this " +
+            "invitation, you can ignore this email.",
+          inviteTokenHash: tokenHash,
+        }),
+      );
     });
     return reply.code(201).send({ inviteUrl });
   });
