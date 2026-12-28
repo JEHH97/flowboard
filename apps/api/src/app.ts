@@ -23,6 +23,7 @@ import { registerInviteRoutes } from "./modules/members/invite-routes.js";
 import { registerLiveRoutes } from "./platform/realtime/routes.js";
 import { registerMemberRoutes } from "./modules/members/routes.js";
 import { registerCollaborationRoutes } from "./modules/notifications/routes.js";
+import { registerSearchRoutes } from "./modules/search/routes.js";
 import { registerTemplateRoutes } from "./modules/templates/routes.js";
 import { RealtimeHub } from "./platform/realtime/hub.js";
 
@@ -176,6 +177,7 @@ export async function buildApp(
   registerMemberRoutes(app, realtime);
   registerCollaborationRoutes(app, realtime);
   registerTemplateRoutes(app);
+  registerSearchRoutes(app);
   registerLiveRoutes(app, config, realtime);
 
   return app;

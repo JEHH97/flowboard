@@ -23,7 +23,6 @@ import {
 import {
   automationReferences,
   boardEventSchema,
-  isOverdue,
   type ActivityEntry,
   type AutomationEffect,
   type AutomationRecord,
@@ -53,6 +52,15 @@ import { BoardHeading, Sidebar, TopBar } from "./components/chrome";
 import GhostColumn from "../columns/components/ghost-column";
 import Toasts, { BoardSkeleton } from "../../shared/ui/toasts";
 import TemplatesPanel from "../templates/components/templates-panel";
+import CalendarView from "../views/calendar/components/calendar-view";
+import TableView from "../views/table/components/table-view";
+import GlobalSearch from "../search/components/global-search";
+import {
+  boardStats,
+  filtersAreActive,
+  selectVisibleColumns,
+  type BoardViewMode,
+} from "./store/board-store";
 import CollaborationPanel, {
   CommandPalette,
   OnboardingCard,
@@ -90,14 +98,6 @@ const EMPTY_FILTERS: Filters = {
  * the server, so expiry only dismisses the shortcut — the item can
  * always be restored from Archived items. */
 const UNDO_TOAST_MS = 8000;
-
-/** Accent-insensitive, case-insensitive folding for search. */
-function fold(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-}
 
 function localDayKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -198,6 +198,8 @@ function BoardAppInner({
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<BoardViewMode>("board");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [onboarding, setOnboarding] = useState<{
     dismissed: boolean;
     steps: Record<string, boolean>;
@@ -954,57 +956,31 @@ function BoardAppInner({
   }, []);
 
   const readOnly = board?.role === "viewer";
-  const filtersActive =
-    filters.query.trim() !== "" ||
-    filters.label !== "" ||
-    filters.assignee !== "" ||
-    filters.priority !== "" ||
-    filters.overdueOnly;
+  const filtersActive = filtersAreActive(filters);
+  const visibleColumns = useMemo<Column[]>(
+    () => selectVisibleColumns(board, filters, members),
+    [board, filters, members],
+  );
+  const stats = useMemo(
+    () => boardStats(board, visibleColumns, todayKey),
+    [board, visibleColumns, todayKey],
+  );
 
-  const visibleColumns = useMemo<Column[]>(() => {
-    if (!board) return [];
-    if (!filtersActive) return board.columns;
-    const tokens = fold(filters.query.trim()).split(/\s+/).filter(Boolean);
-    return board.columns.map((column) => ({
-      ...column,
-      cards: column.cards.filter((card) => {
-        if (tokens.length) {
-          const assignee = members.find(
-            (member) => member.id === card.assigneeId,
-          );
-          const haystack = fold(
-            `${card.title} ${card.description ?? ""} ${card.labels.join(" ")} ${assignee?.displayName ?? ""}`,
-          );
-          if (!tokens.every((token) => haystack.includes(token))) return false;
-        }
-        if (filters.label && !card.labels.includes(filters.label)) return false;
-        if (filters.assignee && card.assigneeId !== filters.assignee)
-          return false;
-        if (filters.priority && (card.priority ?? "none") !== filters.priority)
-          return false;
-        if (filters.overdueOnly && !(card.dueDate && isOverdue(card.dueDate)))
-          return false;
-        return true;
-      }),
-    }));
-  }, [board, filters, filtersActive, members]);
-
-  const stats = useMemo(() => {
-    const cards = board?.columns.flatMap((column) => column.cards) ?? [];
-    return {
-      total: cards.length,
-      overdue: cards.filter((card) => card.dueDate && isOverdue(card.dueDate))
-        .length,
-      dueToday: cards.filter(
-        (card) =>
-          card.dueDate && localDayKey(new Date(card.dueDate)) === todayKey,
-      ).length,
-      visible: visibleColumns.reduce(
-        (sum, column) => sum + column.cards.length,
-        0,
-      ),
-    };
-  }, [board, visibleColumns, todayKey]);
+  async function updateCardFromView(card: Card, patch: Partial<Card>) {
+    if (!board) return;
+    try {
+      await request(`/boards/${board.id}/cards/${card.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ...patch, version: card.version }),
+      });
+      await loadBoard(board.id);
+    } catch (error) {
+      pushToast(
+        error instanceof Error ? error.message : "Could not update card",
+      );
+      await loadBoard(board.id).catch(() => undefined);
+    }
+  }
 
   async function afterAuth(signedIn: User) {
     // Load first: if the board cannot load, the auth screen shows the
@@ -1868,125 +1844,186 @@ function BoardAppInner({
                   }).catch(() => undefined);
                 }}
               />
-              {/* Board */}
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCorners}
-                onDragStart={onDragStart}
-                onDragOver={(event) => onDragOver(event)}
-                onDragEnd={(event) => void onDragEnd(event)}
-                onDragCancel={() => {
-                  if (dragSnapshot.current) setBoard(dragSnapshot.current);
-                  setActiveCard(null);
-                  setActiveColumn(null);
-                  dragSnapshot.current = null;
-                  draggingRef.current = false;
-                  const queued = reloadQueuedFor.current;
-                  reloadQueuedFor.current = null;
-                  if (queued) scheduleReload(queued);
-                  else if (boardRef.current)
-                    scheduleReload(boardRef.current.id);
-                }}
+              <div
+                className="flex gap-2 px-4 pt-4 sm:px-6"
+                role="tablist"
+                aria-label="Board view"
               >
-                <div
-                  ref={boardScrollRef}
-                  className="board-scroll scrollbar-thin flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6"
-                >
-                  <SortableContext
-                    items={visibleColumns.map(
-                      (column) => `column:${column.id}`,
-                    )}
-                    strategy={horizontalListSortingStrategy}
+                {(["board", "calendar", "table"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    role="tab"
+                    aria-selected={viewMode === mode}
+                    className={`btn ${viewMode === mode ? "btn-primary" : "btn-soft"}`}
+                    onClick={() => setViewMode(mode)}
                   >
-                    {visibleColumns.map((column, index) => (
-                      <BoardColumn
-                        key={column.id}
-                        column={column}
-                        index={index}
-                        labels={labels}
-                        members={members}
-                        readOnly={readOnly}
-                        dragDisabled={filtersActive || movingIds.has(column.id)}
-                        filtersActive={filtersActive}
-                        movingIds={movingIds}
-                        isNew={column.id === newColumnId}
-                        isLeaving={leavingColumnIds.has(column.id)}
-                        newCardId={newCardId}
-                        leavingCardIds={leavingCardIds}
-                        onOpenCard={(card) => {
-                          setCardError("");
-                          setSelectedCard(card);
-                        }}
-                        onArchiveCard={archiveCard}
-                        onCreateCard={createCard}
-                        onRename={renameColumn}
-                        onWipLimit={async (column, wipLimit) => {
-                          if (!board) return;
-                          await request(
-                            `/boards/${board.id}/columns/${column.id}`,
-                            {
-                              method: "PATCH",
-                              body: JSON.stringify({
-                                wipLimit,
-                                version: column.version,
-                              }),
-                            },
-                          );
-                          await loadBoard(board.id);
-                          pushToast(
-                            wipLimit
-                              ? `WIP limit set to ${wipLimit}.`
-                              : "WIP limit removed.",
-                          );
-                        }}
-                        onArchiveRequest={setArchiveColumnTarget}
-                        automationCount={
-                          automations.filter(
-                            (rule) =>
-                              rule.enabled &&
-                              automationReferences(rule).columnIds.includes(
-                                column.id,
-                              ),
-                          ).length
-                        }
-                      />
-                    ))}
-                  </SortableContext>
-                  {!readOnly && <GhostColumn onCreate={createColumn} />}
-                  {board.columns.length === 0 && (
-                    <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
-                      This board has no columns yet. Add the first one with the
-                      framed box — “To do”, “Doing”, “Done” is a classic start.
-                    </p>
-                  )}
-                </div>
-                <DragOverlay
-                  dropAnimation={{
-                    duration: 220,
-                    easing: "cubic-bezier(0.22,1,0.36,1)",
-                  }}
+                    {t(
+                      mode === "board"
+                        ? "Board"
+                        : mode === "calendar"
+                          ? "Calendar"
+                          : "Table",
+                    )}
+                  </button>
+                ))}
+                <button
+                  className="btn btn-soft ml-auto"
+                  onClick={() => setSearchOpen(true)}
                 >
-                  {activeCard ? (
-                    <div className="w-[17.5rem]">
-                      <CardFace
-                        card={activeCard}
-                        labels={labels}
-                        members={members}
-                        overlay
-                      />
+                  {t("Search all boards")}
+                </button>
+              </div>
+              {viewMode === "calendar" ? (
+                <CalendarView
+                  columns={visibleColumns}
+                  onOpenCard={(card) => {
+                    setCardError("");
+                    setSelectedCard(card);
+                  }}
+                  onDueDate={(card, dueDate) =>
+                    void updateCardFromView(card, { dueDate })
+                  }
+                />
+              ) : viewMode === "table" ? (
+                <TableView
+                  columns={visibleColumns}
+                  members={members}
+                  labels={labels}
+                  readOnly={readOnly}
+                  onOpenCard={(card) => {
+                    setCardError("");
+                    setSelectedCard(card);
+                  }}
+                  onUpdateCard={(card, patch) =>
+                    void updateCardFromView(card, patch)
+                  }
+                />
+              ) : (
+                <>
+                  {/* Board */}
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCorners}
+                    onDragStart={onDragStart}
+                    onDragOver={(event) => onDragOver(event)}
+                    onDragEnd={(event) => void onDragEnd(event)}
+                    onDragCancel={() => {
+                      if (dragSnapshot.current) setBoard(dragSnapshot.current);
+                      setActiveCard(null);
+                      setActiveColumn(null);
+                      dragSnapshot.current = null;
+                      draggingRef.current = false;
+                      const queued = reloadQueuedFor.current;
+                      reloadQueuedFor.current = null;
+                      if (queued) scheduleReload(queued);
+                      else if (boardRef.current)
+                        scheduleReload(boardRef.current.id);
+                    }}
+                  >
+                    <div
+                      ref={boardScrollRef}
+                      className="board-scroll scrollbar-thin flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6"
+                    >
+                      <SortableContext
+                        items={visibleColumns.map(
+                          (column) => `column:${column.id}`,
+                        )}
+                        strategy={horizontalListSortingStrategy}
+                      >
+                        {visibleColumns.map((column, index) => (
+                          <BoardColumn
+                            key={column.id}
+                            column={column}
+                            index={index}
+                            labels={labels}
+                            members={members}
+                            readOnly={readOnly}
+                            dragDisabled={
+                              filtersActive || movingIds.has(column.id)
+                            }
+                            filtersActive={filtersActive}
+                            movingIds={movingIds}
+                            isNew={column.id === newColumnId}
+                            isLeaving={leavingColumnIds.has(column.id)}
+                            newCardId={newCardId}
+                            leavingCardIds={leavingCardIds}
+                            onOpenCard={(card) => {
+                              setCardError("");
+                              setSelectedCard(card);
+                            }}
+                            onArchiveCard={archiveCard}
+                            onCreateCard={createCard}
+                            onRename={renameColumn}
+                            onWipLimit={async (column, wipLimit) => {
+                              if (!board) return;
+                              await request(
+                                `/boards/${board.id}/columns/${column.id}`,
+                                {
+                                  method: "PATCH",
+                                  body: JSON.stringify({
+                                    wipLimit,
+                                    version: column.version,
+                                  }),
+                                },
+                              );
+                              await loadBoard(board.id);
+                              pushToast(
+                                wipLimit
+                                  ? `WIP limit set to ${wipLimit}.`
+                                  : "WIP limit removed.",
+                              );
+                            }}
+                            onArchiveRequest={setArchiveColumnTarget}
+                            automationCount={
+                              automations.filter(
+                                (rule) =>
+                                  rule.enabled &&
+                                  automationReferences(rule).columnIds.includes(
+                                    column.id,
+                                  ),
+                              ).length
+                            }
+                          />
+                        ))}
+                      </SortableContext>
+                      {!readOnly && <GhostColumn onCreate={createColumn} />}
+                      {board.columns.length === 0 && (
+                        <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
+                          This board has no columns yet. Add the first one with
+                          the framed box — “To do”, “Doing”, “Done” is a classic
+                          start.
+                        </p>
+                      )}
                     </div>
-                  ) : activeColumn ? (
-                    <div className="w-[19rem] rotate-2 rounded-2xl border border-accent/50 bg-muted-surface p-4 shadow-pop">
-                      <p className="text-sm font-bold text-ink">
-                        {activeColumn.name}
-                      </p>
-                      <p className="mt-1 text-xs text-muted">
-                        {activeColumn.cards.length} cards
-                      </p>
-                    </div>
-                  ) : null}
-                </DragOverlay>
-              </DndContext>
+                    <DragOverlay
+                      dropAnimation={{
+                        duration: 220,
+                        easing: "cubic-bezier(0.22,1,0.36,1)",
+                      }}
+                    >
+                      {activeCard ? (
+                        <div className="w-[17.5rem]">
+                          <CardFace
+                            card={activeCard}
+                            labels={labels}
+                            members={members}
+                            overlay
+                          />
+                        </div>
+                      ) : activeColumn ? (
+                        <div className="w-[19rem] rotate-2 rounded-2xl border border-accent/50 bg-muted-surface p-4 shadow-pop">
+                          <p className="text-sm font-bold text-ink">
+                            {activeColumn.name}
+                          </p>
+                          <p className="mt-1 text-xs text-muted">
+                            {activeColumn.cards.length} cards
+                          </p>
+                        </div>
+                      ) : null}
+                    </DragOverlay>
+                  </DndContext>
+                </>
+              )}
               <footer className="px-4 pb-5 text-xs text-muted sm:px-6">
                 Showing {stats.visible} of {stats.total} cards · Changes save
                 automatically
@@ -2188,6 +2225,19 @@ function BoardAppInner({
         onBoardCreated={(boardId) => void loadBoard(boardId)}
         onChanged={() => board && void loadBoard(board.id)}
       />
+      <GlobalSearch
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpen={async (result) => {
+          setSearchOpen(false);
+          if (boardRef.current?.id !== result.boardId)
+            await loadBoard(result.boardId);
+          const card = boardRef.current?.columns
+            .flatMap((c) => c.cards)
+            .find((c) => c.id === result.id);
+          if (card) setSelectedCard(card);
+        }}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -2223,6 +2273,17 @@ function BoardAppInner({
             label: t("Archived"),
             run: () => setArchivedOpen(true),
           },
+          {
+            id: "search",
+            label: t("Search all boards"),
+            run: () => setSearchOpen(true),
+          },
+          {
+            id: "calendar",
+            label: t("Calendar"),
+            run: () => setViewMode("calendar"),
+          },
+          { id: "table", label: t("Table"), run: () => setViewMode("table") },
           {
             id: "templates",
             label: t("Templates"),

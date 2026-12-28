@@ -17,6 +17,15 @@ soft WIP limit that warns without blocking work. The interface is
 available in English and Spanish, with a command palette (Ctrl/⌘ K),
 an onboarding checklist and a personal My tasks view across boards.
 
+## Views and global search
+
+The same board snapshot and filters drive three views: Board,
+Calendar (month/week, drag a card to change its due date) and Table
+(sortable by column, assignee, label, priority, due date and checklist
+progress, with inline title/priority/due editing). Global search looks
+across only the boards you belong to, using PostgreSQL trigram indexes
+over card titles and descriptions, with cursor pagination.
+
 ## Activity log
 
 Every board mutation records exactly one activity entry in the same

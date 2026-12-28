@@ -9,6 +9,9 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Added
 
+- **Views and search:** calendar month/week with drag-to-reschedule,
+  sortable table with inline editing, and membership-scoped global
+  search backed by PostgreSQL trigram indexes with cursor pagination.
 - **Templates:** eight new predefined templates (thirteen total),
   save-board-as-template with preview choices and no people/comments,
   card and checklist templates, versioned template JSON export/import,

@@ -1,0 +1,201 @@
+"use client";
+import { useMemo, useState } from "react";
+import type {
+  BoardLabel,
+  BoardMember,
+  Card,
+  Column,
+} from "../../../../shared/lib/board-types";
+import { useI18n } from "../../../../shared/lib/i18n";
+
+type SortKey =
+  "title" | "column" | "assignee" | "priority" | "due" | "checklist";
+const priorityRank = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  none: 4,
+} as const;
+
+export default function TableView({
+  columns,
+  members,
+  labels,
+  readOnly,
+  onOpenCard,
+  onUpdateCard,
+}: {
+  columns: Column[];
+  members: BoardMember[];
+  labels: BoardLabel[];
+  readOnly: boolean;
+  onOpenCard: (card: Card) => void;
+  onUpdateCard: (card: Card, patch: Partial<Card>) => void;
+}) {
+  const { t, formatDate } = useI18n();
+  const [sort, setSort] = useState<SortKey>("due");
+  const [direction, setDirection] = useState(1);
+  const rows = useMemo(() => {
+    const all = columns.flatMap((column) =>
+      column.cards.map((card) => ({ card, column })),
+    );
+    const value = (row: (typeof all)[number]) => {
+      switch (sort) {
+        case "title":
+          return row.card.title.toLowerCase();
+        case "column":
+          return row.column.name.toLowerCase();
+        case "assignee":
+          return (
+            members
+              .find((m) => m.id === row.card.assigneeId)
+              ?.displayName.toLowerCase() ?? "~"
+          );
+        case "priority":
+          return priorityRank[row.card.priority ?? "none"];
+        case "checklist":
+          return row.card.checklistTotal
+            ? (row.card.checklistDone ?? 0) / row.card.checklistTotal
+            : -1;
+        default:
+          return row.card.dueDate
+            ? new Date(row.card.dueDate).getTime()
+            : Number.MAX_SAFE_INTEGER;
+      }
+    };
+    return all.sort((a, b) => {
+      const av = value(a);
+      const bv = value(b);
+      return (av < bv ? -1 : av > bv ? 1 : 0) * direction;
+    });
+  }, [columns, members, sort, direction]);
+  const header = (key: SortKey, label: string) => (
+    <th className="px-3 py-2 text-left">
+      <button
+        className="font-bold"
+        onClick={() => {
+          if (sort === key) setDirection((d) => -d);
+          else {
+            setSort(key);
+            setDirection(1);
+          }
+        }}
+      >
+        {t(label)}
+        {sort === key ? (direction > 0 ? " ↑" : " ↓") : ""}
+      </button>
+    </th>
+  );
+  return (
+    <section
+      className="flex-1 overflow-auto px-4 py-5 sm:px-6"
+      aria-label={t("Table")}
+    >
+      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+        <table className="w-full min-w-[860px] text-sm">
+          <thead className="bg-muted-surface text-muted">
+            <tr>
+              {header("title", "Card")}
+              {header("column", "Column")}
+              {header("assignee", "Assignee")}
+              <th className="px-3 py-2 text-left">{t("Labels")}</th>
+              {header("priority", "Priority")}
+              {header("due", "Due date")}
+              {header("checklist", "Checklist")}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ card, column }) => (
+              <tr key={card.id} className="border-t border-line hover:bg-hover">
+                <td className="px-3 py-2">
+                  <input
+                    className="w-full min-w-48 bg-transparent font-semibold outline-none focus:underline"
+                    defaultValue={card.title}
+                    disabled={readOnly}
+                    aria-label={`Card title ${card.title}`}
+                    onBlur={(e) => {
+                      if (
+                        e.target.value.trim() &&
+                        e.target.value !== card.title
+                      )
+                        onUpdateCard(card, { title: e.target.value.trim() });
+                    }}
+                    onDoubleClick={() => onOpenCard(card)}
+                  />
+                </td>
+                <td className="px-3 py-2">{column.name}</td>
+                <td className="px-3 py-2">
+                  {members.find((m) => m.id === card.assigneeId)?.displayName ??
+                    "—"}
+                </td>
+                <td className="px-3 py-2">
+                  {card.labels.map((name) => {
+                    const label = labels.find((l) => l.name === name);
+                    return (
+                      <span
+                        key={name}
+                        className="mr-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+                        style={{
+                          background: `${label?.color ?? "#888"}22`,
+                          color: label?.color,
+                        }}
+                      >
+                        {name}
+                      </span>
+                    );
+                  })}
+                </td>
+                <td className="px-3 py-2">
+                  <select
+                    className="bg-transparent"
+                    value={card.priority ?? "none"}
+                    disabled={readOnly}
+                    aria-label="Priority"
+                    onChange={(e) =>
+                      onUpdateCard(card, {
+                        priority: e.target.value as Card["priority"],
+                      })
+                    }
+                  >
+                    {["none", "low", "medium", "high", "urgent"].map((p) => (
+                      <option key={p} value={p}>
+                        {t(p)}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-3 py-2">
+                  <input
+                    type="date"
+                    className="bg-transparent"
+                    disabled={readOnly}
+                    value={card.dueDate ? card.dueDate.slice(0, 10) : ""}
+                    aria-label="Due date"
+                    onChange={(e) =>
+                      onUpdateCard(card, {
+                        dueDate: e.target.value
+                          ? new Date(`${e.target.value}T12:00:00`).toISOString()
+                          : null,
+                      })
+                    }
+                  />
+                  {card.dueDate && (
+                    <span className="sr-only">
+                      {formatDate(new Date(card.dueDate))}
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {card.checklistTotal
+                    ? `${card.checklistDone ?? 0}/${card.checklistTotal}`
+                    : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
