@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/sora";
 import "./styles.css";
+import PwaRegister from "./pwa-register";
 
 export const metadata: Metadata = {
   title: "Flowboard — clear work, together",
   description: "A realtime collaborative board for focused teams.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Flowboard", statusBarStyle: "default" },
 };
+export const viewport = { themeColor: "#176c52" };
 
 export default function RootLayout({
   children,
@@ -22,7 +26,10 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <PwaRegister />
+        {children}
+      </body>
     </html>
   );
 }
