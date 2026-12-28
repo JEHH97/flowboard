@@ -9,6 +9,15 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Changed
 
+- **Repository presentation cleanup.** README badges and corrected
+  feature claims, phase notes moved to `docs/history/`, screenshots to
+  `docs/assets/`, the stale Vercel/Render deployment route removed
+  (GHCR + Compose is the supported route), and `SECURITY.md`, issue/PR
+  templates, `CODEOWNERS`, `.gitattributes` and `.editorconfig`
+  added.
+
+### Changed
+
 - **GHCR `latest` now tracks the newest stable release.** The publish
   workflow uses `flavor: latest=auto`, so only a stable `vX.Y.Z` tag
   moves `latest` (pre-releases and manual branch runs never do), and a

@@ -4,7 +4,7 @@ The last phase before the release tag: no new product surface, just
 making what exists safe to ship and honest about what remains. All of
 it landed on one local branch (`phase-4/release-hardening`) in
 separate, reviewable commits; the tag, version bump and image
-publication stay manual decisions (see [RELEASE.md](RELEASE.md)).
+publication stay manual decisions (see [RELEASE.md](../RELEASE.md)).
 
 ## Vulnerabilities and dependencies
 

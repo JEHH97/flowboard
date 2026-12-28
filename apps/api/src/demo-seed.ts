@@ -856,7 +856,7 @@ export const DEMO_CHECKLIST: DemoChecklistItem[] = [
  * story as the board. The visible sprint stays exactly the 22 active
  * DEMO_CARDS; these rows only ever appear in the trash.
  *
- * Refresh criterion (documented in docs/phase-3d-archive.md):
+ * Refresh criterion (documented in docs/history/phase-3d-archive.md):
  * canonical archived rows are restored to their archived state on
  * every seed run (a visitor restoring one sees it back in the trash
  * after a restart, like canonical checklist items), visitor-archived
@@ -939,7 +939,7 @@ export const DEMO_ARCHIVED_CARDS: DemoArchivedCard[] = [
  * and reopening it there moves it back (In review -> In progress,
  * Done -> QA): each direction is its own explicit rule.
  *
- * Refresh criterion (documented in docs/phase-3f-automations.md):
+ * Refresh criterion (documented in docs/history/phase-3f-automations.md):
  * canonical rules are restored to their canonical definition and
  * switched back on at every seed run, exactly like canonical
  * checklist items; visitor-created rules are never touched, and a

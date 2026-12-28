@@ -168,13 +168,19 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
     document.querySelector(".board-scroll")?.scrollTo({ left: 0 }),
   );
   await page.waitForTimeout(400);
-  await page.screenshot({ path: "docs/board-light.png", fullPage: true });
+  await page.screenshot({
+    path: "docs/assets/board-light.png",
+    fullPage: true,
+  });
   await page
     .getByRole("button", { name: "Toggle color theme" })
     .first()
     .click();
   await page.waitForTimeout(800);
-  await page.screenshot({ path: "docs/board-dark.png", fullPage: true });
+  await page.screenshot({
+    path: "docs/assets/board-dark.png",
+    fullPage: true,
+  });
   await page
     .getByRole("button", { name: "Toggle color theme" })
     .first()
@@ -182,7 +188,10 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await page.waitForTimeout(400);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: "docs/board-mobile.png", fullPage: true });
+  await page.screenshot({
+    path: "docs/assets/board-mobile.png",
+    fullPage: true,
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(400);
 
@@ -201,7 +210,7 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(page.getByRole("checkbox", { name: "Backend" })).toBeChecked();
   await expect(page.getByLabel("Assignee", { exact: true })).toHaveValue(/.+/);
   await page.waitForTimeout(700);
-  await page.screenshot({ path: "docs/card-details.png" });
+  await page.screenshot({ path: "docs/assets/card-details.png" });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
 

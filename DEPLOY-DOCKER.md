@@ -160,7 +160,7 @@ password; if your Redis is reachable beyond that network, put
 credentials in `REDIS_URL` from your secret store. Every API instance
 must share `DATABASE_URL`, `JWT_SECRET`, `REFRESH_TOKEN_SECRET` and
 `REDIS_URL`, and a load balancer must front the API/WebSocket origin.
-See [docs/phase-2-realtime.md](docs/phase-2-realtime.md).
+See [docs/history/phase-2-realtime.md](docs/history/phase-2-realtime.md).
 
 ## Ports, health, and startup
 

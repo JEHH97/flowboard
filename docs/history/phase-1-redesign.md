@@ -67,7 +67,7 @@ Phases 2 and 3.
 - Playwright e2e covers demo entry into the seeded sprint, label/assignee/
   overdue/search filters, ghost-column creation, inline card composer,
   second-client sync, card editing, column delete + undo, light/dark/mobile
-  screenshots (`docs/board-*.png`) and sign-out/re-entry.
+  screenshots (`docs/assets/board-*.png`) and sign-out/re-entry.
 - Docker images for api and web build; the compose stack runs healthy.
 
 ## Notes and limits
