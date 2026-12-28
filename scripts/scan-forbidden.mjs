@@ -10,6 +10,7 @@ const excluded = new Set([
   ".git",
   "playwright-report",
   "test-results",
+  ".local-artifacts",
 ]);
 const banned = [
   "Site" + "Doc",
@@ -34,10 +35,15 @@ async function visit(directory) {
     if (entry.isDirectory()) await visit(file);
     else {
       const content = await readFile(file, "utf8").catch(() => "");
-      const contentWithoutActionShas = content.replace(
-        /uses:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}\b/gi,
-        "",
-      );
+      const contentWithoutActionShas = content
+        .replace(
+          /uses:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}\b/gi,
+          "",
+        )
+        // IPv4 addresses (LAN/Tailscale examples, tests) and CSS
+        // rgb()/rgba() colour triples are not phone numbers.
+        .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, "")
+        .replace(/rgba?\([^)]*\)/gi, "");
       for (const term of banned)
         if (content.toLowerCase().includes(term.toLowerCase()))
           violations.push(

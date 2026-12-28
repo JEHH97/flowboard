@@ -97,7 +97,7 @@ derives the realtime endpoint from the host it loaded
 (`ws://<same-host>:4000`), so no per-IP configuration is needed:
 
 - **Tailscale:** open `http://<tailscale-ip>:3001` (for example
-  `http://100.64.1.2:3001`) from any device on the tailnet.
+  `http://100.x.y.z:3001`) from any device on the tailnet.
 - **LAN:** open `http://<windows-lan-ip>:3001` (the IPv4 of your
   Ethernet/Wi-Fi adapter in `ipconfig`, e.g. `192.168.1.50`) from a
   phone on the same network. Do **not** use the WSL-internal
