@@ -293,7 +293,7 @@ describe("board replay loop", () => {
       v: 2,
       boardId,
       seq: 5,
-      eventId: "abababab-abab-4aba-8aba-000000000005",
+      eventId: "abababab-abab-4aba-8aba-abababababab",
       occurredAt: "2026-12-28T00:00:00.000Z",
       actorId: userId,
       type: "rich.updated",
