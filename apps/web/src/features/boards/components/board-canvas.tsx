@@ -185,6 +185,30 @@ export default function BoardCanvas({
           onToggleTheme={toggleTheme}
           userMenu={userMenu}
         />
+        {user.authEmailEnabled && !user.emailVerified && !user.isDemo && (
+          <div
+            className="flex flex-wrap items-center gap-2 border-b border-line bg-accent-soft px-4 py-2 text-sm"
+            role="status"
+          >
+            <span className="font-medium">
+              {t(
+                "Verify your email to accept invitations and create API tokens, webhooks or invitations.",
+              )}
+            </span>
+            <button
+              type="button"
+              className="btn btn-soft"
+              onClick={() =>
+                void request("/auth/resend-verification", {
+                  method: "POST",
+                  body: JSON.stringify({ email: user.email, locale }),
+                })
+              }
+            >
+              {t("Resend email")}
+            </button>
+          </div>
+        )}
         {!board ? (
           <div className="grid flex-1 place-items-center px-4 py-16">
             <div className="animate-pop-in max-w-md text-center">

@@ -58,6 +58,8 @@ export type User = {
   displayName: string;
   /** Shared public demo account: account/settings are read-only. */
   isDemo?: boolean;
+  emailVerified?: boolean;
+  authEmailEnabled?: boolean;
 };
 
 export type Viewer = { userId: string; displayName: string };

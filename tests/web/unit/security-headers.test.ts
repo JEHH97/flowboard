@@ -5,7 +5,7 @@ describe("web security headers", () => {
   it("sets CSP, nosniff, referrer and framing protection", async () => {
     expect(config.poweredByHeader).toBe(false);
     const rules = await config.headers?.();
-    expect(rules).toHaveLength(1);
+    expect(rules).toHaveLength(2);
     const headers = new Map(
       (rules?.[0]?.headers ?? []).map((header) => [header.key, header.value]),
     );
@@ -24,5 +24,12 @@ describe("web security headers", () => {
     // HSTS is opt-in for HTTPS deploys; the local http stack must
     // not pin browsers to TLS it does not serve.
     expect(headers.has("Strict-Transport-Security")).toBe(false);
+    const authHeaders = new Map(
+      (
+        rules?.find((rule) => rule.source === "/auth/:path*")?.headers ?? []
+      ).map((header) => [header.key, header.value]),
+    );
+    expect(authHeaders.get("Cache-Control")).toBe("no-store");
+    expect(authHeaders.get("Referrer-Policy")).toBe("no-referrer");
   });
 });

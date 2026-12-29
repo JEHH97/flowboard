@@ -1,10 +1,11 @@
 "use client";
 
 import { useI18n } from "../../../shared/lib/i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Moon, Play, Sun } from "lucide-react";
 import Logo from "../../../shared/ui/logo";
 import type { User } from "../../../shared/lib/board-types";
+import { request } from "../../../shared/lib/board-api";
 
 export default function AuthScreen({
   dark,
@@ -23,15 +24,28 @@ export default function AuthScreen({
   ) => Promise<User>;
   onDemo: () => Promise<User>;
 }) {
-  const { t } = useI18n();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const { t, locale } = useI18n();
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "check">(
+    "login",
+  );
+  const [checkKind, setCheckKind] = useState<"register" | "forgot">("register");
+  const [authEmailEnabled, setAuthEmailEnabled] = useState<boolean | null>(
+    null,
+  );
+  const [notice, setNotice] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function run(action: () => Promise<User>) {
+  useEffect(() => {
+    request<{ authEmailEnabled: boolean }>("/auth/capabilities")
+      .then((value) => setAuthEmailEnabled(value.authEmailEnabled))
+      .catch(() => setAuthEmailEnabled(false));
+  }, []);
+
+  async function run(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -105,14 +119,36 @@ export default function AuthScreen({
         </div>
 
         <form
-          className="grid gap-4"
+          className={mode === "check" ? "hidden" : "grid gap-4"}
           onSubmit={(event) => {
             event.preventDefault();
-            void run(() =>
-              mode === "login"
-                ? onLogin(email.trim(), password)
-                : onRegister(displayName.trim(), email.trim(), password),
-            );
+            if (mode === "check") return;
+            void run(async () => {
+              if (mode === "login") return onLogin(email.trim(), password);
+              if (mode === "forgot") {
+                await request("/auth/forgot-password", {
+                  method: "POST",
+                  body: JSON.stringify({ email: email.trim(), locale }),
+                });
+                setCheckKind("forgot");
+                setMode("check");
+                return;
+              }
+              if (authEmailEnabled) {
+                await request("/auth/register", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    displayName: displayName.trim(),
+                    email: email.trim(),
+                    locale,
+                  }),
+                });
+                setCheckKind("register");
+                setMode("check");
+                return;
+              }
+              return onRegister(displayName.trim(), email.trim(), password);
+            });
           }}
         >
           {mode === "register" && (
@@ -141,21 +177,24 @@ export default function AuthScreen({
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <label className="field-label">
-            {t("Password")}{" "}
-            <input
-              className="input"
-              type="password"
-              value={password}
-              autoComplete={
-                mode === "login" ? "current-password" : "new-password"
-              }
-              required
-              minLength={8}
-              placeholder={t("At least 8 characters")}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
+          {mode !== "forgot" && !(mode === "register" && authEmailEnabled) && (
+            <label className="field-label">
+              {t("Password")}{" "}
+              <input
+                className="input"
+                type="password"
+                value={password}
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+                required
+                minLength={10}
+                maxLength={128}
+                placeholder={t("At least 10 characters")}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          )}
           {error && (
             <p
               role="alert"
@@ -173,10 +212,83 @@ export default function AuthScreen({
               ? t("One moment…")
               : mode === "login"
                 ? t("Open your workspace")
-                : t("Create my workspace")}
+                : mode === "forgot"
+                  ? t("Send reset link")
+                  : authEmailEnabled
+                    ? t("Email me an activation link")
+                    : t("Create my workspace")}
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </form>
+        {mode === "check" && (
+          <div className="mt-5 space-y-3" role="status">
+            <p className="rounded-xl bg-accent-soft px-3.5 py-2.5 text-sm font-medium">
+              {t(
+                "Check your email. If this address can use Flowboard, we sent the next step there.",
+              )}
+            </p>
+            {notice && <p className="text-sm text-muted">{notice}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-soft"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await request(
+                      checkKind === "forgot"
+                        ? "/auth/forgot-password"
+                        : "/auth/resend-verification",
+                      {
+                        method: "POST",
+                        body: JSON.stringify({ email: email.trim(), locale }),
+                      },
+                    );
+                    setNotice(
+                      t(
+                        "If the address is eligible, another email is on its way.",
+                      ),
+                    );
+                  })
+                }
+              >
+                {t("Resend email")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft"
+                onClick={() => setMode("login")}
+              >
+                {t("Back to sign in")}
+              </button>
+            </div>
+          </div>
+        )}
+        {mode === "login" && authEmailEnabled && (
+          <button
+            type="button"
+            className="mt-4 text-sm font-semibold text-accent hover:underline"
+            onClick={() => setMode("forgot")}
+          >
+            {t("Forgot your password?")}
+          </button>
+        )}
+        {mode === "login" && authEmailEnabled === false && (
+          <p className="mt-4 text-xs leading-relaxed text-muted">
+            {t(
+              "Email verification and password reset are unavailable because this instance has no email configured.",
+            )}
+          </p>
+        )}
+        {mode === "forgot" && (
+          <button
+            type="button"
+            className="mt-4 text-sm font-semibold text-accent hover:underline"
+            onClick={() => setMode("login")}
+          >
+            {t("Back to sign in")}
+          </button>
+        )}
 
         <div className="my-5 flex items-center gap-3 text-xs font-semibold text-muted">
           <span className="h-px flex-1 bg-line" />

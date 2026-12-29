@@ -16,6 +16,47 @@ const ES: Record<string, string> = {
   Account: "Cuenta",
   "Account settings": "Configuración de la cuenta",
   "Change password": "Cambiar contraseña",
+  "Passwords do not match.": "Las contraseñas no coinciden.",
+  "This link is invalid or expired. Request a new email and try again.":
+    "Este enlace no es válido o ya caducó. Pide un correo nuevo e inténtalo otra vez.",
+  "Email verification": "Verificación de email",
+  "Password reset": "Restablecer contraseña",
+  "You are ready to sign in.": "Ya puedes iniciar sesión.",
+  "Verify your email.": "Verifica tu email.",
+  "Choose a new password.": "Elige una contraseña nueva.",
+  "Your email is verified. Sign in to open your workspace.":
+    "Tu email está verificado. Inicia sesión para abrir tu espacio.",
+  "New accounts create their password here. Existing accounts can confirm with their current password, or stay signed in and continue.":
+    "Las cuentas nuevas crean su contraseña aquí. Las cuentas existentes pueden confirmar con su contraseña actual o seguir con la sesión abierta.",
+  "This link works once. Other sessions and API tokens will be signed out.":
+    "Este enlace funciona una sola vez. Las demás sesiones y los tokens API se cerrarán.",
+  "Create password (new accounts)": "Crear contraseña (cuentas nuevas)",
+  "At least 10 characters": "Al menos 10 caracteres",
+  "Confirm password": "Confirmar contraseña",
+  "Current password (existing accounts)":
+    "Contraseña actual (cuentas existentes)",
+  "Verify email": "Verificar email",
+  "Reset password": "Restablecer contraseña",
+  "Back to sign in": "Volver a iniciar sesión",
+  "Send reset link": "Enviar enlace de restablecimiento",
+  "Email me an activation link": "Enviarme el enlace de activación",
+  "Check your email. If this address can use Flowboard, we sent the next step there.":
+    "Revisa tu email. Si esta dirección puede usar Flowboard, enviamos ahí el siguiente paso.",
+  "If the address is eligible, another email is on its way.":
+    "Si la dirección es elegible, otro correo va en camino.",
+  "Resend email": "Reenviar correo",
+  "Forgot your password?": "¿Olvidaste tu contraseña?",
+  "Email verification and password reset are unavailable because this instance has no email configured.":
+    "La verificación de email y el restablecimiento de contraseña no están disponibles porque esta instancia no tiene correo configurado.",
+  "Verify your email to accept invitations and create API tokens, webhooks or invitations.":
+    "Verifica tu email para aceptar invitaciones y crear tokens API, webhooks o invitaciones.",
+  "Email verified": "Email verificado",
+  "Email not verified": "Email sin verificar",
+  "Email verification unavailable": "Verificación de email no disponible",
+  "Verify your email before accepting this invitation.":
+    "Verifica tu email antes de aceptar esta invitación.",
+  "Check your email to activate your account, then open this invitation again.":
+    "Revisa tu email para activar tu cuenta y luego abre esta invitación otra vez.",
   "Change due date": "Cambiar fecha de vencimiento",
   "No cards due in this period.":
     "No hay tarjetas con vencimiento en este período.",

@@ -289,6 +289,44 @@ function ProfileDialog({
         <div>
           <p className="text-sm font-bold">{user.displayName}</p>
           <p className="text-xs text-muted">{user.email}</p>
+          {!isDemo && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-muted-surface px-2.5 py-1 text-xs font-semibold">
+                {user.emailVerified
+                  ? t("Email verified")
+                  : user.authEmailEnabled
+                    ? t("Email not verified")
+                    : t("Email verification unavailable")}
+              </span>
+              {user.authEmailEnabled && !user.emailVerified && (
+                <button
+                  type="button"
+                  className="btn btn-soft"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await request("/auth/resend-verification", {
+                        method: "POST",
+                        body: JSON.stringify({ email: user.email, locale }),
+                      });
+                      return t(
+                        "If the address is eligible, another email is on its way.",
+                      );
+                    })
+                  }
+                >
+                  {t("Resend email")}
+                </button>
+              )}
+            </div>
+          )}
+          {!isDemo && !user.authEmailEnabled && (
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              {t(
+                "Email verification and password reset are unavailable because this instance has no email configured.",
+              )}
+            </p>
+          )}
         </div>
         {isDemo && (
           <p
@@ -383,7 +421,8 @@ function ProfileDialog({
             autoComplete="new-password"
             placeholder={t("New password")}
             value={newPassword}
-            minLength={8}
+            minLength={10}
+            maxLength={128}
             required
             onChange={(event) => setNewPassword(event.target.value)}
           />

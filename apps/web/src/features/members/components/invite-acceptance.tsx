@@ -10,7 +10,7 @@ import { Moon, Sun } from "lucide-react";
 const API = "/api";
 
 export default function InviteAcceptance() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { token } = useParams<{ token: string }>();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [displayName, setDisplayName] = useState("");
@@ -20,6 +20,9 @@ export default function InviteAcceptance() {
   const [accepted, setAccepted] = useState(false);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [authEmailEnabled, setAuthEmailEnabled] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
+  const [verifyEmail, setVerifyEmail] = useState("");
   const [dark, setDark] = useState(
     () =>
       typeof window !== "undefined" &&
@@ -27,6 +30,11 @@ export default function InviteAcceptance() {
         (!window.localStorage.getItem("flowboard-theme") &&
           window.matchMedia("(prefers-color-scheme: dark)").matches)),
   );
+  useEffect(() => {
+    request<{ authEmailEnabled: boolean }>("/auth/capabilities")
+      .then((value) => setAuthEmailEnabled(value.authEmailEnabled))
+      .catch(() => setAuthEmailEnabled(false));
+  }, []);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
@@ -64,6 +72,15 @@ export default function InviteAcceptance() {
         );
         return false;
       }
+      if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
+        const me = await request<{ email: string } | null>("/auth/me").catch(
+          () => null,
+        );
+        setNeedsAuth(false);
+        setVerifyEmail(me?.email ?? email);
+        setMessage(t("Verify your email before accepting this invitation."));
+        return false;
+      }
       if (error instanceof ApiError) {
         setNeedsAuth(false);
         setMessage(
@@ -75,7 +92,7 @@ export default function InviteAcceptance() {
       setMessage(t("Could not reach the service. Please try again."));
       return false;
     }
-  }, [token]);
+  }, [email, t, token]);
 
   useEffect(() => {
     void acceptInvite();
@@ -86,6 +103,24 @@ export default function InviteAcceptance() {
     if (busy) return;
     setBusy(true);
     try {
+      if (mode === "register" && authEmailEnabled) {
+        await request("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            displayName: displayName.trim(),
+            email: email.trim(),
+            locale,
+          }),
+        });
+        setCheckEmail(true);
+        setNeedsAuth(false);
+        setMessage(
+          t(
+            "Check your email to activate your account, then open this invitation again.",
+          ),
+        );
+        return;
+      }
       const response = await fetch(
         `${API}/auth/${mode === "login" ? "login" : "register"}`,
         {
@@ -202,29 +237,66 @@ export default function InviteAcceptance() {
                   required
                 />
               </label>
-              <label className="field-label">
-                {t("Password")}{" "}
-                <input
-                  type="password"
-                  className="input"
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
-                  minLength={8}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-              </label>
+              {!(mode === "register" && authEmailEnabled) && (
+                <label className="field-label">
+                  {t("Password")}{" "}
+                  <input
+                    type="password"
+                    className="input"
+                    autoComplete={
+                      mode === "login" ? "current-password" : "new-password"
+                    }
+                    minLength={10}
+                    maxLength={128}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                </label>
+              )}
               <button className="btn btn-primary w-full !py-3" disabled={busy}>
                 {busy
                   ? t("Joining…")
                   : mode === "login"
                     ? t("Sign in and accept invitation")
-                    : t("Create account and accept invitation")}
+                    : authEmailEnabled
+                      ? t("Email me an activation link")
+                      : t("Create account and accept invitation")}
               </button>
             </form>
           </>
+        )}
+        {(checkEmail || verifyEmail) && !accepted && (
+          <button
+            type="button"
+            className="btn btn-soft mt-5"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              request("/auth/resend-verification", {
+                method: "POST",
+                body: JSON.stringify({
+                  email: (verifyEmail || email).trim(),
+                  locale,
+                }),
+              })
+                .then(() =>
+                  setMessage(
+                    t(
+                      "If the address is eligible, another email is on its way.",
+                    ),
+                  ),
+                )
+                .catch(() =>
+                  setMessage(
+                    t("Could not reach the service. Please try again."),
+                  ),
+                )
+                .finally(() => setBusy(false));
+            }}
+          >
+            {t("Resend email")}
+          </button>
         )}
         <a
           className="mt-5 inline-block text-sm font-semibold text-accent hover:underline"
