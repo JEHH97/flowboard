@@ -41,6 +41,10 @@ function credentialRateLimit(config: ApiConfig) {
   return {
     config: {
       rateLimit: {
+        // preHandler, not the default onRequest: the JSON body is
+        // not parsed yet on onRequest, so the email below would
+        // always be undefined and keying would degrade to IP-only.
+        hook: "preHandler",
         max: (request: FastifyRequest) => {
           const email = (request.body as { email?: unknown } | null)?.email;
           return config.demoMode &&
