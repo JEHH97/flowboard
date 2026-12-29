@@ -401,6 +401,8 @@ const ES: Record<string, string> = {
   On: "Activada",
   "One moment…": "Un momento…",
   "Online now": "En línea ahora",
+  "Only the board owner can manage webhooks":
+    "Solo el propietario del tablero puede gestionar los webhooks",
   "Only the owner can offer ownership.":
     "Solo el propietario puede ofrecer la propiedad.",
   "Open archived items": "Abrir archivados",

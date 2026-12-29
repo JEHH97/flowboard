@@ -49,10 +49,16 @@ export default function SettingsPanel({
   const load = useCallback(async () => {
     setTokens((await request<{ items: Token[] }>("/api-tokens")).items);
     if (board) {
-      setHooks(
-        (await request<{ items: Hook[] }>(`/boards/${board.id}/webhooks`))
-          .items,
-      );
+      // Webhooks are owner-only on the API; non-owners get a notice
+      // in the panel instead of a failed request.
+      if (board.role === "owner") {
+        setHooks(
+          (await request<{ items: Hook[] }>(`/boards/${board.id}/webhooks`))
+            .items,
+        );
+      } else {
+        setHooks([]);
+      }
       setButtons(
         (await request<{ items: Button[] }>(`/boards/${board.id}/card-buttons`))
           .items,
@@ -63,6 +69,7 @@ export default function SettingsPanel({
     if (open) void load().catch((e: Error) => setError(e.message));
   }, [open, load]);
   if (!open) return null;
+  const canManageWebhooks = board?.role === "owner";
   const run = async (fn: () => Promise<void>) => {
     setError("");
     try {
@@ -196,70 +203,82 @@ export default function SettingsPanel({
                     "Signed HTTPS POSTs for board activity. Private addresses are blocked.",
                   )}
                 </p>
-                <div className="flex gap-2">
-                  <input
-                    className="input flex-1"
-                    disabled={isDemo}
-                    value={hookUrl}
-                    onChange={(e) => setHookUrl(e.target.value)}
-                    placeholder="https://example.com/hook"
-                    aria-label={t("Webhook URL")}
-                  />
-                  <button
-                    className="btn btn-primary"
-                    disabled={isDemo}
-                    onClick={() =>
-                      void run(async () => {
-                        const created = await request<{ secret: string }>(
-                          `/boards/${board.id}/webhooks`,
-                          {
-                            method: "POST",
-                            body: JSON.stringify({
-                              url: hookUrl,
-                              events: ["*"],
-                            }),
-                          },
-                        );
-                        setNewSecret(created.secret);
-                        setHookUrl("");
-                      })
-                    }
+                {!canManageWebhooks && (
+                  <p
+                    className="rounded-xl bg-muted-surface p-3 text-sm font-medium"
+                    role="note"
                   >
-                    {t("Add")}
-                  </button>
-                </div>
-                {newSecret && (
-                  <p className="mt-2 rounded-xl bg-accent-soft p-3 font-mono text-xs break-all">
-                    {t("secret:")} {newSecret}
+                    {t("Only the board owner can manage webhooks")}
                   </p>
                 )}
-                <ul className="mt-3 space-y-2">
-                  {hooks.map((hook) => (
-                    <li
-                      key={hook.id}
-                      className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-semibold">
-                        {hook.url}
-                      </span>
-                      <button
-                        className="icon-btn"
+                {canManageWebhooks && (
+                  <>
+                    <div className="flex gap-2">
+                      <input
+                        className="input flex-1"
                         disabled={isDemo}
-                        aria-label={t("Delete webhook")}
+                        value={hookUrl}
+                        onChange={(e) => setHookUrl(e.target.value)}
+                        placeholder="https://example.com/hook"
+                        aria-label={t("Webhook URL")}
+                      />
+                      <button
+                        className="btn btn-primary"
+                        disabled={isDemo}
                         onClick={() =>
                           void run(async () => {
-                            await request(
-                              `/boards/${board.id}/webhooks/${hook.id}`,
-                              { method: "DELETE" },
+                            const created = await request<{ secret: string }>(
+                              `/boards/${board.id}/webhooks`,
+                              {
+                                method: "POST",
+                                body: JSON.stringify({
+                                  url: hookUrl,
+                                  events: ["*"],
+                                }),
+                              },
                             );
+                            setNewSecret(created.secret);
+                            setHookUrl("");
                           })
                         }
                       >
-                        <Trash2 size={15} />
+                        {t("Add")}
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                    {newSecret && (
+                      <p className="mt-2 rounded-xl bg-accent-soft p-3 font-mono text-xs break-all">
+                        {t("secret:")} {newSecret}
+                      </p>
+                    )}
+                    <ul className="mt-3 space-y-2">
+                      {hooks.map((hook) => (
+                        <li
+                          key={hook.id}
+                          className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm"
+                        >
+                          <span className="min-w-0 flex-1 truncate font-semibold">
+                            {hook.url}
+                          </span>
+                          <button
+                            className="icon-btn"
+                            disabled={isDemo}
+                            aria-label={t("Delete webhook")}
+                            onClick={() =>
+                              void run(async () => {
+                                await request(
+                                  `/boards/${board.id}/webhooks/${hook.id}`,
+                                  { method: "DELETE" },
+                                );
+                              })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </section>
               <section>
                 <h3 className="mb-2 flex items-center gap-2 font-bold">

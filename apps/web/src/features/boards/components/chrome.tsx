@@ -214,7 +214,7 @@ export function TopBar({
         type="button"
         className="icon-btn shrink-0"
         aria-label={t("Search all boards")}
-        title={`${t("Search all boards")} (Ctrl/⌘ K)`}
+        title={t("Search all boards")}
         onClick={onOpenSearch}
       >
         <Search size={16} />
