@@ -13,6 +13,7 @@ import { BoardColumn } from "../../columns";
 import { useState } from "react";
 import { BoardHeading, Sidebar, TopBar } from "./chrome";
 import { BoardMenu } from "./board-menu";
+import { useBoardScroll } from "./use-board-scroll";
 import { EMPTY_FILTERS } from "../state/use-board-session";
 import { GhostColumn } from "../../columns";
 import { CalendarView } from "../../views";
@@ -111,6 +112,10 @@ export default function BoardCanvas({
     day: "numeric",
   }).toUpperCase();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const { panning, panHandlers } = useBoardScroll(
+    boardScrollRef,
+    viewMode === "board" && Boolean(board),
+  );
   // Presence carries the name from socket join; override our own entry
   // so a profile rename reflects immediately without reconnecting.
   const activeViewers = (
@@ -141,7 +146,7 @@ export default function BoardCanvas({
   };
 
   return (
-    <main className="flex min-h-screen bg-bg text-ink">
+    <main className="flex h-dvh overflow-hidden bg-bg text-ink">
       <Sidebar
         boards={boards}
         board={board}
@@ -151,7 +156,7 @@ export default function BoardCanvas({
         onOpenMyTasks={userMenu.onOpenMyTasks}
         userMenu={userMenu}
       />
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         <TopBar
           boards={boards}
           board={board}
@@ -168,8 +173,6 @@ export default function BoardCanvas({
           }}
           onOpenSearch={() => setSearchOpen(true)}
           unreadNotifications={unreadNotifications}
-          locale={locale}
-          onLocaleChange={setLocale}
           onToggleTheme={toggleTheme}
           userMenu={userMenu}
         />
@@ -229,7 +232,7 @@ export default function BoardCanvas({
                 }).catch(() => undefined);
               }}
             />
-            <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
               <div
                 className="scrollbar-thin flex max-w-full gap-1 overflow-x-auto rounded-full bg-muted-surface p-1 ring-1 ring-line"
                 role="tablist"
@@ -365,7 +368,9 @@ export default function BoardCanvas({
                 >
                   <div
                     ref={boardScrollRef}
-                    className="board-scroll scrollbar-thin flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6"
+                    data-panning={panning || undefined}
+                    {...panHandlers}
+                    className="board-scroll scrollbar-thin flex min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 py-5 sm:px-6"
                   >
                     <SortableContext
                       items={visibleColumns.map(
@@ -502,7 +507,7 @@ export default function BoardCanvas({
                 </DndContext>
               </>
             )}
-            <footer className="px-4 pb-5 text-xs text-muted sm:px-6">
+            <footer className="shrink-0 px-4 pb-5 text-xs text-muted sm:px-6">
               {t("Showing")} {stats.visible} {t("of")} {stats.total}{" "}
               {t("cards · Changes save automatically")}{" "}
             </footer>

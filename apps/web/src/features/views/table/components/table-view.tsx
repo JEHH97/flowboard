@@ -98,7 +98,7 @@ export default function TableView({
   );
   return (
     <section
-      className="scrollbar-thin flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="scrollbar-thin min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6"
       aria-label={t("Table")}
     >
       <div className="scrollbar-thin overflow-x-auto rounded-2xl border border-line bg-surface">

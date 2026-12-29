@@ -317,7 +317,7 @@ export default function ActivityPanel({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40" role="presentation">
+    <div className="fixed inset-0 z-[var(--z-drawer)]" role="presentation">
       <button
         type="button"
         aria-label={t("Close activity panel")}

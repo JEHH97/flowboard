@@ -19,6 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 import { CardItem } from "../../cards";
+import { Portal, useAnchoredMenu } from "../../../shared/ui/overlay";
 import type {
   BoardLabel,
   BoardMember,
@@ -106,6 +107,13 @@ export default function BoardColumn({
   const nameRef = useRef<HTMLInputElement>(null);
   const renameSubmitted = useRef(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuStyle = useAnchoredMenu(menuOpen, menuButtonRef, {
+    width: 176,
+    align: "right",
+    placement: "below",
+    estimatedHeight: 260,
+    onEscape: () => setMenuOpen(false),
+  });
   const cardRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -152,6 +160,7 @@ export default function BoardColumn({
 
   return (
     <section
+      data-column
       ref={setNodeRef}
       style={{
         transform: CSS.Transform.toString(transform),
@@ -242,17 +251,18 @@ export default function BoardColumn({
               <MoreHorizontal size={16} aria-hidden="true" />
             </button>
             {menuOpen && (
-              <>
+              <Portal>
                 <button
                   type="button"
                   aria-hidden="true"
                   tabIndex={-1}
-                  className="fixed inset-0 z-10 cursor-default"
+                  className="fixed inset-0 z-[var(--z-menu-backdrop)] cursor-default"
                   onClick={() => setMenuOpen(false)}
                 />
                 <div
                   role="menu"
-                  className="animate-pop-in absolute top-8 right-0 z-20 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+                  style={menuStyle}
+                  className="animate-pop-in scrollbar-thin fixed z-[var(--z-menu)] overflow-y-auto rounded-xl border border-line bg-raised p-1.5 shadow-pop"
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       setMenuOpen(false);
@@ -317,7 +327,7 @@ export default function BoardColumn({
                     {t("Archive column")}{" "}
                   </button>
                 </div>
-              </>
+              </Portal>
             )}
           </div>
         )}
@@ -328,6 +338,7 @@ export default function BoardColumn({
         strategy={verticalListSortingStrategy}
       >
         <div
+          data-column-body
           ref={setBodyRef}
           className={`scrollbar-thin flex min-h-16 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pt-1 pb-2 transition-colors duration-200 ${
             isOver ? "rounded-b-2xl bg-accent-soft/60" : ""

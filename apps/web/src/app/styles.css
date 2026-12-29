@@ -34,6 +34,15 @@
   --scrollbar-thumb: #b9cabd;
   --scrollbar-thumb-hover: #8fae97;
   --scrollbar-track: rgb(23 35 31 / 0.04);
+  /* Overlay stacking scale. Menus render in portals (see
+     shared/ui/overlay.tsx) so these values compete in the root
+     stacking context, never trapped inside sticky chrome. */
+  --z-topbar: 30;
+  --z-menu-backdrop: 55;
+  --z-menu: 60;
+  --z-drawer: 70;
+  --z-modal: 80;
+  --z-toast: 90;
   color-scheme: light;
 }
 
@@ -890,6 +899,18 @@
   }
   .board-scroll {
     scroll-snap-type: x proximity;
+    /* The board background is a drag handle: horizontal movement
+       is a pan, the wheel stays vertical (column under cursor). */
+    cursor: grab;
+    overscroll-behavior-x: contain;
+  }
+  .board-scroll[data-panning="true"] {
+    cursor: grabbing;
+    scroll-snap-type: none;
+    user-select: none;
+  }
+  .board-scroll article {
+    cursor: pointer;
   }
   .board-scroll > * {
     scroll-snap-align: start;

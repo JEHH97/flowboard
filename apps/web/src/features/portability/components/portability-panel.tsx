@@ -22,7 +22,7 @@ export default function PortabilityPanel({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/35"
+      className="fixed inset-0 z-[var(--z-drawer)] flex justify-end bg-black/35"
       onClick={onClose}
     >
       <aside

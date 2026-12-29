@@ -67,7 +67,7 @@ export default function CollaborationPanel({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/35"
+      className="fixed inset-0 z-[var(--z-drawer)] flex justify-end bg-black/35"
       role="presentation"
       onClick={onClose}
     >
@@ -251,7 +251,7 @@ export function OnboardingCard({
   if (done === items.length) return null;
   return (
     <section
-      className="mx-4 mt-4 rounded-2xl border border-accent/30 bg-accent-soft/50 p-4 sm:mx-6"
+      className="mx-4 mt-4 shrink-0 rounded-2xl border border-accent/30 bg-accent-soft/50 p-4 sm:mx-6"
       aria-label={t("Getting started")}
     >
       <div className="flex items-center gap-3">
@@ -331,7 +331,7 @@ export function CommandPalette({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
       onClick={onClose}
     >
       <div

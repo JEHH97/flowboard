@@ -1306,22 +1306,147 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
 test("opening a card does not move the board scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await enterDemo(page);
-  await page.evaluate(() => window.scrollTo({ top: 400, behavior: "instant" }));
+  // The shell is viewport-height: the board pans horizontally and
+  // each column scrolls vertically; the page itself does not move.
+  await page.evaluate(() => {
+    document
+      .querySelector(".board-scroll")
+      ?.scrollTo({ left: 320, behavior: "instant" });
+    const body = document.querySelector("[data-column-body]");
+    if (body) body.scrollTop = 240;
+  });
   await page.waitForTimeout(300);
-  const before = await page.evaluate(() => window.scrollY);
-  expect(before).toBeGreaterThan(0);
+  const readScroll = () =>
+    page.evaluate(() => ({
+      boardLeft: document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+      columnTop: document.querySelector("[data-column-body]")?.scrollTop ?? -1,
+      windowY: window.scrollY,
+    }));
+  const before = await readScroll();
+  expect(before.boardLeft).toBeGreaterThan(0);
+  expect(before.columnTop).toBeGreaterThan(0);
   // JS click: a real user click does not scroll the card into view first.
   await page.evaluate(() =>
     document.querySelector<HTMLElement>('[aria-label^="Open card:"]')?.click(),
   );
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
   await page.waitForTimeout(600);
-  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  expect(await readScroll()).toEqual(before);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
   await page.waitForTimeout(400);
-  expect(await page.evaluate(() => window.scrollY)).toBe(before);
-  // Scroll still works after closing.
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await readScroll()).toEqual(before);
+});
+
+test("search suggestions, user menu stacking, language home and board scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enterDemo(page);
+
+  // Language no longer lives in the topbar.
+  await expect(page.getByRole("button", { name: /^Language:/ })).toHaveCount(0);
+
+  // Search teaches what can be searched before typing.
+  await page.getByRole("button", { name: "Search all boards" }).first().click();
+  const search = page.getByRole("dialog", { name: "Search all boards" });
+  await expect(search).toBeVisible();
+  await expect(
+    search.getByPlaceholder("Search by title or description…"),
+  ).toBeVisible();
+  await expect(search.getByText(/start from a suggestion/)).toBeVisible();
+  await expect(
+    search.getByRole("button", { name: /Assigned to me/ }),
+  ).toBeVisible();
+  await expect(search.getByRole("button", { name: /Overdue/ })).toBeVisible();
+  await expect(search.getByText("By label")).toBeVisible();
+  await expect(search.getByText("Recent cards").first()).toBeVisible();
+  // A suggestion is a real query: overdue lists overdue cards.
+  await search.getByRole("button", { name: /Overdue/ }).click();
+  await expect(search.getByText(/Due date/).first()).toBeVisible({
+    timeout: 15000,
+  });
+  await search.getByRole("button", { name: "Clear search filter" }).click();
+  await expect(search.getByText(/start from a suggestion/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  // Sidebar user menu paints above board cards (portal), and the
+  // language selector lives inside it.
+  await page
+    .getByRole("button", { name: /^Account:/ })
+    .first()
+    .click();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu).toBeVisible();
+  const covered = await page.evaluate(() => {
+    const el = document.querySelector('[role="menu"]');
+    if (!el) return -1;
+    const r = el.getBoundingClientRect();
+    let bad = 0;
+    for (let y = r.top + 8; y < r.bottom - 8; y += 12)
+      for (let x = r.left + 8; x < r.right - 8; x += 12) {
+        const top = document.elementFromPoint(x, y);
+        if (top && !top.closest('[role="menu"]')) bad += 1;
+      }
+    return bad;
+  });
+  expect(covered).toBe(0);
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Spanish" }),
+  ).toBeVisible();
+  await expect(
+    menu.getByRole("menuitemradio", { name: "English" }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+
+  // Wheel over a column scrolls that column vertically and does
+  // not slide the board sideways.
+  const board = page.locator(".board-scroll");
+  const firstColumn = page.locator("[data-column]").first();
+  const columnBox = await firstColumn.boundingBox();
+  if (!columnBox) throw new Error("Column not visible");
+  await page.mouse.move(columnBox.x + columnBox.width / 2, columnBox.y + 260);
+  await page.mouse.wheel(0, 700);
+  await page.waitForTimeout(600);
+  const afterWheel = await page.evaluate(() => ({
+    boardLeft: document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    columnTop: document.querySelector("[data-column-body]")?.scrollTop ?? -1,
+  }));
+  expect(afterWheel.columnTop).toBeGreaterThan(0);
+  expect(afterWheel.boardLeft).toBe(0);
+
+  // Shift+wheel moves the board horizontally.
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 600);
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(600);
+  expect(
+    await page.evaluate(
+      () => document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    ),
+  ).toBeGreaterThan(0);
+
+  // Dragging the board background pans horizontally.
+  await board.evaluate((el) => el.scrollTo({ left: 0 }));
+  await page.waitForTimeout(300);
+  const gap = await page.evaluate(() => {
+    const columns = [...document.querySelectorAll("[data-column]")];
+    const a = columns[0]?.getBoundingClientRect();
+    const b = columns[1]?.getBoundingClientRect();
+    if (!a || !b) return null;
+    return { x: (a.right + b.left) / 2, y: a.top + 200 };
+  });
+  if (!gap) throw new Error("No board gap found");
+  await page.mouse.move(gap.x, gap.y);
+  await page.mouse.down();
+  await page.mouse.move(gap.x - 320, gap.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  expect(
+    await page.evaluate(
+      () => document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    ),
+  ).toBeGreaterThan(100);
 });

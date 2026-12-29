@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useI18n } from "../../../shared/lib/i18n";
+import { Portal, useAnchoredMenu } from "../../../shared/ui/overlay";
 import type { Board } from "../../../shared/lib/board-types";
 
 type MenuItem = {
@@ -75,6 +76,13 @@ export function BoardMenu({
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useAnchoredMenu(open, buttonRef, {
+    width: 256,
+    align: "right",
+    placement: "below",
+    estimatedHeight: 520,
+    onEscape: () => close(),
+  });
 
   const close = (refocus = true) => {
     setOpen(false);
@@ -286,12 +294,12 @@ export function BoardMenu({
         />
       </button>
       {open && (
-        <>
+        <Portal>
           <button
             type="button"
             aria-hidden="true"
             tabIndex={-1}
-            className="fixed inset-0 z-40 cursor-default bg-ink/20 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
+            className="fixed inset-0 z-[var(--z-menu-backdrop)] cursor-default bg-ink/20 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
             onClick={() => close()}
           />
           <div
@@ -299,7 +307,8 @@ export function BoardMenu({
             role="menu"
             aria-label={t("Board menu")}
             onKeyDown={onMenuKeyDown}
-            className="animate-pop-in scrollbar-thin fixed inset-x-3 bottom-3 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl border border-line bg-raised p-2 shadow-pop sm:absolute sm:inset-x-auto sm:top-11 sm:right-0 sm:bottom-auto sm:w-64 sm:rounded-xl"
+            style={menuStyle}
+            className="animate-pop-in scrollbar-thin fixed z-[var(--z-menu)] overflow-y-auto rounded-2xl border border-line bg-raised p-2 shadow-pop sm:rounded-xl"
           >
             {groups.map((group, groupIndex) => (
               <div
@@ -322,7 +331,7 @@ export function BoardMenu({
               </div>
             )}
           </div>
-        </>
+        </Portal>
       )}
     </div>
   );

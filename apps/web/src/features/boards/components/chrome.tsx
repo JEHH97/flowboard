@@ -19,7 +19,7 @@ import Avatar from "../../../shared/ui/avatar";
 import { UserMenu, type UserMenuActions } from "./user-menu";
 import Logo, { LogoMark } from "../../../shared/ui/logo";
 import Select from "../../../shared/ui/select";
-import { useI18n, type Locale } from "../../../shared/lib/i18n";
+import { useI18n } from "../../../shared/lib/i18n";
 import type {
   Board,
   BoardLabel,
@@ -53,7 +53,7 @@ export function Sidebar({
   const loadBoard = onSelectBoard;
   const setBoardDialog: (dialog: BoardDialog) => void = () => onNewBoard();
   return (
-    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-surface px-4 py-6 md:flex">
+    <aside className="relative z-[var(--z-topbar)] hidden h-full w-64 shrink-0 flex-col border-r border-line bg-surface px-4 py-6 md:flex">
       <a href="#home" className="px-2" aria-label={t("Flowboard home")}>
         <Logo size={34} />
       </a>
@@ -113,8 +113,6 @@ export function TopBar({
   onOpenNotifications,
   onOpenSearch,
   unreadNotifications = 0,
-  locale = "en",
-  onLocaleChange,
   onToggleTheme,
   userMenu,
 }: {
@@ -130,14 +128,12 @@ export function TopBar({
   onOpenNotifications?: () => void;
   onOpenSearch?: () => void;
   unreadNotifications?: number;
-  locale?: Locale;
-  onLocaleChange?: (locale: Locale) => void;
   onToggleTheme: () => void;
   userMenu: UserMenuActions;
 }) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:gap-3 sm:px-6">
+    <header className="sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-2 border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:gap-3 sm:px-6">
       <span className="md:hidden">
         <LogoMark size={32} />
       </span>
@@ -258,15 +254,6 @@ export function TopBar({
       )}
       <button
         type="button"
-        className="shrink-0 rounded-full px-2 py-1 text-[11px] font-bold tracking-wider text-muted uppercase ring-1 ring-line transition hover:bg-hover hover:text-ink"
-        aria-label={`${t("Language")}: ${locale === "es" ? "Español" : "English"}`}
-        title={t("Language")}
-        onClick={() => onLocaleChange?.(locale === "es" ? "en" : "es")}
-      >
-        {locale}
-      </button>
-      <button
-        type="button"
         className="icon-btn shrink-0"
         aria-label={t("Toggle color theme")}
         onClick={onToggleTheme}
@@ -304,7 +291,7 @@ export function BoardHeading({
   const { t } = useI18n();
   const setFilters = onFiltersChange;
   return (
-    <div className="px-4 pt-6 sm:px-6">
+    <div className="shrink-0 px-4 pt-6 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="eyebrow">{todayLabel}</p>

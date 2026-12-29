@@ -15,6 +15,7 @@ import {
   Pencil,
 } from "lucide-react";
 import Avatar from "../../../shared/ui/avatar";
+import { Portal, useAnchoredMenu } from "../../../shared/ui/overlay";
 import type {
   BoardLabel,
   BoardMember,
@@ -265,23 +266,18 @@ export default function CardItem({
     data: { type: "card", card, columnId },
     disabled: readOnly || dragDisabled,
   });
-  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-
-  function toggleMenu() {
-    if (menu) {
-      setMenu(null);
-      return;
-    }
-    // Fixed positioning: the column body scrolls and clips, so an
-    // absolutely positioned menu would be cut off at its edges.
-    const rect = menuButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setMenu({
-      top: Math.min(rect.bottom + 6, window.innerHeight - 120),
-      left: Math.max(8, Math.min(rect.right - 176, window.innerWidth - 184)),
-    });
-  }
+  // Portal + fixed positioning: the column body scrolls and clips,
+  // and the card's transform would trap an in-place menu's z-index
+  // under neighbouring cards.
+  const menuStyle = useAnchoredMenu(menuOpen, menuButtonRef, {
+    width: 176,
+    align: "right",
+    placement: "below",
+    estimatedHeight: 120,
+    onEscape: () => setMenuOpen(false),
+  });
 
   return (
     <article
@@ -317,40 +313,40 @@ export default function CardItem({
           ref={menuButtonRef}
           aria-label={`${t("Card options for")} ${card.title}`}
           aria-haspopup="menu"
-          aria-expanded={menu !== null}
+          aria-expanded={menuOpen}
           className="icon-btn absolute top-2 right-2 h-7 w-7 bg-raised opacity-0 shadow-card transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-70"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            toggleMenu();
+            setMenuOpen((value) => !value);
           }}
         >
           <MoreHorizontal size={14} aria-hidden="true" />
         </button>
       )}
-      {menu && (
-        <>
+      {menuOpen && (
+        <Portal>
           <button
             type="button"
             aria-hidden="true"
             tabIndex={-1}
-            className="fixed inset-0 z-40 cursor-default"
+            className="fixed inset-0 z-[var(--z-menu-backdrop)] cursor-default"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
-              setMenu(null);
+              setMenuOpen(false);
             }}
           />
           <div
             role="menu"
             aria-label={`${t("Actions for")} ${card.title}`}
-            className="animate-pop-in fixed z-50 w-44 rounded-xl border border-line bg-raised p-1.5 shadow-pop"
-            style={{ top: menu.top, left: menu.left }}
+            className="animate-pop-in scrollbar-thin fixed z-[var(--z-menu)] overflow-y-auto rounded-xl border border-line bg-raised p-1.5 shadow-pop"
+            style={menuStyle}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
-                setMenu(null);
+                setMenuOpen(false);
                 menuButtonRef.current?.focus({ preventScroll: true });
               }
             }}
@@ -360,7 +356,7 @@ export default function CardItem({
               role="menuitem"
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
               onClick={() => {
-                setMenu(null);
+                setMenuOpen(false);
                 onOpen(card);
               }}
             >
@@ -371,14 +367,14 @@ export default function CardItem({
               role="menuitem"
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink-soft transition hover:bg-hover"
               onClick={() => {
-                setMenu(null);
+                setMenuOpen(false);
                 onArchive(card);
               }}
             >
               <Archive size={14} aria-hidden="true" /> {t("Archive card")}{" "}
             </button>
           </div>
-        </>
+        </Portal>
       )}
     </article>
   );

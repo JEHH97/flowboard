@@ -46,7 +46,7 @@ export default function TimelineView({
   const span = Math.max(max - min, 86400000);
   return (
     <section
-      className="scrollbar-thin flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="scrollbar-thin min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6"
       aria-label={t("Timeline")}
     >
       <div className="rounded-2xl border border-line bg-surface p-4">
@@ -123,7 +123,7 @@ export function SwimlanesView({
   const lanes = [{ id: "", displayName: t("Unassigned") }, ...members];
   return (
     <section
-      className="scrollbar-thin flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="scrollbar-thin min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6"
       aria-label={t("Swimlanes")}
     >
       <div className="grid gap-4">

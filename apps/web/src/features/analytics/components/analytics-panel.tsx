@@ -106,7 +106,7 @@ export default function AnalyticsPanel({
   if (!open || !board) return null;
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      className="fixed inset-0 z-[var(--z-modal)] grid place-items-center bg-black/40 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t("Analytics")}

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   KeyRound,
+  Languages,
   ListTodo,
   LogOut,
   Moon,
@@ -12,6 +14,7 @@ import {
 } from "lucide-react";
 import Avatar from "../../../shared/ui/avatar";
 import { Dialog } from "../../../shared/ui/dialogs";
+import { Portal, useAnchoredMenu } from "../../../shared/ui/overlay";
 import { request } from "../../../shared/lib/board-api";
 import { useI18n, type Locale } from "../../../shared/lib/i18n";
 import type { User } from "../../../shared/lib/board-types";
@@ -31,6 +34,9 @@ export type UserMenuActions = {
  * Functional user menu behind the avatar (topbar) and the sidebar
  * user block: identity, My tasks, language/theme preferences,
  * account settings (profile + password), API settings and sign out.
+ * Language lives here (and in Account settings), not in the topbar:
+ * it is a personal preference, not board chrome. The menu renders
+ * in a portal so board cards can never paint over it.
  */
 export function UserMenu({
   user,
@@ -46,6 +52,13 @@ export function UserMenu({
   const [profileOpen, setProfileOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useAnchoredMenu(open, buttonRef, {
+    width: 288,
+    align: variant === "avatar" ? "right" : "left",
+    placement: variant === "avatar" ? "below" : "above",
+    estimatedHeight: 400,
+    onEscape: () => close(),
+  });
 
   const close = (refocus = true) => {
     setOpen(false);
@@ -61,7 +74,9 @@ export function UserMenu({
 
   const onMenuKeyDown = (event: React.KeyboardEvent) => {
     const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+      menuRef.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemradio"]',
+      ) ?? [],
     );
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === "Escape") {
@@ -145,12 +160,12 @@ export function UserMenu({
         </button>
       )}
       {open && (
-        <>
+        <Portal>
           <button
             type="button"
             aria-hidden="true"
             tabIndex={-1}
-            className="fixed inset-0 z-40 cursor-default"
+            className="fixed inset-0 z-[var(--z-menu-backdrop)] cursor-default"
             onClick={() => close()}
           />
           <div
@@ -158,11 +173,8 @@ export function UserMenu({
             role="menu"
             aria-label={t("Account")}
             onKeyDown={onMenuKeyDown}
-            className={`animate-pop-in scrollbar-thin fixed inset-x-3 bottom-3 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl border border-line bg-raised p-2 shadow-pop sm:absolute sm:inset-x-auto sm:bottom-auto sm:w-72 sm:rounded-xl ${
-              variant === "avatar"
-                ? "sm:top-11 sm:right-0"
-                : "sm:bottom-full sm:left-0 sm:mb-2"
-            }`}
+            style={menuStyle}
+            className="animate-pop-in scrollbar-thin fixed z-[var(--z-menu)] overflow-y-auto rounded-2xl border border-line bg-raised p-2 shadow-pop sm:rounded-xl"
           >
             <div className="flex items-center gap-3 px-2.5 py-2">
               <Avatar name={user.displayName} seed={user.id} />
@@ -189,14 +201,17 @@ export function UserMenu({
               )}
             </div>
             <div className="mt-1 border-t border-line pt-1">
-              {item(
-                actions.locale === "es" ? t("English") : t("Spanish"),
-                <span className="grid w-[15px] place-items-center text-[10px] font-bold uppercase">
-                  {actions.locale === "es" ? "en" : "es"}
-                </span>,
-                () =>
-                  actions.onLocaleChange(actions.locale === "es" ? "en" : "es"),
-              )}
+              <div className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-soft">
+                <span className="text-muted">
+                  <Languages size={15} aria-hidden="true" />
+                </span>
+                <span className="flex-1">{t("Language")}</span>
+                <LanguagePills
+                  locale={actions.locale}
+                  onChange={actions.onLocaleChange}
+                  inMenu
+                />
+              </div>
               {item(
                 t("Toggle color theme"),
                 actions.dark ? (
@@ -216,11 +231,13 @@ export function UserMenu({
               )}
             </div>
           </div>
-        </>
+        </Portal>
       )}
       {profileOpen && (
         <ProfileDialog
           user={user}
+          locale={actions.locale}
+          onLocaleChange={actions.onLocaleChange}
           onClose={() => setProfileOpen(false)}
           onUserChange={actions.onUserChange}
         />
@@ -231,10 +248,14 @@ export function UserMenu({
 
 function ProfileDialog({
   user,
+  locale,
+  onLocaleChange,
   onClose,
   onUserChange,
 }: {
   user: User;
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
   onClose: () => void;
   onUserChange: (user: User) => void;
 }) {
@@ -267,6 +288,12 @@ function ProfileDialog({
         <div>
           <p className="text-sm font-bold">{user.displayName}</p>
           <p className="text-xs text-muted">{user.email}</p>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Languages size={15} aria-hidden="true" /> {t("Language")}
+          </p>
+          <LanguagePills locale={locale} onChange={onLocaleChange} />
         </div>
         <form
           className="space-y-2"
@@ -360,5 +387,50 @@ function ProfileDialog({
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** ES/EN segmented selector; the current language is checked. */
+function LanguagePills({
+  locale,
+  onChange,
+  inMenu = false,
+}: {
+  locale: Locale;
+  onChange: (locale: Locale) => void;
+  inMenu?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <span
+      className="inline-flex rounded-full bg-muted-surface p-0.5 ring-1 ring-line"
+      role="group"
+      aria-label={t("Language")}
+    >
+      {(
+        [
+          ["es", "ES", t("Spanish")],
+          ["en", "EN", t("English")],
+        ] as const
+      ).map(([value, code, name]) => (
+        <button
+          key={value}
+          type="button"
+          role={inMenu ? "menuitemradio" : undefined}
+          aria-checked={inMenu ? locale === value : undefined}
+          aria-pressed={inMenu ? undefined : locale === value}
+          aria-label={name}
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wider transition focus-visible:outline-none ${
+            locale === value
+              ? "bg-surface text-ink shadow-sm ring-1 ring-line"
+              : "text-muted hover:text-ink"
+          }`}
+          onClick={() => onChange(value)}
+        >
+          {locale === value && <Check size={11} aria-hidden="true" />}
+          {code}
+        </button>
+      ))}
+    </span>
   );
 }
