@@ -441,6 +441,168 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     },
   );
 
+  app.post(
+    "/auth/forgot-password",
+    credentialRateLimit(config),
+    async (request, reply) => {
+      const parsed = parseBody(
+        z.object({
+          email: z.string().trim().email().max(254),
+          locale: localeSchema,
+        }),
+        request.body,
+        "Invalid email",
+      );
+      reply.header("cache-control", "no-store");
+      const email = parsed.email.toLowerCase();
+      if (config.authEmailEnabled && !isReservedDemoDomainEmail(email)) {
+        await cleanupAuthEmailState().catch(() => undefined);
+        await db.transaction(async (tx) => {
+          const [user] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.email, email))
+            .limit(1)
+            .for("update");
+          if (!user || isDemoEmail(user.email)) return;
+          if (!user.passwordHash)
+            await issueAuthEmail(
+              tx,
+              config,
+              user,
+              "verify_email",
+              parsed.locale ?? "en",
+              "activation",
+            );
+          else
+            await issueAuthEmail(
+              tx,
+              config,
+              user,
+              "password_reset",
+              parsed.locale ?? "en",
+              "reset",
+            );
+        });
+      }
+      return reply.code(202).send(genericCheckEmail);
+    },
+  );
+
+  app.post(
+    "/auth/reset-password",
+    redemptionRateLimit(config),
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const parsed = parseBody(
+        z.object({
+          token: z.string().min(20).max(200),
+          password: z.string().min(10).max(128),
+          locale: localeSchema,
+        }),
+        request.body,
+        "Invalid reset link",
+      );
+      const invalid = () =>
+        new ApiError(
+          400,
+          "INVALID_AUTH_TOKEN",
+          "This link is invalid or expired",
+        );
+      if (!config.authEmailEnabled) throw invalid();
+      const tokenHash = authEmailTokenHash("password_reset", parsed.token);
+      const [found] = await db
+        .select({ token: authEmailTokens, user: users })
+        .from(authEmailTokens)
+        .innerJoin(users, eq(users.id, authEmailTokens.userId))
+        .where(eq(authEmailTokens.tokenHash, tokenHash))
+        .limit(1);
+      if (
+        !found ||
+        found.token.purpose !== "password_reset" ||
+        found.token.consumedAt ||
+        found.token.expiresAt <= new Date() ||
+        found.token.email !== found.user.email.toLowerCase() ||
+        !found.user.passwordHash ||
+        isDemoEmail(found.user.email)
+      )
+        throw invalid();
+      const passwordHash = await hashPassword(parsed.password);
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ token: authEmailTokens, user: users })
+          .from(authEmailTokens)
+          .innerJoin(users, eq(users.id, authEmailTokens.userId))
+          .where(eq(authEmailTokens.id, found.token.id))
+          .limit(1)
+          .for("update");
+        if (
+          !locked ||
+          locked.token.consumedAt ||
+          locked.token.expiresAt <= now ||
+          locked.token.email !== locked.user.email.toLowerCase() ||
+          !locked.user.passwordHash
+        )
+          throw invalid();
+        await tx
+          .update(authEmailTokens)
+          .set({ consumedAt: now })
+          .where(
+            and(
+              eq(authEmailTokens.userId, locked.user.id),
+              isNull(authEmailTokens.consumedAt),
+            ),
+          );
+        await tx
+          .update(users)
+          .set({ passwordHash, emailVerifiedAt: now })
+          .where(eq(users.id, locked.user.id));
+        await tx
+          .update(refreshSessions)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(refreshSessions.userId, locked.user.id),
+              isNull(refreshSessions.revokedAt),
+            ),
+          );
+        await tx
+          .update(apiTokens)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(apiTokens.userId, locked.user.id),
+              isNull(apiTokens.revokedAt),
+            ),
+          );
+        const [prefs] = await tx
+          .select({ locale: userPreferences.locale })
+          .from(userPreferences)
+          .where(eq(userPreferences.userId, locked.user.id))
+          .limit(1);
+        await queueAuthNotice(
+          tx,
+          config,
+          locked.user,
+          "password_changed",
+          parsed.locale ?? (prefs?.locale === "es" ? "es" : "en"),
+        );
+      });
+      const options = {
+        path: "/",
+        httpOnly: true,
+        secure: cookieSecure(config, request),
+        sameSite: "lax" as const,
+      };
+      reply
+        .clearCookie("access_token", options)
+        .clearCookie("refresh_token", options)
+        .clearCookie("refresh_token", { ...options, path: "/api/auth" });
+      return { reset: true };
+    },
+  );
+
   // Ephemeral demo sandbox: every entry clones the canonical Sprint
   // board into a throwaway user. Logout deletes it; the TTL reaps
   // abandoned ones. Nothing a visitor does persists or is shared.

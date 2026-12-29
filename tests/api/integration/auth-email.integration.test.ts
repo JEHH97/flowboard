@@ -220,4 +220,100 @@ suite("email verification and activation", () => {
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toMatchObject({ accepted: true, role: "editor" });
   });
+  it("forgot is generic and reset revokes sessions and API tokens", async () => {
+    const to = email("reset");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: to, displayName: "Reset" },
+    });
+    const account = await activate(to, "old-safe-password");
+    const createdToken = await app.inject({
+      method: "POST",
+      url: "/api-tokens",
+      headers: { cookie: account.cookie },
+      payload: { name: "before reset" },
+    });
+    expect(createdToken.statusCode).toBe(201);
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/auth/forgot-password",
+      payload: { email: email("missing") },
+    });
+    const forgot = await app.inject({
+      method: "POST",
+      url: "/auth/forgot-password",
+      payload: { email: to, locale: "es" },
+    });
+    expect(missing.statusCode).toBe(202);
+    expect(forgot.statusCode).toBe(202);
+    expect(forgot.json()).toEqual(missing.json());
+    const stillSignedIn = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: account.cookie },
+    });
+    expect(stillSignedIn.statusCode).toBe(200);
+
+    const token = await latestToken(to, "password_reset");
+    const reset = await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token, password: "new-safe-password", locale: "es" },
+    });
+    expect(reset.statusCode).toBe(200);
+    const reuse = await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token, password: "third-safe-password" },
+    });
+    expect(reuse.statusCode).toBe(400);
+    const oldSession = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: account.cookie },
+    });
+    expect(oldSession.statusCode).toBe(401);
+    const oldLogin = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: to, password: "old-safe-password" },
+    });
+    expect(oldLogin.statusCode).toBe(401);
+    const newLogin = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: to, password: "new-safe-password" },
+    });
+    expect(newLogin.statusCode).toBe(200);
+    expect(newLogin.json()).toMatchObject({ emailVerified: true });
+    const tokens = await app.inject({
+      method: "GET",
+      url: "/api-tokens",
+      headers: { cookie: cookieOf(newLogin.headers) },
+    });
+    expect(tokens.json().items[0].revokedAt).toBeTruthy();
+  });
+
+  it("forgot on a pending account sends activation, not reset", async () => {
+    const to = email("pending-forgot");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: to, displayName: "Pending Forgot" },
+    });
+    // Move past the resend cooldown without waiting in the test.
+    await db.execute(
+      sql`update auth_email_tokens set created_at = now() - interval '2 minutes' where email = ${to}`,
+    );
+    const forgot = await app.inject({
+      method: "POST",
+      url: "/auth/forgot-password",
+      payload: { email: to },
+    });
+    expect(forgot.statusCode).toBe(202);
+    const account = await activate(to);
+    expect(account.user).toMatchObject({ email: to, emailVerified: true });
+  });
 });
