@@ -110,4 +110,19 @@ describe("local-network origins", () => {
     expect(isAllowedOrigin(optedIn, "http://192.168.1.10:3001")).toBe(true);
     expect(isAllowedOrigin(optedIn, "https://evil.example.com")).toBe(false);
   });
+  it("allows explicit loopback auth email for local Mailpit stacks", () => {
+    const config = loadConfig({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://x",
+      JWT_SECRET: strong,
+      REFRESH_TOKEN_SECRET: strongRefresh,
+      WEB_ORIGIN: "http://localhost:3001",
+      SMTP_URL: "smtp://mailpit:1025",
+      SMTP_ALLOW_PLAINTEXT: "true",
+      AUTH_EMAIL_MODE: "required",
+      APP_PUBLIC_URL: "http://localhost:3001",
+      MAIL_FROM: "Flowboard <no-reply@localhost>",
+    });
+    expect(config.authEmailEnabled).toBe(true);
+  });
 });

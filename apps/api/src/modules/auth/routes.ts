@@ -255,7 +255,10 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         );
         throw unauthorized("Email or password is incorrect");
       }
-      if (!(await verifyPassword(user.passwordHash, parsed.password)))
+      if (
+        !user.passwordHash ||
+        !(await verifyPassword(user.passwordHash, parsed.password))
+      )
         throw unauthorized("Email or password is incorrect");
       // The canonical demo account is never signed into: a correct
       // demo credential mints a fresh ephemeral sandbox instead, so
@@ -541,7 +544,10 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .limit(1);
       if (!user) throw unauthorized("Authentication required");
       await requireNotDemoAccount(user.id);
-      if (!(await verifyPassword(user.passwordHash, parsed.currentPassword)))
+      if (
+        !user.passwordHash ||
+        !(await verifyPassword(user.passwordHash, parsed.currentPassword))
+      )
         throw unauthorized("Current password is incorrect");
       const passwordHash = await hashPassword(parsed.newPassword);
       const tokens = createAuthTokens(app, config, user.id);

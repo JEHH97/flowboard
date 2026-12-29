@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { ApiConfig } from "../../platform/config.js";
 import { db } from "../../platform/db/index.js";
 import {
+  authEmailTokens,
   boardAutomations,
   cards,
   columns,
@@ -13,6 +14,7 @@ import {
 import { enqueueJob, type JobHandlers } from "../../platform/jobs.js";
 import { mailTextFromJobPayload } from "../../platform/mail/job-payload.js";
 import { sendMail } from "../../platform/mail/mailer.js";
+import { cleanupAuthEmailState } from "../../platform/mail/auth-email.js";
 import {
   finalizePendingMutations,
   publishFinalizedMutations,
@@ -51,6 +53,49 @@ export function jobHandlers(
           .limit(1);
         if (!invite) return;
       }
+      if (typeof payload.authPurpose === "string") {
+        const to = String(payload.to ?? "").toLowerCase();
+        if (!to || isDemoEmail(to)) return;
+        if (
+          payload.authPurpose === "verify_email" ||
+          payload.authPurpose === "password_reset"
+        ) {
+          const [row] = await db
+            .select({
+              id: authEmailTokens.id,
+              email: users.email,
+              emailVerifiedAt: users.emailVerifiedAt,
+              passwordHash: users.passwordHash,
+            })
+            .from(authEmailTokens)
+            .innerJoin(users, eq(users.id, authEmailTokens.userId))
+            .where(
+              and(
+                eq(
+                  authEmailTokens.tokenHash,
+                  String(payload.authTokenHash ?? ""),
+                ),
+                eq(authEmailTokens.purpose, payload.authPurpose),
+                eq(authEmailTokens.email, to),
+                isNull(authEmailTokens.consumedAt),
+                gt(authEmailTokens.expiresAt, new Date()),
+              ),
+            )
+            .limit(1);
+          if (!row || row.email.toLowerCase() !== to) return;
+          if (payload.authPurpose === "verify_email" && row.emailVerifiedAt)
+            return;
+          if (payload.authPurpose === "password_reset" && !row.passwordHash)
+            return;
+        } else {
+          const [user] = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.email, to))
+            .limit(1);
+          if (!user) return;
+        }
+      }
       // Current payloads store the text encrypted (it carries the
       // invite token); legacy clear-text payloads are still honoured.
       // An undecryptable payload (tampered, or the instance secret
@@ -65,6 +110,7 @@ export function jobHandlers(
       });
     },
     "mail.digest": async () => {
+      await cleanupAuthEmailState().catch(() => undefined);
       if (config.smtpUrl && !config.demoMode) {
         const rows = await db
           .select({

@@ -16,12 +16,16 @@ import {
   uniqueIndex,
   jsonb,
   boolean,
+  check,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  // Null only while an account is pending email activation.
+  passwordHash: text("password_hash"),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   displayName: text("display_name").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   // Ephemeral demo sandbox sessions only. demoExpiresAt is the
@@ -194,6 +198,38 @@ export const refreshSessions = pgTable(
     revokedAt: timestamp("revoked_at"),
   },
   (table) => [index("refresh_sessions_user_id_idx").on(table.userId)],
+);
+
+export const authEmailTokens = pgTable(
+  "auth_email_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    purpose: text("purpose")
+      .$type<"verify_email" | "password_reset">()
+      .notNull(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("auth_email_tokens_user_purpose_created_idx").on(
+      table.userId,
+      table.purpose,
+      table.createdAt.desc(),
+    ),
+    index("auth_email_tokens_expires_idx").on(table.expiresAt),
+    check(
+      "auth_email_tokens_purpose_check",
+      sql`${table.purpose} in ('verify_email', 'password_reset')`,
+    ),
+  ],
 );
 
 export const consumedSocketTickets = pgTable(

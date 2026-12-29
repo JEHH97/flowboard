@@ -449,10 +449,10 @@ suite("API integration with PostgreSQL", () => {
       );
       expect(second.id).toBe(first.id);
       expect(
-        await argon2.verify(second.passwordHash, "first-test-password"),
+        await argon2.verify(second.passwordHash!, "first-test-password"),
       ).toBe(false);
       expect(
-        await argon2.verify(second.passwordHash, "second-test-password"),
+        await argon2.verify(second.passwordHash!, "second-test-password"),
       ).toBe(true);
     } finally {
       await db.delete(users).where(eq(users.email, identity));

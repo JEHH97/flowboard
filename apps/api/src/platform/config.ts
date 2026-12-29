@@ -58,6 +58,9 @@ export interface ApiConfig {
   smtpCaFile: string | undefined;
   mailFrom: string;
   demoMode: boolean;
+  authEmailMode: "auto" | "off" | "required";
+  /** Verification/reset mail is actually available on this instance. */
+  authEmailEnabled: boolean;
 }
 
 const DEV_JWT_SECRET = "local-only-change-me-long-secret";
@@ -102,7 +105,8 @@ function parseSingleOrigin(
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new Error(`${name} must use http:// or https://: ${value}`);
-  if (isProduction && url.protocol !== "https:")
+  const loopback = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  if (isProduction && url.protocol !== "https:" && !loopback)
     throw new Error(`${name} must use https:// in production: ${value}`);
   if (
     url.username ||
@@ -226,6 +230,44 @@ export function loadConfig(
     loadSmtpCaSync(smtpCaFile);
   }
 
+  const demoMode = env.DEMO_MODE === "true" || env.RUN_SEED === "true";
+  const mailFrom = env.MAIL_FROM ?? "Flowboard <no-reply@localhost>";
+  const authEmailModeValue =
+    env.AUTH_EMAIL_MODE?.trim().toLowerCase() || "auto";
+  if (!["auto", "off", "required"].includes(authEmailModeValue))
+    throw new Error("AUTH_EMAIL_MODE must be auto, off or required");
+  const authEmailMode = authEmailModeValue as ApiConfig["authEmailMode"];
+  if (authEmailMode === "required" && demoMode)
+    throw new Error(
+      "AUTH_EMAIL_MODE=required cannot be combined with demo mode",
+    );
+  if (authEmailMode === "required" && !smtpUrl)
+    throw new Error("AUTH_EMAIL_MODE=required requires SMTP_URL to be set");
+  const authEmailEnabled =
+    authEmailMode === "required" ||
+    (authEmailMode === "auto" && Boolean(smtpUrl) && !demoMode);
+  if (authEmailEnabled && isProduction) {
+    if (!env.APP_PUBLIC_URL?.trim())
+      throw new Error(
+        "APP_PUBLIC_URL must be set explicitly when email verification is enabled in production (or set AUTH_EMAIL_MODE=off)",
+      );
+    const loopbackPublicUrl = ["localhost", "127.0.0.1", "::1"].includes(
+      new URL(appPublicUrl).hostname,
+    );
+    const fromAddress = mailFrom.match(/<([^>]+)>/)?.[1] ?? mailFrom.trim();
+    const domain = fromAddress.split("@")[1]?.toLowerCase();
+    if (
+      !loopbackPublicUrl &&
+      (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(fromAddress) ||
+        !domain ||
+        domain === "localhost" ||
+        domain.endsWith(".localhost"))
+    )
+      throw new Error(
+        "MAIL_FROM must be a valid non-localhost address when email verification is enabled in production",
+      );
+  }
+
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error(`PORT is not a valid port: ${env.PORT}`);
@@ -260,8 +302,10 @@ export function loadConfig(
     smtpUrl,
     smtpAllowPlaintext,
     smtpCaFile,
-    mailFrom: env.MAIL_FROM ?? "Flowboard <no-reply@localhost>",
-    demoMode: env.DEMO_MODE === "true" || env.RUN_SEED === "true",
+    mailFrom,
+    demoMode,
+    authEmailMode,
+    authEmailEnabled,
   };
 }
 

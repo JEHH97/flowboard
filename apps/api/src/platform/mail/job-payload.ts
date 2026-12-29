@@ -28,7 +28,7 @@ import {
  */
 
 export interface EncryptedMailText {
-  v: 1;
+  v: 1 | 2;
   alg: "A256GCM";
   iv: string;
   tag: string;
@@ -47,9 +47,15 @@ function deriveKey(instanceSecret: string): Buffer {
   );
 }
 
-function additionalData(to: string, inviteTokenHash: string): Buffer {
+export type MailPayloadContext =
+  | { to: string; inviteTokenHash: string }
+  | { to: string; authPurpose: string; authTokenHash: string };
+
+function additionalData(context: MailPayloadContext): Buffer {
   return Buffer.from(
-    `flowboard:mail.send:v1:${to.toLowerCase()}:${inviteTokenHash}`,
+    "inviteTokenHash" in context
+      ? `flowboard:mail.send:v1:${context.to.toLowerCase()}:${context.inviteTokenHash}`
+      : `flowboard:mail.send:v2:${context.to.toLowerCase()}:${context.authPurpose}:${context.authTokenHash}`,
     "utf8",
   );
 }
@@ -57,17 +63,17 @@ function additionalData(to: string, inviteTokenHash: string): Buffer {
 export function encryptMailText(
   instanceSecret: string,
   plaintext: string,
-  context: { to: string; inviteTokenHash: string },
+  context: MailPayloadContext,
 ): EncryptedMailText {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", deriveKey(instanceSecret), iv);
-  cipher.setAAD(additionalData(context.to, context.inviteTokenHash));
+  cipher.setAAD(additionalData(context));
   const data = Buffer.concat([
     cipher.update(plaintext, "utf8"),
     cipher.final(),
   ]);
   return {
-    v: 1,
+    v: "inviteTokenHash" in context ? 1 : 2,
     alg: "A256GCM",
     iv: iv.toString("base64url"),
     tag: cipher.getAuthTag().toString("base64url"),
@@ -79,11 +85,12 @@ export function encryptMailText(
 export function decryptMailText(
   instanceSecret: string,
   envelope: unknown,
-  context: { to: string; inviteTokenHash: string },
+  context: MailPayloadContext,
 ): string | null {
   if (!envelope || typeof envelope !== "object") return null;
   const { v, alg, iv, tag, data } = envelope as Record<string, unknown>;
-  if (v !== 1 || alg !== "A256GCM") return null;
+  if (v !== ("inviteTokenHash" in context ? 1 : 2) || alg !== "A256GCM")
+    return null;
   if (
     typeof iv !== "string" ||
     typeof tag !== "string" ||
@@ -99,7 +106,7 @@ export function decryptMailText(
       deriveKey(instanceSecret),
       ivBytes,
     );
-    decipher.setAAD(additionalData(context.to, context.inviteTokenHash));
+    decipher.setAAD(additionalData(context));
     decipher.setAuthTag(tagBytes);
     return Buffer.concat([
       decipher.update(Buffer.from(data, "base64url")),
@@ -128,6 +135,26 @@ export function inviteMailJobPayload(
   };
 }
 
+/** Builds the persisted payload for an authentication email job. */
+export function authMailJobPayload(
+  instanceSecret: string,
+  input: {
+    to: string;
+    subject: string;
+    text: string;
+    authPurpose: string;
+    authTokenHash: string;
+  },
+): Record<string, unknown> {
+  return {
+    to: input.to,
+    subject: input.subject,
+    authPurpose: input.authPurpose,
+    authTokenHash: input.authTokenHash,
+    encryptedText: encryptMailText(instanceSecret, input.text, input),
+  };
+}
+
 /**
  * Resolves the message text from a persisted payload: decrypts the
  * current envelope, honours legacy clear-text payloads enqueued
@@ -139,15 +166,22 @@ export function mailTextFromJobPayload(
   payload: Record<string, unknown>,
 ): string | null {
   if (payload.encryptedText !== undefined) {
+    if (typeof payload.to !== "string") return null;
+    if (typeof payload.inviteTokenHash === "string")
+      return decryptMailText(instanceSecret, payload.encryptedText, {
+        to: payload.to,
+        inviteTokenHash: payload.inviteTokenHash,
+      });
     if (
-      typeof payload.to !== "string" ||
-      typeof payload.inviteTokenHash !== "string"
+      typeof payload.authPurpose === "string" &&
+      typeof payload.authTokenHash === "string"
     )
-      return null;
-    return decryptMailText(instanceSecret, payload.encryptedText, {
-      to: payload.to,
-      inviteTokenHash: payload.inviteTokenHash,
-    });
+      return decryptMailText(instanceSecret, payload.encryptedText, {
+        to: payload.to,
+        authPurpose: payload.authPurpose,
+        authTokenHash: payload.authTokenHash,
+      });
+    return null;
   }
   return typeof payload.text === "string" ? payload.text : null;
 }
