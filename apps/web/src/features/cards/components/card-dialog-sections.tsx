@@ -1,10 +1,7 @@
 "use client";
 
 import type { ActivityEntry } from "@flowboard/shared";
-import {
-  ActivityFeedBody,
-  useActivityFeed,
-} from "../../activity/components/activity-panel";
+import { ActivityFeedBody, useActivityFeed } from "../../activity";
 import Select from "../../../shared/ui/select";
 import Markdown from "../../../shared/ui/markdown";
 import { useI18n } from "../../../shared/lib/i18n";

@@ -1,7 +1,7 @@
 "use client";
 
 import { request } from "../../../shared/lib/board-api";
-import AuthScreen from "../../auth/components/auth-screen";
+import { AuthScreen } from "../../auth";
 import Toasts, { BoardSkeleton } from "../../../shared/ui/toasts";
 import type { User } from "../../../shared/lib/board-types";
 import BoardCanvas from "./board-canvas";

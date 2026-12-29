@@ -16,8 +16,8 @@ import type {
   NotificationRecord,
   SequencedBoardEvent,
 } from "@flowboard/shared";
-import type { LiveChecklistEvent } from "../../checklists/components/card-checklist";
-import type { LiveCommentEvent } from "../../comments/components/card-comments";
+import type { LiveChecklistEvent } from "../../checklists";
+import type { LiveCommentEvent } from "../../comments";
 import type { BoardEventState } from "../../../shared/lib/realtime-events";
 import type {
   Board,
@@ -32,7 +32,7 @@ import type {
   Viewer,
 } from "../../../shared/lib/board-types";
 import type { BoardViewMode } from "../store/board-store";
-import type { CollaborationTab } from "../../notifications/components/collaboration-panel";
+import type { CollaborationTab } from "../../notifications";
 
 export const EMPTY_FILTERS: Filters = {
   query: "",

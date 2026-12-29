@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import CardItem from "../../cards/components/card-item";
+import { CardItem } from "../../cards";
 import type {
   BoardLabel,
   BoardMember,

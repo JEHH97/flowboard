@@ -8,17 +8,15 @@ import {
 import { automationReferences } from "@flowboard/shared";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { request } from "../../../shared/lib/board-api";
-import { CardFace } from "../../cards/components/card-item";
-import BoardColumn from "../../columns/components/column";
+import { CardFace } from "../../cards";
+import { BoardColumn } from "../../columns";
 import { BoardHeading, Sidebar, TopBar } from "./chrome";
 import { EMPTY_FILTERS } from "../state/use-board-session";
-import GhostColumn from "../../columns/components/ghost-column";
-import CalendarView from "../../views/calendar/components/calendar-view";
-import TableView from "../../views/table/components/table-view";
-import TimelineView, {
-  SwimlanesView,
-} from "../../views/timeline/components/timeline-view";
-import { OnboardingCard } from "../../notifications/components/collaboration-panel";
+import { GhostColumn } from "../../columns";
+import { CalendarView } from "../../views";
+import { TableView } from "../../views";
+import { TimelineView, SwimlanesView } from "../../views";
+import { OnboardingCard } from "../../notifications";
 import { useI18n } from "../../../shared/lib/i18n";
 import type { Card } from "../../../shared/lib/board-types";
 import type { BoardViewProps } from "./board-view-props";

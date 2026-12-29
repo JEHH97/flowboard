@@ -15,21 +15,36 @@ columns, comments, checklists, activity, archive, automations, members,
 notifications, auth and later views/search/settings), reusable
 primitives in `shared/ui`, pure helpers in `shared/lib`, and only route
 composition in `app/`. Dependencies point `app -> features -> shared`;
-shared code never imports a feature. The board screen is the explicit
-composition point that wires features together.
+shared code never imports a feature. Cross-feature imports are
+forbidden except through the target feature's public contract,
+`features/<name>/index.ts`, which lists exactly what other features
+and app routes may use; the board screen is the composition point,
+but it composes contracts, not internals. Inside `features/boards`,
+`board-app.tsx` is a thin orchestrator wiring the session state
+(`state/`), realtime pipeline (`realtime/`), user actions
+(`actions/`) and view (`components/board-view`, canvas and overlays)
+hooks/components together.
 
 The API keeps one module per domain under `apps/api/src/modules/`
 (routes and service together when both exist; no empty repository
 wrappers), while database, realtime, configuration, errors, logging,
 HTTP helpers and later metrics/storage/mail live in `platform/`.
-Platform code never imports a domain module. Services own transactions
+Platform code never imports a domain module. Cross-module imports are
+forbidden except through the target module's service contract,
+`modules/<name>/service.ts`; orchestration adapters (`api-public`,
+`jobs`) follow the same rule, and composition roots
+(`apps/api/src/*.ts`) wire modules together. Services own transactions
 and board-sequence allocation exactly as before the reorganization.
+The demo seed is split the same way: the canonical dataset lives in
+`modules/demo/data/*` by domain and each refresh step in
+`modules/demo/seed/*`, with `seed.ts` as the thin orchestrator.
 
 `packages/shared` contains framework-free Zod contracts under
 `contracts/` and pure domain rules under `domain/`. Tests stay
 centralized under `tests/`, mirrored by api/web/shared and
 unit/integration/e2e. `npm run check:boundaries` enforces the import
-direction above. Files aim for one responsibility and roughly under
+direction and the index/service contracts above, with no allowlist
+beyond those contracts. Files aim for one responsibility and roughly under
 400 lines; large composition/seed files are split only where a real
 seam exists, never to satisfy a line-count dogma.
 

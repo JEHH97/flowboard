@@ -10,19 +10,18 @@ import {
 } from "@flowboard/shared";
 import { request } from "../../../shared/lib/board-api";
 import { useI18n } from "../../../shared/lib/i18n";
-import CardChecklistSection, {
+import {
+  CardChecklistSection,
   type LiveChecklistEvent,
-} from "../../checklists/components/card-checklist";
-import CardCommentsSection, {
-  type LiveCommentEvent,
-} from "../../comments/components/card-comments";
+} from "../../checklists";
+import { CardCommentsSection, type LiveCommentEvent } from "../../comments";
 import {
   CardActivitySection,
   CardDescriptionSection,
 } from "./card-dialog-sections";
 import CardLinks from "./card-links";
 import CardButtons from "./card-buttons";
-import CardRichSections from "../../rich-cards/components/card-rich-sections";
+import { CardRichSections } from "../../rich-cards";
 import type {
   BoardLabel,
   BoardMember,

@@ -1,24 +1,22 @@
 "use client";
 
 import type { MyTask } from "@flowboard/shared";
-import CardDetailsDialog from "../../cards/components/card-details-dialog";
+import { CardDetailsDialog } from "../../cards";
 import { request } from "../../../shared/lib/board-api";
 import { ConfirmDialog, TextDialog } from "../../../shared/ui/dialogs";
-import ShareDialog from "../../members/components/share-dialog";
+import { ShareDialog } from "../../members";
 import NewBoardDialog from "./new-board-dialog";
-import ActivityPanel from "../../activity/components/activity-panel";
-import AutomationsPanel from "../../automations/components/automations-panel";
-import ArchivedPanel from "../../archive/components/archived-panel";
+import { ActivityPanel } from "../../activity";
+import { AutomationsPanel } from "../../automations";
+import { ArchivedPanel } from "../../archive";
 import { EMPTY_FILTERS } from "../state/use-board-session";
 import Toasts from "../../../shared/ui/toasts";
-import TemplatesPanel from "../../templates/components/templates-panel";
-import GlobalSearch from "../../search/components/global-search";
-import PortabilityPanel from "../../portability/components/portability-panel";
-import SettingsPanel from "../../settings/components/settings-panel";
-import AnalyticsPanel from "../../analytics/components/analytics-panel";
-import CollaborationPanel, {
-  CommandPalette,
-} from "../../notifications/components/collaboration-panel";
+import { TemplatesPanel } from "../../templates";
+import { GlobalSearch } from "../../search";
+import { PortabilityPanel } from "../../portability";
+import { SettingsPanel } from "../../settings";
+import { AnalyticsPanel } from "../../analytics";
+import { CollaborationPanel, CommandPalette } from "../../notifications";
 import { useI18n } from "../../../shared/lib/i18n";
 import type { BoardSummary } from "../../../shared/lib/board-types";
 import type { BoardViewProps } from "./board-view-props";
