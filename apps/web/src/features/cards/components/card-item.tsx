@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "../../../shared/lib/i18n";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -268,6 +268,17 @@ export default function CardItem({
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isNew) return;
+    articleRef.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+  }, [isNew]);
   // Portal + fixed positioning: the column body scrolls and clips,
   // and the card's transform would trap an in-place menu's z-index
   // under neighbouring cards.
@@ -281,13 +292,17 @@ export default function CardItem({
 
   return (
     <article
-      ref={setNodeRef}
+      ref={(node) => {
+        articleRef.current = node;
+        setNodeRef(node);
+      }}
+      data-new-card={isNew || undefined}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
       }}
       className={`group relative touch-manipulation ${isDragging ? "opacity-35" : ""} ${
-        isNew ? "animate-card-in" : ""
+        isNew ? "animate-card-in rounded-2xl ring-2 ring-accent/60" : ""
       } ${isLeaving ? "pointer-events-none opacity-0 transition-opacity duration-200" : ""}`}
       aria-label={`${t("Open card:")} ${card.title}`}
       {...attributes}

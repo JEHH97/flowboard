@@ -120,7 +120,9 @@ export default function BoardColumn({
     if (renaming) nameRef.current?.select();
   }, [renaming]);
   useEffect(() => {
-    if (composing) cardRef.current?.focus();
+    if (!composing) return;
+    cardRef.current?.focus({ preventScroll: true });
+    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [composing]);
 
   async function submitRename() {
@@ -150,7 +152,13 @@ export default function BoardColumn({
       await onCreateCard(column, trimmed);
       setCardTitle("");
       if (!keepOpen) setComposing(false);
-      else cardRef.current?.focus();
+      else {
+        cardRef.current?.focus({ preventScroll: true });
+        cardRef.current?.scrollIntoView({
+          block: "nearest",
+          behavior: "smooth",
+        });
+      }
     } catch {
       // The parent already toasted the error; keep the draft for retry.
     } finally {
@@ -454,7 +462,7 @@ export default function BoardColumn({
         ) : (
           <button
             type="button"
-            className="mx-3 mb-3 flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-muted transition hover:bg-hover hover:text-ink"
+            className="mx-3 mb-3 flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-muted transition hover:bg-hover hover:text-ink"
             aria-label={`${t("Add card to")} ${column.name}`}
             onClick={() => setComposing(true)}
           >

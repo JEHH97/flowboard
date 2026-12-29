@@ -311,7 +311,7 @@ export function useBoardActions(
     setNewCardId(id);
     setTimeout(
       () => setNewCardId((current) => (current === id ? null : current)),
-      700,
+      1800,
     );
   }
 
