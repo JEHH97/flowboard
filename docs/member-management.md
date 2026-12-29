@@ -2,7 +2,13 @@
 
 The Share dialog is the board's member panel: who is on the board,
 who is invited, and what each person may do. Invite links are
-7-day, single-use and bound to the invited email.
+7-day, single-use and bound to the invited email. When the operator
+has configured SMTP outside demo mode, the invitation is emailed and
+accepting it requires that same address to be a verified Flowboard
+account — SMTP only delivers the link; accounts and passwords live
+in Flowboard. Without SMTP the owner still gets the link to share
+manually. Setup:
+[DEPLOY-DOCKER.md](../DEPLOY-DOCKER.md#email-verification-and-password-reset).
 
 - **Everyone** on the board sees the member list (avatar, name,
   email, role, live presence) from **Share** (owner) / **Members**

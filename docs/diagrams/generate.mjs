@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Regenerates the eight documentation SVGs in ../assets/ from the Archify
+// Regenerates the ten documentation SVGs in ../assets/ from the Archify
 // JSON sources beside this file.
 //
 // Archify (https://github.com/tt-a1i/archify, Apache-2.0) renders the
@@ -50,6 +50,7 @@ const diagrams = [
   ["realtime-flow", "architecture"],
   ["demo-sandbox", "lifecycle"],
   ["deployment", "architecture"],
+  ["auth-email-flow", "architecture"],
 ];
 
 // --- Colour adaptation ---------------------------------------------------

@@ -15,7 +15,10 @@ Flowboard as it is: what it does, how it is built, and how to run it.
 - [Security policy](../SECURITY.md): the security model, its known
   limits, and how to report a vulnerability privately.
 - [Deployment guide](../DEPLOY-DOCKER.md): GHCR images with Compose,
-  the supported route, including backup, upgrade and rollback.
+  the supported route, including backup, upgrade and rollback, and
+  the step-by-step
+  [email verification and password reset setup](../DEPLOY-DOCKER.md#email-verification-and-password-reset)
+  (modes, SMTP, DNS, checks and troubleshooting).
 - [Release procedure](RELEASE.md): version choice, tagging, GHCR
   publishing and the host upgrade checklist.
 - [Contributing](../CONTRIBUTING.md) and the

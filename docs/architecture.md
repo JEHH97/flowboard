@@ -9,7 +9,7 @@ ticket issued through the authenticated proxy.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/system-architecture-dark.svg">
-  <img alt="Flowboard system architecture: browser and PWA, Next.js web tier with same-origin proxies, Fastify API, PostgreSQL, uploads volume, optional Redis and shared Zod contracts." src="assets/system-architecture-light.svg">
+  <img alt="Flowboard system architecture: browser and PWA, Next.js web tier with same-origin proxies, Fastify API, PostgreSQL, uploads volume, optional Redis, shared Zod contracts and an optional SMTP relay that only delivers email links." src="assets/system-architecture-light.svg">
 </picture>
 
 ## Code organization
@@ -147,10 +147,16 @@ section is how the controls are built.
   placeholder or identical signing secrets. `/health` is liveness;
   `/ready` reports database and realtime readiness. Shutdown on
   SIGTERM/SIGINT is graceful.
-- Auth email uses hashed, single-use, purpose-bound tokens and the
-  encrypted `mail.send` job payload. Links are built only from
-  `APP_PUBLIC_URL`, carry the token in the fragment, and are consumed
-  by an explicit POST so mail scanners cannot burn them.
+- Accounts are Flowboard's own: password hashes, sessions and token
+  hashes live in PostgreSQL, and SMTP is only an outbound messenger
+  for links. Auth email uses hashed, single-use, purpose-bound
+  tokens and the encrypted `mail.send` job payload; the worker
+  re-checks that a token is still live and bound to the recipient
+  before sending. Links are built only from `APP_PUBLIC_URL`, carry
+  the token in the fragment, and are consumed by an explicit POST so
+  mail scanners cannot burn them. The flow diagram and the operator
+  setup live in
+  [DEPLOY-DOCKER.md](../DEPLOY-DOCKER.md#email-verification-and-password-reset).
 - Honest limits: verification/reset need operator SMTP, no 2FA or
   SSO, no attachment scanning. See
   [SECURITY.md](../SECURITY.md#known-limits).

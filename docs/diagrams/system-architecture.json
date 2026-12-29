@@ -63,6 +63,16 @@
       "row": 2,
       "sublabel": "Contracts and domain rules",
       "type": "backend"
+    },
+    {
+      "col": 3,
+      "icon": "cloud",
+      "id": "smtp",
+      "label": "SMTP relay",
+      "row": 2,
+      "sublabel": "Optional messenger for email links",
+      "tag": "optional",
+      "type": "cloud"
     }
   ],
   "connections": [
@@ -111,6 +121,13 @@
       "from": "api",
       "id": "api-shared",
       "to": "shared",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "id": "api-smtp",
+      "label": "mail jobs",
+      "to": "smtp",
       "variant": "dashed"
     }
   ],

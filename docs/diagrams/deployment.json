@@ -63,6 +63,16 @@
       "sublabel": "Profile, for scaling",
       "tag": "optional",
       "type": "messagebus"
+    },
+    {
+      "col": 3,
+      "icon": "cloud",
+      "id": "smtp",
+      "label": "SMTP relay",
+      "row": 2,
+      "sublabel": "Operator relay, outbound only",
+      "tag": "optional",
+      "type": "cloud"
     }
   ],
   "connections": [
@@ -99,6 +109,13 @@
       "id": "api-redis",
       "label": "only when scaled",
       "to": "redis",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "id": "api-smtp",
+      "label": "SMTP / TLS",
+      "to": "smtp",
       "variant": "dashed"
     }
   ],

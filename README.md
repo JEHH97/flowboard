@@ -131,6 +131,56 @@ canonical board also refreshes every six hours so overdue/due-today
 stats stay current. File uploads are disabled while the seed mode is
 on. The security model is documented in [SECURITY.md](SECURITY.md).
 
+### Accounts and email
+
+Flowboard itself owns accounts: user records, Argon2 password hashes,
+sessions, boards and permissions live in the API and PostgreSQL. An
+SMTP server never manages Flowboard accounts or passwords; when the
+operator configures one, it is only the messenger that delivers
+activation, verification, password-reset, invitation and digest
+links. The default local demo (`RUN_SEED=true`) sends no mail at all,
+so email verification and password reset are unavailable there.
+
+### Try email verification locally with Mailpit
+
+Mailpit is a fake local inbox for testing: it captures mail on your
+machine instead of delivering it to the internet, and it does not
+manage accounts. Start the local stack without the demo seed, with
+Mailpit as the SMTP relay:
+
+```sh
+RUN_SEED=false \
+SMTP_URL=smtp://mailpit:1025 \
+SMTP_ALLOW_PLAINTEXT=true \
+AUTH_EMAIL_MODE=required \
+APP_PUBLIC_URL=http://localhost:3001 \
+docker compose --profile mail up -d --build
+```
+
+Then:
+
+1. Open [Flowboard](http://localhost:3001) and register a new email
+   address. The account stays pending and no password is asked yet.
+2. Open [Mailpit](http://localhost:8025), open the activation message
+   and follow its link to create the password and activate the
+   account.
+3. Sign in, sign out, choose **Forgot your password?**, and use the
+   reset message captured in Mailpit to choose a new password.
+
+Plaintext SMTP is accepted here only because Mailpit is a trusted
+local relay without credentials; never use
+`SMTP_ALLOW_PLAINTEXT=true` with a real provider. To return to the
+normal demo stack:
+
+```sh
+docker compose --profile mail stop mailpit
+docker compose up -d --build api web
+```
+
+For a real deployment — choosing a mode, provider and DNS records,
+the exact variables, verification checks and troubleshooting — see
+[Email verification and password reset](DEPLOY-DOCKER.md#email-verification-and-password-reset).
+
 ### From your phone (LAN / Tailscale)
 
 The local stack accepts browser origins on private, loopback and
@@ -181,7 +231,7 @@ REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up -
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-architecture-dark.svg">
-  <img alt="Flowboard system architecture: browser and PWA talk same-origin to the Next.js web tier, which proxies REST and WebSocket traffic to the Fastify API; PostgreSQL is the source of truth, uploads live on a volume, Redis is optional pub/sub between API instances, and shared Zod contracts serve both tiers." src="docs/assets/system-architecture-light.svg">
+  <img alt="Flowboard system architecture: browser and PWA talk same-origin to the Next.js web tier, which proxies REST and WebSocket traffic to the Fastify API; PostgreSQL is the source of truth, uploads live on a volume, Redis is optional pub/sub between API instances, shared Zod contracts serve both tiers, and an optional SMTP relay only delivers email links." src="docs/assets/system-architecture-light.svg">
 </picture>
 
 - **Web:** Next.js App Router, React, TypeScript strict, Tailwind CSS,
@@ -201,6 +251,9 @@ REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up -
   transactionally under an advisory lock, checksum-verified.
 - **Realtime:** per-board sequenced events, incremental client apply,
   snapshot resync on sequence gaps, presence with TTL.
+- **Email (optional):** accounts, password hashes and sessions stay in
+  Flowboard; an operator SMTP relay only delivers activation,
+  verification, reset, invitation and digest mail queued by the API.
 
 ### Why Redis is optional
 
@@ -263,7 +316,9 @@ in `docs/assets/`.
   `ghcr.io/jehh97/flowboard-api` and `ghcr.io/jehh97/flowboard-web`
   images. `latest` tracks the newest stable release for convenience,
   but deployments pin the exact release tag.
-  Full guide: [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). Release procedure
+  Full guide: [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md), including the
+  [step-by-step email setup](DEPLOY-DOCKER.md#email-verification-and-password-reset).
+  Release procedure
   and host checklist: [docs/RELEASE.md](docs/RELEASE.md).
 
 Production refuses to start with missing, short (< 32 chars),

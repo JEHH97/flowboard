@@ -1,6 +1,6 @@
 # Documentation diagrams
 
-Four diagrams, each in light and dark variants under
+Five diagrams, each in light and dark variants under
 [`../assets/`](../assets/), embedded with `<picture>` so GitHub follows
 the reader's colour scheme:
 
@@ -10,13 +10,14 @@ the reader's colour scheme:
 | Realtime flow       | `realtime-flow.json`       | `docs/architecture.md`                     |
 | Demo sandbox cycle  | `demo-sandbox.json`        | `docs/features.md`, `docs/architecture.md` |
 | Deployment          | `deployment.json`          | `DEPLOY-DOCKER.md`                         |
+| Auth email flow     | `auth-email-flow.json`     | `DEPLOY-DOCKER.md`                         |
 
 The JSON sources are [Archify](https://github.com/tt-a1i/archify)
 (Apache-2.0) diagram definitions in its editorial preset: monospace
 type, icon chips, and connector labels centred on their lines. Only
 labels that teach something are kept — the obvious ones (HTTPS, SQL,
 files) are omitted so the arrows stay readable. To regenerate the
-eight SVGs, clone Archify at the pinned commit and run the script
+ten SVGs, clone Archify at the pinned commit and run the script
 beside this file (Node.js and Chrome or Chromium required):
 
 ```sh

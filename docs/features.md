@@ -123,15 +123,19 @@ timestamped form.) The signing secret is shown once and stored
 in the database, where it must stay readable to sign deliveries
 — database or backup access therefore implies webhook-secret
 access.
-Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and `SMTP_CA_FILE`
-for a relay chaining to a private CA) sends invitation mail, a daily
-unread-notification digest to verified accounts, email verification
-and password-reset mail through the job queue. With SMTP outside demo
-mode, new accounts activate from the emailed link and create their
-password there; existing unverified accounts verify before accepting
+Accounts live in Flowboard: user records, password hashes, sessions
+and permissions are the API's and PostgreSQL's, never the mail
+server's. Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and
+`SMTP_CA_FILE` for a relay chaining to a private CA) is only the
+messenger: it sends invitation mail, a daily unread-notification
+digest to verified accounts, email verification and password-reset
+mail through the job queue. With SMTP outside demo mode, new
+accounts activate from the emailed link and create their password
+there; existing unverified accounts verify before accepting
 invitations or creating persistent access. The demo never sends mail
 and the product works without email, with verification and reset
-shown as unavailable.
+shown as unavailable. Operator setup, step by step:
+[DEPLOY-DOCKER.md](../DEPLOY-DOCKER.md#email-verification-and-password-reset).
 Automations gain due-soon and due-overdue triggers scanned hourly,
 and boards can define card action buttons (move, checklist, priority,
 archive).

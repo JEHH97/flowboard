@@ -71,7 +71,10 @@ they do not make any deployment invulnerable.
   registered or invited, the canonical board cannot be deleted,
   and no registered account can open the canonical board or any
   sandbox.
-- **Email verification and password reset.** With operator SMTP
+- **Email verification and password reset.** Accounts, password
+  hashes and sessions live in Flowboard's API and PostgreSQL; SMTP
+  is only the messenger that delivers links and never holds
+  accounts or passwords. With operator SMTP
   configured outside demo mode (`AUTH_EMAIL_MODE=auto`, or `required`
   to fail startup when mail is unusable), new accounts stay pending
   with no session or workspace until the emailed activation link sets
@@ -191,8 +194,10 @@ product decision before it changes.
   email and expire in seven days, but an attacker who registers an
   address they do not own first can accept invitations later sent
   to that address (pre-hijacking). Configure SMTP with
-  `AUTH_EMAIL_MODE=required` for instances that invite by email, or
-  confirm acceptance out of band.
+  `AUTH_EMAIL_MODE=required` for instances that invite by email
+  (step by step in
+  [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md#email-verification-and-password-reset)),
+  or confirm acceptance out of band.
 - **No two-factor authentication or SSO/OIDC (medium).** There
   is also no instance-admin console.
 - **CSP still allows inline styles/scripts where the framework

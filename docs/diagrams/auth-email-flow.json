@@ -1,0 +1,127 @@
+{
+  "components": [
+    {
+      "col": 0,
+      "icon": "person",
+      "id": "user",
+      "label": "User",
+      "row": 0,
+      "sublabel": "Register or forgot password",
+      "type": "external"
+    },
+    {
+      "col": 1,
+      "icon": "frontend",
+      "id": "web",
+      "label": "Web \u00b7 Next.js",
+      "row": 0,
+      "sublabel": "Verify and reset screens",
+      "type": "frontend"
+    },
+    {
+      "col": 2,
+      "icon": "server",
+      "id": "api",
+      "label": "API \u00b7 Fastify",
+      "row": 0,
+      "sublabel": "Owns accounts and sessions",
+      "type": "backend"
+    },
+    {
+      "col": 3,
+      "icon": "database",
+      "id": "db",
+      "label": "PostgreSQL",
+      "row": 0,
+      "sublabel": "Password and token hashes",
+      "type": "database"
+    },
+    {
+      "col": 0,
+      "icon": "person",
+      "id": "inbox",
+      "label": "User inbox",
+      "row": 1,
+      "sublabel": "Receives the link only",
+      "type": "external"
+    },
+    {
+      "col": 1,
+      "icon": "cloud",
+      "id": "smtp",
+      "label": "SMTP relay",
+      "row": 1,
+      "sublabel": "Messenger, not account store",
+      "tag": "optional",
+      "type": "cloud"
+    },
+    {
+      "col": 2,
+      "icon": "queue",
+      "id": "queue",
+      "label": "Mail job queue",
+      "row": 1,
+      "sublabel": "Encrypted payload, in PostgreSQL",
+      "type": "messagebus"
+    }
+  ],
+  "connections": [
+    {
+      "from": "user",
+      "id": "user-web",
+      "to": "web",
+      "variant": "emphasis"
+    },
+    {
+      "from": "web",
+      "id": "web-api",
+      "label": "explicit POST",
+      "to": "api"
+    },
+    {
+      "from": "api",
+      "id": "api-db",
+      "to": "db"
+    },
+    {
+      "from": "api",
+      "id": "api-queue",
+      "to": "queue"
+    },
+    {
+      "from": "queue",
+      "id": "queue-smtp",
+      "label": "send",
+      "to": "smtp",
+      "variant": "dashed"
+    },
+    {
+      "from": "smtp",
+      "id": "smtp-inbox",
+      "label": "email link",
+      "to": "inbox",
+      "variant": "dashed"
+    },
+    {
+      "from": "inbox",
+      "id": "inbox-web",
+      "label": "open link",
+      "to": "web"
+    }
+  ],
+  "diagram_type": "architecture",
+  "layout": {
+    "mode": "grid"
+  },
+  "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
+    "output": "auth-email-flow.html",
+    "quality_profile": "showcase",
+    "title": "Auth email flow",
+    "visual_preset": "editorial"
+  },
+  "schema_version": 1
+}
