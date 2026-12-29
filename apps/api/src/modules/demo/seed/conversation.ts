@@ -16,14 +16,14 @@ import { demoDisplayName, resolveUser, type SeedContext } from "./context.js";
 
 /**
  * Canonical comments (with mentions) and checklist items,
- * refreshed in place; visitor rows are never touched.
+ * refreshed in place; only canonical rows are refreshed.
  */
 export async function seedConversation(ctx: SeedContext): Promise<void> {
   const { tx, now, boardId } = ctx;
   // Canonical comments: upsert the sprint conversation with fresh
   // relative timestamps, exactly like canonical activity. Only rows
   // with canonical ids on this board (and card) are ever updated, so
-  // visitor comments always survive and a canonical id squatted on
+  // sandbox comments live on cloned boards and a canonical id squatted on
   // another board is left completely alone — mentions included.
   const resolveDemoUser = (key: string) => resolveUser(ctx, key);
   for (const [index, entry] of DEMO_COMMENTS.entries()) {
@@ -138,7 +138,7 @@ export async function seedConversation(ctx: SeedContext): Promise<void> {
   // Canonical checklist items: upsert the acceptance lists with
   // fresh relative completion times, exactly like canonical
   // comments. Only rows with canonical ids on this board (and
-  // card) are ever updated, so visitor items always survive and a
+  // card) are ever updated, so sandbox items live on cloned boards and a
   // canonical id squatted on another board is left alone. The
   // version only bumps when canonical content actually changed, so
   // a routine reseed does not 409 an open dialog.

@@ -14,7 +14,7 @@ import type { DemoColumnKey } from "./board.js";
  * rows are never touched, and a canonical archived row a visitor
  * deleted permanently is NOT resurrected — permanent deletion from
  * the trash is final, detected via its card.deleted/column.deleted
- * activity entry. Visitor edits to canonical titles are preserved.
+ * activity entry. Sandboxes clone the canonical rows.
  */
 export const DEMO_ARCHIVED_COLUMN = {
   id: stableId(207),

@@ -26,7 +26,6 @@ import { badRequest, notFound } from "../../platform/errors.js";
 import {
   authenticate,
   parseBody,
-  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -623,7 +622,6 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireNotDemoAccount(userId(request));
       // Export exfiltrates the whole board: editor or above.
       await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
@@ -639,7 +637,6 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireNotDemoAccount(userId(request));
       await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
       const rows = await db
@@ -741,7 +738,6 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireNotDemoAccount(userId(request));
       await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
       const esc = escapeCsvCell;

@@ -783,7 +783,7 @@ export default function AutomationsPanel({
                         aria-label={`${rule.enabled ? t("Switch off") : t("Switch on")} ${t("rule")}: ${describeAutomation(rule, names, locale)}`}
                         disabled={busy}
                         onClick={() => void toggleRule(rule)}
-                        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                        className={`automation-switch relative h-6 w-11 shrink-0 rounded-full transition-colors ${
                           rule.enabled ? "bg-accent" : "bg-line-strong"
                         }`}
                       >
@@ -816,7 +816,7 @@ export default function AutomationsPanel({
                         </span>
                         <button
                           type="button"
-                          className="btn btn-danger !min-h-9 !px-3 text-sm"
+                          className="btn btn-danger !px-3 text-sm"
                           disabled={busy}
                           onClick={() => void deleteRule(rule)}
                         >
@@ -824,7 +824,7 @@ export default function AutomationsPanel({
                         </button>
                         <button
                           type="button"
-                          className="btn btn-soft !min-h-9 !px-3 text-sm"
+                          className="btn btn-soft !px-3 text-sm"
                           disabled={busy}
                           onClick={() => setConfirmDeleteId(null)}
                         >
@@ -835,7 +835,7 @@ export default function AutomationsPanel({
                       <div className="mt-2.5 flex gap-1.5 pl-9">
                         <button
                           type="button"
-                          className="btn btn-soft !min-h-8 !px-2.5 text-[13px]"
+                          className="btn btn-soft !px-2.5 text-[13px]"
                           disabled={busy}
                           onClick={() => {
                             setEditingId(rule.id);
@@ -849,7 +849,7 @@ export default function AutomationsPanel({
                         </button>
                         <button
                           type="button"
-                          className="btn btn-soft !min-h-8 !px-2.5 text-[13px] hover:!bg-danger-soft hover:!text-danger"
+                          className="btn btn-soft !px-2.5 text-[13px] hover:!bg-danger-soft hover:!text-danger"
                           disabled={busy}
                           onClick={() => setConfirmDeleteId(rule.id)}
                         >

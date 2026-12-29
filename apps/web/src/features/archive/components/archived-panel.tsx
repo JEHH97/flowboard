@@ -212,7 +212,7 @@ export default function ArchivedPanel({
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          className="btn btn-soft !min-h-9 !px-3 !py-1.5 text-[13px]"
+          className="btn btn-soft !px-3 !py-1.5 text-[13px]"
           disabled={busyId !== null}
           aria-label={`${t("Restore")} ${title}`}
           onClick={() => void act(id, onRestore)}
@@ -222,7 +222,7 @@ export default function ArchivedPanel({
         </button>
         <button
           type="button"
-          className="btn !min-h-9 !px-3 !py-1.5 text-[13px] text-danger hover:bg-danger-soft"
+          className="btn !px-3 !py-1.5 text-[13px] text-danger hover:bg-danger-soft"
           disabled={busyId !== null}
           aria-label={`${t("Delete permanently:")} ${title}`}
           onClick={onDelete}
@@ -294,7 +294,7 @@ export default function ArchivedPanel({
               </p>
               <button
                 type="button"
-                className="btn btn-soft mt-2 !min-h-8 !px-3 !py-1 text-[13px]"
+                className="btn btn-soft mt-2 !px-3 !py-1 text-[13px]"
                 onClick={() => void fetchArchived()}
               >
                 {t("Retry")}{" "}

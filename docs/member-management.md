@@ -98,14 +98,13 @@ invalid role. Schemas live in `packages/shared` (`membersPanelSchema`,
 ## Demo seed
 
 The seeded team (Maya, Diego, Sofia, Lucas, Ana as editors, Noah as
-viewer) shows in the panel like any real team, and the demo account
-is the board owner. Because that account is shared by every visitor,
-its settings are read-only: the panel and account settings render
-disabled for the demo user, and the API answers `403` for role
-changes, removal, leaving, invitations, revocation and ownership
-transfer attempted as the demo account. Visitors collaborate on the
-board content, never on who belongs to it. The reseed (every six
-hours, and on restart) restores canonical memberships and roles,
-revokes demo API tokens, webhooks and pending invitations, and
-preserves visitor cards and comments. The demo email is reserved:
-it cannot be registered or invited to another board.
+viewer) shows in the panel like any real team, and the demo sandbox
+is the board owner. Because a sandbox is disposable, its settings
+are read-only: the panel and account settings render disabled for
+demo sessions, and the API answers 403 for role changes, removal,
+leaving, invitations, revocation and ownership transfer attempted as
+a demo session. Visitors work on the board content inside their own
+sandbox, never on who belongs to it. Signing out discards the
+sandbox; the canonical board and its memberships are never mutated
+by a session. Demo addresses are reserved: they cannot be
+registered or invited to another board.

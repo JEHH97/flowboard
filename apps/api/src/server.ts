@@ -44,7 +44,7 @@ startJobWorker(
 // (overdue / due today) used to age until the API restarted. When
 // seeding is enabled, refresh the demo workspace every six hours;
 // the seed is advisory-locked and only ever touches the demo
-// account, preserving visitor edits and extra content.
+// account, keeping the canonical board pristine.
 if (process.env.RUN_SEED === "true") {
   const demoPassword = process.env.DEMO_PASSWORD;
   if (demoPassword) {

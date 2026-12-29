@@ -10,7 +10,7 @@ import { LayoutDashboard, Plus } from "lucide-react";
 import { request } from "../../../shared/lib/board-api";
 import { CardFace } from "../../cards";
 import { BoardColumn } from "../../columns";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BoardHeading, Sidebar, TopBar } from "./chrome";
 import { BoardMenu } from "./board-menu";
 import { useBoardScroll } from "./use-board-scroll";
@@ -114,6 +114,12 @@ export default function BoardCanvas({
     day: "numeric",
   }).toUpperCase();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // A new board starts at its first column: never inherit the
+  // horizontal scroll position of the previous board.
+  const boardId = board?.id;
+  useEffect(() => {
+    boardScrollRef.current?.scrollTo({ left: 0 });
+  }, [boardId, boardScrollRef]);
   const { panning, panHandlers } = useBoardScroll(
     boardScrollRef,
     viewMode === "board" && Boolean(board),
@@ -237,7 +243,7 @@ export default function BoardCanvas({
                 }).catch(() => undefined);
               }}
             />
-            <div className="view-row flex shrink-0 flex-nowrap items-center gap-2 px-4 pt-2.5 sm:px-6 lg:pt-4">
+            <div className="view-row flex shrink-0 flex-nowrap items-center gap-1.5 px-3 pt-2.5 sm:gap-2 sm:px-6 lg:pt-4">
               <div
                 className="scrollbar-thin flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-full bg-muted-surface p-1 ring-1 ring-line sm:flex-none"
                 role="tablist"
@@ -256,7 +262,7 @@ export default function BoardCanvas({
                     key={mode}
                     role="tab"
                     aria-selected={viewMode === mode}
-                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${
+                    className={`min-h-10 shrink-0 rounded-full px-1.5 py-1.5 text-xs max-[380px]:px-1 max-[380px]:text-[11px] font-semibold transition min-[430px]:px-2.5 min-[430px]:text-[13px] sm:px-3.5 sm:text-sm ${
                       viewMode === mode
                         ? "bg-surface text-ink shadow-sm ring-1 ring-line"
                         : "text-muted hover:text-ink"
@@ -376,7 +382,7 @@ export default function BoardCanvas({
                     ref={boardScrollRef}
                     data-panning={panning || undefined}
                     {...panHandlers}
-                    className="board-scroll scrollbar-thin flex min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+                    className={`board-scroll scrollbar-thin flex min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${board.columns.length === 0 ? "flex-col sm:flex-row" : ""}`}
                   >
                     <SortableContext
                       items={visibleColumns.map(
@@ -477,7 +483,7 @@ export default function BoardCanvas({
                     </SortableContext>
                     {!readOnly && <GhostColumn onCreate={createColumn} />}
                     {board.columns.length === 0 && (
-                      <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
+                      <p className="order-first w-full max-w-sm shrink-0 pt-2 text-sm leading-relaxed text-muted sm:order-none sm:w-64">
                         {t(
                           "This board has no columns yet. Add the first one with the framed box — “To do”, “Doing”, “Done” is a classic start.",
                         )}{" "}

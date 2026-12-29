@@ -7,11 +7,15 @@ import {
 } from "@flowboard/shared";
 import { db, type Executor } from "../../platform/db/index.js";
 import {
+  boards,
   cards,
   columns,
   memberships,
   users,
+  workspaces,
 } from "../../platform/db/schema.js";
+import { DEMO_SANDBOX_MAX_CARDS } from "../../platform/demo-account.js";
+import { ApiError } from "../../platform/errors.js";
 import {
   archivedCardConflict,
   archivedColumnConflict,
@@ -100,6 +104,26 @@ export function registerCardRoutes(
           .for("update");
         if (!column) throw notFound("Column not found");
         if (column.archivedAt) throw archivedColumnConflict();
+        const [account] = await tx
+          .select({ demoExpiresAt: users.demoExpiresAt })
+          .from(users)
+          .where(eq(users.id, actor))
+          .limit(1);
+        if (account?.demoExpiresAt) {
+          const [owned] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(cards)
+            .innerJoin(columns, eq(columns.id, cards.columnId))
+            .innerJoin(boards, eq(boards.id, columns.boardId))
+            .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+            .where(eq(workspaces.ownerId, actor));
+          if ((owned?.count ?? 0) >= DEMO_SANDBOX_MAX_CARDS)
+            throw new ApiError(
+              403,
+              "DEMO_SANDBOX_LIMIT",
+              `Demo sandboxes hold at most ${DEMO_SANDBOX_MAX_CARDS} cards. Delete some or sign in again for a fresh demo.`,
+            );
+        }
         await assertAssignee(tx, boardId, parsed.assigneeId);
         const labelIds = await resolveLabelIds(tx, boardId, parsed.labels);
         const [created] = await tx

@@ -13,7 +13,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { updatePreferencesSchema, type MyTask } from "@flowboard/shared";
-import { DEMO_EMAIL } from "../../platform/demo-account.js";
+import { isDemoEmail } from "../../platform/demo-account.js";
 import { db } from "../../platform/db/index.js";
 import {
   boardLabels,
@@ -194,8 +194,7 @@ export function registerCollaborationRoutes(
     "/notifications/:notificationId/read",
     authenticate,
     async (request) => {
-      // Shared demo inbox: one visitor marking read would hide
-      // notifications from every other visitor.
+      // Demo identity/settings stay read-only in a sandbox.
       await requireNotDemoAccount(userId(request));
       const { notificationId } = request.params as { notificationId: string };
       const record = await markNotificationRead(
@@ -282,7 +281,7 @@ export function registerCollaborationRoutes(
           .from(users)
           .where(eq(users.id, actor))
           .limit(1);
-        if (actorUser?.email === DEMO_EMAIL)
+        if (isDemoEmail(actorUser?.email))
           throw forbidden("The demo account cannot transfer ownership");
         const [target] = await tx
           .select({
@@ -302,7 +301,7 @@ export function registerCollaborationRoutes(
           .limit(1);
         if (!target || target.role === "owner")
           throw badRequest("Choose a current non-owner member");
-        if (target.email === DEMO_EMAIL)
+        if (isDemoEmail(target.email))
           throw forbidden(
             "Ownership cannot be transferred to the demo account",
           );

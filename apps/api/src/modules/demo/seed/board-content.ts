@@ -17,7 +17,7 @@ import { type SeedContext } from "./context.js";
 
 /**
  * Canonical labels, columns and active cards: restore what a
- * visitor deleted, refresh due dates/positions, preserve edits.
+ * deleted, refresh due dates/positions.
  */
 export async function seedBoardContent(ctx: SeedContext): Promise<{
   labelIds: Map<string, string>;

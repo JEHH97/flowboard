@@ -20,6 +20,7 @@ import {
 import { runAutomations } from "../automations/service.js";
 import { deliverWebhook } from "../webhooks/service.js";
 import type { RealtimeHub } from "../../platform/realtime/hub.js";
+import { purgeExpiredDemoSandboxes } from "../demo/service.js";
 
 export function jobHandlers(
   config: ApiConfig,
@@ -168,6 +169,9 @@ export function jobHandlers(
     },
     "automations.due-fired": async () => undefined,
     "retention.cleanup": async () => {
+      // Abandoned demo sandboxes (tab closed without logout) are
+      // reaped here; logout deletes immediately.
+      await purgeExpiredDemoSandboxes(config.uploadDir).catch(() => undefined);
       if (config.activityRetentionDays)
         await db.execute(sql`
           delete from board_activity
@@ -185,7 +189,7 @@ export function jobHandlers(
         "retention.cleanup",
         {},
         {
-          runAt: new Date(Date.now() + 24 * 3600_000),
+          runAt: new Date(Date.now() + 3600_000),
           dedupeKey: "retention.cleanup",
         },
       );

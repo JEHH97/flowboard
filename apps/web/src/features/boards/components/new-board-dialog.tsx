@@ -211,7 +211,7 @@ export default function NewBoardDialog({
         <div
           role="radiogroup"
           aria-label={t("Board template")}
-          className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3"
+          className="order-2 grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:order-none lg:grid-cols-3"
           onKeyDown={onGalleryKeyDown}
         >
           <button
@@ -312,7 +312,7 @@ export default function NewBoardDialog({
           })}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div className="order-1 grid gap-4 sm:order-none sm:grid-cols-[1fr_auto] sm:items-end">
           <label className="field-label">
             {t("Board name")}{" "}
             <input
@@ -353,7 +353,7 @@ export default function NewBoardDialog({
             {error}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="order-3 sticky bottom-0 z-10 -mx-1 flex sm:order-none flex-wrap items-center justify-between gap-3 bg-surface/95 px-1 py-3 backdrop-blur">
           <p className="tnum text-xs text-muted" aria-live="polite">
             {summary}
           </p>

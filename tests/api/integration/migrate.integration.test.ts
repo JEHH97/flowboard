@@ -59,10 +59,11 @@ suite("database migrations", () => {
         "0015_platform.sql",
         "0016_api_webhooks.sql",
         "0017_rich_cards.sql",
+        "0018_demo_sandbox.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(17);
+      expect(second.skipped).toHaveLength(18);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns

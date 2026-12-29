@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, request } from "../../../shared/lib/board-api";
 import Logo from "../../../shared/ui/logo";
+import { Moon, Sun } from "lucide-react";
 
 const API = "/api";
 
@@ -19,6 +20,16 @@ export default function InviteAcceptance() {
   const [accepted, setAccepted] = useState(false);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dark, setDark] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      (window.localStorage.getItem("flowboard-theme") === "dark" ||
+        (!window.localStorage.getItem("flowboard-theme") &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches)),
+  );
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
 
   const acceptInvite = useCallback(async () => {
     try {
@@ -97,7 +108,7 @@ export default function InviteAcceptance() {
           error?: string;
         };
         setMessage(
-          body.error ??
+          (body.error ? t(body.error) : undefined) ??
             (mode === "login"
               ? t("Check your sign-in details, then try the invitation again.")
               : t("Could not create your account. Try signing in instead.")),
@@ -113,7 +124,23 @@ export default function InviteAcceptance() {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-bg px-4 py-10 text-ink">
+    <main className="relative grid min-h-dvh place-items-center bg-bg px-4 pt-[max(4.75rem,calc(env(safe-area-inset-top)+4rem))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-ink">
+      <button
+        type="button"
+        className="icon-btn auth-theme-btn fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] z-10 h-11 w-11 bg-surface shadow-card ring-1 ring-line"
+        aria-label={t("Toggle color theme")}
+        onClick={() => {
+          const next = !dark;
+          setDark(next);
+          document.documentElement.classList.toggle("dark", next);
+          window.localStorage.setItem(
+            "flowboard-theme",
+            next ? "dark" : "light",
+          );
+        }}
+      >
+        {dark ? <Sun size={17} /> : <Moon size={17} />}
+      </button>
       <section className="animate-pop-in w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
         <div className="mb-6">
           <Logo size={40} wordmarkClassName="text-[1.375rem]" />

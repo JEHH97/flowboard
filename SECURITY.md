@@ -34,17 +34,24 @@ they do not make any deployment invulnerable.
   scoped to the board in the path. Knowing an id from another board
   grants nothing: non-members get `403`, unknown nested resources
   `404`. The UI only mirrors these checks.
-- **The public demo account** (`demo@flowboard.dev`) is shared by
-  design and its password is published. It can collaborate on the
-  demo board, but account and board settings are read-only for it:
-  the UI shows them disabled and the API answers `403` for profile
-  or password changes, preferences, API tokens, webhooks,
-  invitations, membership changes, exports and board deletion. The
-  demo email is reserved and cannot be registered or invited. The
-  periodic seed restores the canonical demo content and revokes
-  demo API tokens, webhooks and pending invitations without
-  deleting visitor cards or comments, and the demo account can
-  neither offer nor receive ownership transfer.
+- **Ephemeral demo sandboxes.** The canonical demo account
+  (`demo@flowboard.dev`) owns the seeded Sprint board and is never
+  signed into: **Try the live demo** (or the published demo
+  credential) mints a throwaway user with a transactional clone of
+  the canonical board. Content inside the sandbox is free — create,
+  edit and delete boards (including the clone), cards, comments,
+  columns, labels and templates, and export it — while identity and
+  persistent access stay blocked with `403`: profile, password,
+  preferences, API tokens, webhooks, invitations, membership changes
+  and ownership transfer. Signing out deletes the sandbox whole
+  (boards, activity, notifications, jobs, attachment files, sessions);
+  abandoned sandboxes expire after 24 hours and are reaped by the
+  hourly retention job, and expired sessions stop authenticating
+  immediately. Sandboxes are capped at 10 boards and 500 cards and
+  creation is rate-limited per IP. The demo email and sandbox
+  addresses are reserved and cannot be registered or invited, the
+  canonical board cannot be deleted, and no registered account can
+  open the canonical board or any sandbox.
 - **Browser protections.** The web app sends a Content Security
   Policy (`default-src 'self'`, no framing, no plugins),
   `X-Content-Type-Options: nosniff`, a restrictive
@@ -110,11 +117,11 @@ they do not make any deployment invulnerable.
 
 ## Scope notes
 
-- The public demo account is intentionally shared; actions taken as
-  the demo user on the demo board are not, by themselves, a
-  vulnerability. Escaping the demo workspace into other accounts,
-  changing demo account or board settings, or creating persistent
-  access (tokens, webhooks, invitations) as the demo user is.
+- Demo sandboxes are intentionally disposable; actions taken inside
+  your own sandbox are not, by themselves, a vulnerability. Escaping
+  a sandbox into the canonical board or another account, changing
+  demo identity or settings, or creating persistent access (tokens,
+  webhooks, invitations) as a demo session is.
 - Findings that require an already-compromised host, database or
   reverse proxy are out of scope, as are reports against the local
   development Compose stack with its known credentials.

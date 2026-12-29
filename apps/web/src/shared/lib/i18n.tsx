@@ -121,6 +121,8 @@ const ES: Record<string, string> = {
   "Sign in": "Iniciar sesión",
   "Try the live demo": "Probar la demo en vivo",
   Email: "Correo",
+  "Email or password is incorrect":
+    "El correo o la contraseña no son correctos",
   Password: "Contraseña",
   "Display name": "Nombre visible",
   "Board name": "Nombre del tablero",
@@ -443,8 +445,8 @@ const ES: Record<string, string> = {
   "Template name": "Nombre de la plantilla",
   "Templates include examples": "Las plantillas incluyen ejemplos",
   Text: "Texto",
-  "The demo board is shared with other visitors, so changes there are public.":
-    "El tablero demo se comparte con otros visitantes, así que los cambios son públicos.",
+  "Your demo is a private sandbox on this device: add anything, and it is discarded when you sign out.":
+    "Tu demo es un espacio privado en este dispositivo: agrega lo que quieras y se descarta al cerrar sesión.",
   "The link works once, only for that email, and expires in 7 days. Inviting the same email again replaces the old link.":
     "El enlace funciona una vez, solo para ese correo, y expira en 7 días. Invitar el mismo correo reemplaza el enlace anterior.",
   "Then…": "Entonces…",

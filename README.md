@@ -109,24 +109,24 @@ docker compose up --build
 ```
 
 Open [http://localhost:3001](http://localhost:3001) and use **Try the
-live demo** to land on the seeded **Sprint 24 · Plataforma** board
-(22 active cards, six columns, labels, a seven-person team, comments,
-checklists, archived Sprint 23 trash and four automation rules). The
-demo account is `demo@flowboard.dev` / `flowboard-demo-password` — a
-deliberately public showcase credential; replace `DEMO_PASSWORD` for
-any shared environment. API health: [http://localhost:4000/health](http://localhost:4000/health),
-readiness: [http://localhost:4000/ready](http://localhost:4000/ready).
-
-The demo seed belongs **exclusively to the demo account**: it is never
-seeded into registered or other users' accounts, other users cannot see
-the demo board, and reruns only refresh canonical due dates and restore
-deleted canonical rows — visitor edits and extra content are preserved.
-While the API runs with `RUN_SEED=true` the seed also refreshes every
-six hours, so overdue/due-today stats stay current without restarts.
-The demo account is shared, so its account and board settings are
-read-only: visitors can look, but the API rejects changes to profile,
-password, preferences, tokens, webhooks, invitations, membership and
-exports with `403`. File uploads are disabled while the seed mode is
+live demo** to land on your own private clone of the seeded
+**Sprint 24 · Plataforma** board (22 active cards, six columns, labels,
+a seven-person team, comments, checklists, archived Sprint 23 trash
+and four automation rules). Each demo session lives on the device
+that asked for it: create, edit and delete boards and cards freely —
+including the Sprint clone — and nothing persists. Signing out
+discards the sandbox whole; an abandoned one is reaped after
+24 hours, and the next entry starts from the pristine canonical
+board again. Two demo visitors never see each other's sandbox;
+collaborating for real takes a registered account and an invitation.
+Demo sessions cannot change identity or account settings, create API
+tokens or webhooks, or invite members (the API answers `403`); they
+are capped at 10 boards and 500 cards, and sandbox creation is
+rate-limited per IP. The canonical seed belongs exclusively to the
+demo account, is never seeded into registered accounts, and no other
+account can open it. While the API runs with `RUN_SEED=true` the
+canonical board also refreshes every six hours so overdue/due-today
+stats stay current. File uploads are disabled while the seed mode is
 on. The security model is documented in [SECURITY.md](SECURITY.md).
 
 ### From your phone (LAN / Tailscale)
@@ -240,10 +240,10 @@ fail fast instead of silently degrading. Details:
 
 The API enforces this on every request; the UI only mirrors it.
 Personal API tokens belong to the user, not the board, and still
-respect board membership. The shared demo account is the exception
-that proves the rule: it owns the demo board, yet settings,
-membership, invitations, tokens, webhooks and exports stay read-only
-for it (see [SECURITY.md](SECURITY.md#security-model)).
+respect board membership. Demo sessions are the exception that proves the rule: a sandbox owns
+its cloned board and may delete it, yet identity, settings,
+membership, invitations, tokens and webhooks stay read-only for it
+(see [SECURITY.md](SECURITY.md#security-model)).
 
 ## Tests and checks
 

@@ -76,21 +76,21 @@ export default function TimelineView({
               return (
                 <div
                   key={card.id}
-                  className="grid grid-cols-[minmax(120px,220px)_1fr] items-center gap-3 text-sm"
+                  className="grid grid-cols-[minmax(96px,132px)_1fr] items-center gap-2 text-sm sm:grid-cols-[minmax(120px,220px)_1fr] sm:gap-3"
                 >
                   <button
                     type="button"
-                    className="truncate text-left font-semibold hover:underline"
+                    className="flex min-h-10 items-center truncate text-left font-semibold hover:underline"
                     onClick={() => onOpenCard(card)}
                     title={card.title}
                   >
                     {card.title}
                   </button>
-                  <div className="relative h-8 rounded-lg bg-muted-surface">
+                  <div className="timeline-track relative h-8 rounded-lg bg-muted-surface">
                     <button
                       type="button"
                       onClick={() => onOpenCard(card)}
-                      className="absolute top-1 h-6 min-w-8 rounded-md bg-accent px-2 text-left text-xs font-bold text-white shadow-sm"
+                      className="timeline-bar absolute top-1 h-6 min-w-8 rounded-md bg-accent px-2 text-left text-xs font-bold text-white shadow-sm"
                       style={{
                         left: `${left}%`,
                         width: `${Math.min(width, 100 - left)}%`,

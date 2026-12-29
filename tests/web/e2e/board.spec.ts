@@ -10,6 +10,20 @@ async function enterDemo(page: Page) {
   });
 }
 
+/**
+ * Realtime sync is proven inside one demo sandbox: the second
+ * context shares the first context's session cookies (same device),
+ * because separate demo entries are isolated sandboxes by design.
+ */
+async function enterSameDemo(page: Page, second: Page) {
+  const cookies = await page.context().cookies("http://localhost:3001");
+  await second.context().addCookies(cookies);
+  await second.goto("/");
+  await expect(second.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
+}
+
 /** Permanent deletion only happens from the trash: archive, then delete. */
 async function purge(
   page: Page,
@@ -37,7 +51,7 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   const columnName = "E2E Review";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -483,7 +497,7 @@ test("activity panel updates live across contexts and filters per card", async (
   const second = await browser.newPage();
   const probeTitle = `Activity probe ${Date.now()}`;
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -562,7 +576,7 @@ test("comments with mentions update live across contexts", async ({
   const cardTitle = "Build realtime presence avatars with heartbeat";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -674,7 +688,7 @@ test("checklists update live across contexts with chained adds and reorder", asy
   const emptyTitle = "Fix drag preview jitter on Safari";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });

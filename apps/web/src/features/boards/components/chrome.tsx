@@ -135,8 +135,8 @@ export function TopBar({
 }) {
   const { t } = useI18n();
   return (
-    <header className="app-topbar sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-1.5 border-b border-line bg-surface/85 px-3 py-2 backdrop-blur sm:gap-3 sm:px-6 sm:py-3">
-      <span className="mobile-logo md:hidden">
+    <header className="app-topbar sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-1 border-b border-line bg-surface/85 px-2.5 py-2 backdrop-blur sm:gap-3 sm:px-6 sm:py-3">
+      <span className="mobile-logo hidden min-[430px]:block md:hidden">
         <LogoMark size={32} />
       </span>
       <nav
@@ -148,7 +148,7 @@ export function TopBar({
             key={item.id}
             type="button"
             onClick={() => void onSelectBoard(item.id)}
-            className={`board-pill max-w-28 shrink-0 truncate sm:max-w-44 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+            className={`board-pill max-w-32 shrink-0 truncate rounded-full px-2.5 py-1.5 text-sm font-semibold transition sm:max-w-44 sm:px-3 ${
               board?.id === item.id
                 ? "bg-accent-soft text-accent-strong"
                 : "text-muted hover:bg-hover"

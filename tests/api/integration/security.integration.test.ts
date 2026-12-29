@@ -109,9 +109,9 @@ suite("security regressions", () => {
     await app.close();
   });
 
-  it("demo account is read-only for settings but still collaborates", async () => {
+  it("demo sandbox is read-only for settings but content is free", async () => {
     const seeded = await seedDemoSprint({ demoPassword: DEMO_PASSWORD });
-    const boardId = seeded.boardId;
+    const canonicalBoardId = seeded.boardId;
     const login = await app.inject({
       method: "POST",
       url: "/auth/login",
@@ -127,6 +127,21 @@ suite("security regressions", () => {
     });
     expect(me.json()).toMatchObject({ email: DEMO_EMAIL, isDemo: true });
     const demoId = me.json().id as string;
+    // Login minted an ephemeral sandbox clone, not the canonical
+    // board; all content work below happens on the clone.
+    const sandboxBoards = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie },
+    });
+    const boardId = sandboxBoards.json()[0].id as string;
+    expect(boardId).not.toBe(canonicalBoardId);
+    const canonicalDelete = await app.inject({
+      method: "DELETE",
+      url: `/boards/${canonicalBoardId}`,
+      headers: { cookie },
+    });
+    expect(canonicalDelete.statusCode).toBe(403);
 
     const members = await app.inject({
       method: "GET",
@@ -188,7 +203,6 @@ suite("security regressions", () => {
         url: `/boards/${boardId}/invites/${randomId}`,
       },
       { method: "POST", url: `/boards/${boardId}/members/leave`, payload: {} },
-      { method: "DELETE", url: `/boards/${boardId}` },
       {
         method: "PATCH",
         url: "/preferences",
@@ -232,7 +246,8 @@ suite("security regressions", () => {
         url: `/boards/${boardId}/${format}`,
         headers: { cookie },
       });
-      expect(exported.statusCode, format).toBe(403);
+      // Exporting your own sandbox content is content, not access.
+      expect(exported.statusCode, format).toBe(200);
     }
 
     // Collaboration still works: create a card and comment on it.

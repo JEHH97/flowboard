@@ -117,7 +117,7 @@ export async function seedArchive(
       .limit(1);
     if (existing) {
       // Canonical archived state wins; visitor title edits and a
-      // visitor move to another column are preserved.
+      // canonical rows are restored pristine.
       await tx
         .update(cards)
         .set({ archivedAt, archivedBy, updatedAt: new Date() })

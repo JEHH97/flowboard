@@ -112,7 +112,7 @@ export default function TemplatesPanel({
                 aria-label={t("Template name")}
               />
               <div className="mt-3 flex flex-wrap gap-4 text-sm">
-                <label className="flex gap-2">
+                <label className="flex min-h-10 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={includeCards}
@@ -120,7 +120,7 @@ export default function TemplatesPanel({
                   />
                   {t("Include cards")}
                 </label>
-                <label className="flex gap-2">
+                <label className="flex min-h-10 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={scope === "board"}

@@ -1065,8 +1065,19 @@
     min-width: 2.5rem;
     min-height: 2.5rem;
   }
-  .btn {
+  /* Floating theme control on auth/invite: full 44px, never clipped
+     by the card (it is fixed, above it, with safe-area offsets). */
+  .auth-theme-btn {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
     min-height: 2.75rem;
+  }
+  .btn {
+    /* !important beats one-off !min-h-9/!py-1.5 utilities that
+       shrank touch targets below 40px (archive, automations). */
+    min-height: 2.75rem !important;
+    min-width: 2.75rem;
   }
   .input,
   .select-control {
@@ -1126,11 +1137,29 @@
     min-height: 2.5rem;
   }
   .calendar-chip {
-    min-height: 2.25rem;
+    min-height: 2.5rem;
   }
   .calendar-chip-date {
-    min-width: 2.25rem;
-    min-height: 2.25rem;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .automation-switch::after {
+    content: "";
+    position: absolute;
+    inset: -0.55rem -0.3rem;
+  }
+  .timeline-track {
+    height: 2.75rem;
+  }
+  .timeline-bar {
+    top: 0.375rem;
+    height: 2rem;
+    min-width: 2.75rem;
+  }
+  .timeline-bar::after {
+    content: "";
+    position: absolute;
+    inset: -0.3rem 0;
   }
   /* Switches and checkboxes keep their look; the hit area grows. */
   .switch::after {

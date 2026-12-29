@@ -24,6 +24,7 @@ import {
   workspaces,
 } from "../../platform/db/schema.js";
 import { ApiError, badRequest } from "../../platform/errors.js";
+import { DEMO_SANDBOX_MAX_BOARDS } from "../../platform/demo-account.js";
 import { recordActivity } from "../activity/service.js";
 import type { CardWithLabels, ColumnRow } from "../cards/service.js";
 import { allocateBoardSeq } from "../../platform/realtime/hub.js";
@@ -541,7 +542,7 @@ export async function createBoardForUser(
   return db.transaction(async (tx) => {
     // Serialize workspace creation per user.
     const [account] = await tx
-      .select({ id: users.id })
+      .select({ id: users.id, demoExpiresAt: users.demoExpiresAt })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1)
@@ -560,6 +561,19 @@ export async function createBoardForUser(
           gte(boards.createdAt, since),
         ),
       );
+    if (account?.demoExpiresAt) {
+      const [owned] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(boards)
+        .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+        .where(eq(workspaces.ownerId, userId));
+      if ((owned?.count ?? 0) >= DEMO_SANDBOX_MAX_BOARDS)
+        throw new ApiError(
+          403,
+          "DEMO_SANDBOX_LIMIT",
+          `Demo sandboxes hold at most ${DEMO_SANDBOX_MAX_BOARDS} boards. Delete one or sign in again for a fresh demo.`,
+        );
+    }
     if ((recent?.count ?? 0) >= BOARD_CREATE_RATE_LIMIT)
       throw new ApiError(
         429,

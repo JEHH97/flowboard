@@ -581,7 +581,7 @@ export default function ShareDialog({
               <span>{error}</span>
               <button
                 type="button"
-                className="btn btn-soft !min-h-8 !px-2.5 text-xs"
+                className="btn btn-soft !px-2.5 text-xs"
                 onClick={() => void load()}
               >
                 {t("Retry")}{" "}

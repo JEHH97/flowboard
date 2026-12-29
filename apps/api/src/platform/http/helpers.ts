@@ -3,7 +3,7 @@ import type { FastifyRequest } from "fastify";
 import { can, type BoardAction, type BoardRole } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { memberships, refreshSessions, users } from "../db/schema.js";
-import { DEMO_EMAIL } from "../demo-account.js";
+import { isDemoEmail } from "../demo-account.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../errors.js";
 
 /**
@@ -24,8 +24,9 @@ export async function verifyAccessSession(
   if (payload.kind !== "access" || !payload.sid || !payload.sub)
     throw unauthorized("Authentication required");
   const [session] = await db
-    .select({ id: refreshSessions.id })
+    .select({ id: refreshSessions.id, demoExpiresAt: users.demoExpiresAt })
     .from(refreshSessions)
+    .innerJoin(users, eq(users.id, refreshSessions.userId))
     .where(
       and(
         eq(refreshSessions.id, payload.sid),
@@ -36,6 +37,10 @@ export async function verifyAccessSession(
     )
     .limit(1);
   if (!session) throw unauthorized("Authentication required");
+  // An expired demo sandbox is dead even if its tokens have not aged
+  // out; cleanup deletes the rows, this keeps it unusable meanwhile.
+  if (session.demoExpiresAt && session.demoExpiresAt <= new Date())
+    throw unauthorized("Authentication required");
 }
 
 export const authenticate = {
@@ -53,12 +58,12 @@ export function userId(request: FastifyRequest): string {
 }
 
 /**
- * The public demo account is shared by every visitor and its password
- * is published, so it may collaborate on boards (cards, comments, …)
- * but must never change account settings or create persistent access:
- * API tokens, webhooks, invitations, memberships, exports, board
- * deletion, preferences or notification read state would otherwise
- * outlive one visitor and affect all the others. Reads stay allowed
+ * Demo sessions (canonical account and ephemeral sandboxes) may use
+ * board content freely — create, edit and delete boards, cards,
+ * comments, columns, labels, templates — because a sandbox is
+ * discarded on logout/TTL. What stays blocked is identity and
+ * persistent access: profile, password, preferences, API tokens,
+ * webhooks, invitations and membership changes. Reads stay allowed
  * so the settings UI can be shown read-only instead of hidden.
  */
 export async function requireNotDemoAccount(user: string): Promise<void> {
@@ -67,7 +72,7 @@ export async function requireNotDemoAccount(user: string): Promise<void> {
     .from(users)
     .where(eq(users.id, user))
     .limit(1);
-  if (row?.email === DEMO_EMAIL)
+  if (isDemoEmail(row?.email))
     throw new ApiError(
       403,
       "DEMO_READ_ONLY",

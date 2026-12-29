@@ -23,7 +23,7 @@ import {
   notFound,
   unauthorized,
 } from "../../platform/errors.js";
-import { DEMO_EMAIL } from "../../platform/demo-account.js";
+import { isDemoEmail } from "../../platform/demo-account.js";
 import {
   authenticate,
   parseBody,
@@ -82,7 +82,7 @@ export function registerInviteRoutes(
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
     await requireNotDemoAccount(userId(request));
-    if (parsed.email.toLowerCase() === DEMO_EMAIL)
+    if (isDemoEmail(parsed.email.toLowerCase()))
       throw forbidden("The demo account cannot be invited to a board");
     await requireRole(
       userId(request),
@@ -197,8 +197,8 @@ export function registerInviteRoutes(
         throw unauthorized("Authentication required");
       }
       const user = userId(request);
-      // The shared demo account must never join other boards: every
-      // visitor would gain that membership.
+      // A demo sandbox must never join other boards: membership is
+      // persistent access, and the sandbox is disposable.
       await requireNotDemoAccount(user);
       const result = await db.transaction(async (tx) => {
         const [account] = await tx

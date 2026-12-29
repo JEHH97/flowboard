@@ -38,14 +38,16 @@ export default function AuthScreen({
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Something went wrong"));
+      setError(
+        err instanceof Error ? t(err.message) : t("Something went wrong"),
+      );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-4 py-10">
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-4 pt-[max(4.75rem,calc(env(safe-area-inset-top)+4rem))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-40 -right-40 h-96 w-96 rounded-full bg-accent-soft blur-3xl"
@@ -56,7 +58,7 @@ export default function AuthScreen({
       />
       <button
         type="button"
-        className="icon-btn absolute top-5 right-5 bg-surface shadow-card ring-1 ring-line"
+        className="icon-btn auth-theme-btn fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] z-10 h-11 w-11 bg-surface shadow-card ring-1 ring-line"
         aria-label={t("Toggle color theme")}
         onClick={onToggleTheme}
       >
@@ -190,7 +192,7 @@ export default function AuthScreen({
         </button>
         <p className="mt-4 text-center text-xs leading-relaxed text-muted">
           {t(
-            "The demo board is shared with other visitors, so changes there are public.",
+            "Your demo is a private sandbox on this device: add anything, and it is discarded when you sign out.",
           )}{" "}
         </p>
       </section>

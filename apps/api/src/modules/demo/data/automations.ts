@@ -11,12 +11,11 @@ import type { DemoColumnKey } from "./board.js";
  * Refresh criterion (see docs/features.md, Automations):
  * canonical rules are restored to their canonical definition and
  * switched back on at every seed run, exactly like canonical
- * checklist items; visitor-created rules are never touched, and a
+ * checklist items; sandbox rules live on cloned boards, and a
  * canonical rule a visitor deleted is recreated. Canonical active
  * cards likewise return to their canonical column/order and leave
  * the trash on reseed, so the demo always restarts pristine even
- * after an automation moved a card; visitor cards, comments, rules
- * and edits to canonical titles are preserved.
+ * after an automation moved a card; sandboxes always clone the pristine canonical rows.
  */
 export const DEMO_AUTOMATIONS = [
   {

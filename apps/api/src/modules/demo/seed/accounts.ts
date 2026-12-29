@@ -132,7 +132,7 @@ export async function seedMemberships(ctx: SeedContext): Promise<void> {
   // Persistent access created by a demo visitor must not survive a
   // restore: API tokens of the demo account, webhooks on demo boards
   // and pending invitations to demo boards are revoked/deleted.
-  // Visitor content (cards, comments, memberships) is untouched.
+  // Sandbox content lives on cloned boards and is unaffected.
   await tx
     .update(apiTokens)
     .set({ revokedAt: new Date() })

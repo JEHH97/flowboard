@@ -26,11 +26,13 @@ import { notFound } from "../../platform/errors.js";
 import {
   authenticate,
   parseBody,
-  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
 import { createBoardForUser, loadBoard } from "./service.js";
+import { DEMO_EMAIL, isCanonicalDemoId } from "../../platform/demo-account.js";
+import { users } from "../../platform/db/schema.js";
+import { ApiError } from "../../platform/errors.js";
 import {
   listActivity,
   publishMutationWithActivity,
@@ -386,8 +388,28 @@ export function registerBoardRoutes(
   app.delete("/boards/:boardId", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
     const actor = userId(request);
-    await requireNotDemoAccount(actor);
     await requireRole(actor, boardId, "delete-board");
+    // Content is free inside a demo sandbox, including deleting its
+    // clone of the canonical board. The canonical board itself is
+    // protected: only the canonical account could own it, and it
+    // must never be destroyed.
+    const [account] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, actor))
+      .limit(1);
+    if (account?.email === DEMO_EMAIL) {
+      const canonicalColumns = await db
+        .select({ id: columns.id })
+        .from(columns)
+        .where(eq(columns.boardId, boardId));
+      if (canonicalColumns.some((column) => isCanonicalDemoId(column.id)))
+        throw new ApiError(
+          403,
+          "DEMO_READ_ONLY",
+          "The canonical demo board cannot be deleted",
+        );
+    }
     const { seq, storageKeys } = await db.transaction(async (tx) => {
       // Allocate before the row disappears so the deletion event still
       // carries the next sequence for connected clients.

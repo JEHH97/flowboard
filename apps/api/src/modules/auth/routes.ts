@@ -12,7 +12,7 @@ import {
   users,
   workspaces,
 } from "../../platform/db/schema.js";
-import { conflict, unauthorized } from "../../platform/errors.js";
+import { ApiError, conflict, unauthorized } from "../../platform/errors.js";
 import {
   parseBody,
   requireNotDemoAccount,
@@ -28,15 +28,22 @@ import {
   setAuthCookies,
 } from "./tokens.js";
 import { sha256 } from "../../platform/hash.js";
-import { DEMO_EMAIL } from "../../platform/demo-account.js";
+import { DEMO_EMAIL, isDemoEmail } from "../../platform/demo-account.js";
+import {
+  canonicalDemoBoardExists,
+  createDemoSandbox,
+  deleteDemoSandbox,
+  purgeExpiredDemoSandboxes,
+  seedDemoSprint,
+} from "../demo/service.js";
 
 /**
  * Stricter limit for credential endpoints, keyed by IP + account.
- * The public demo account is the exception in demo mode: its
- * password is published by design, every visitor shares the same
- * account (and often an IP), and the strict limit would lock the
- * demo itself out after a handful of entries. Real accounts keep
- * the strict limit even in demo mode.
+ * The public demo identity is the exception in demo mode: entering
+ * the demo mints an ephemeral sandbox, visitors often share an IP,
+ * and the strict limit would lock the demo itself out after a
+ * handful of entries. Real accounts keep the strict limit even in
+ * demo mode. Sandbox creation has its own per-IP ceiling below.
  */
 function credentialRateLimit(config: ApiConfig) {
   return {
@@ -95,7 +102,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       // The demo address is reserved even before the seed creates it:
       // registering it first would hijack the public demo identity
       // (and the seed would then reset that account's password).
-      if (email === DEMO_EMAIL) throw conflict("Email is already registered");
+      if (isDemoEmail(email)) throw conflict("Email is already registered");
       const displayName = (
         parsed.displayName ??
         email.split("@")[0] ??
@@ -162,6 +169,46 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     },
   );
 
+  // Ephemeral demo sandbox: every entry clones the canonical Sprint
+  // board into a throwaway user. Logout deletes it; the TTL reaps
+  // abandoned ones. Nothing a visitor does persists or is shared.
+  async function startDemoSession(reply: Parameters<typeof setAuthCookies>[0]) {
+    if (!(await canonicalDemoBoardExists())) {
+      if (!config.demoMode)
+        throw new ApiError(
+          503,
+          "DEMO_UNAVAILABLE",
+          "The demo is not available on this instance",
+        );
+      await seedDemoSprint({
+        demoPassword: process.env.DEMO_PASSWORD ?? "flowboard-demo-password",
+      });
+    }
+    await purgeExpiredDemoSandboxes(config.uploadDir).catch(() => undefined);
+    const sandbox = await createDemoSandbox();
+    await issueTokens(app, reply, config, sandbox.userId);
+    return {
+      id: sandbox.userId,
+      email: DEMO_EMAIL,
+      displayName: "Flowboard Demo",
+      isDemo: true,
+    };
+  }
+
+  app.post(
+    "/auth/demo-session",
+    {
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: "5 minutes",
+          keyGenerator: (request: FastifyRequest) => request.ip,
+        },
+      },
+    },
+    async (_request, reply) => startDemoSession(reply),
+  );
+
   app.post(
     "/auth/login",
     credentialRateLimit(config),
@@ -185,12 +232,16 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       }
       if (!(await argon2.verify(user.passwordHash, parsed.password)))
         throw unauthorized("Email or password is incorrect");
+      // The canonical demo account is never signed into: a correct
+      // demo credential mints a fresh ephemeral sandbox instead, so
+      // the canonical board cannot be mutated by any session.
+      if (user.email === DEMO_EMAIL) return startDemoSession(reply);
       await issueTokens(app, reply, config, user.id);
       return {
         id: user.id,
         email: user.email,
         displayName: user.displayName,
-        isDemo: user.email === DEMO_EMAIL,
+        isDemo: false,
       };
     },
   );
@@ -216,8 +267,14 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       .limit(1);
     if (!user) throw unauthorized("Authentication required");
     // isDemo lets the web UI render account/settings read-only for
-    // the shared demo account instead of hiding them.
-    return { ...user, isDemo: user.email === DEMO_EMAIL };
+    // demo sessions instead of hiding them. The ephemeral sandbox
+    // address is an implementation detail; show the demo identity.
+    const isDemo = isDemoEmail(user.email);
+    return {
+      ...user,
+      email: isDemo ? DEMO_EMAIL : user.email,
+      isDemo,
+    };
   });
 
   app.post(
@@ -249,6 +306,16 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       if (payload.kind !== "refresh" || !payload.jti || !payload.sub)
         throw unauthorized("Refresh session is invalid");
 
+      const [account] = await db
+        .select({ demoExpiresAt: users.demoExpiresAt })
+        .from(users)
+        .where(eq(users.id, payload.sub))
+        .limit(1);
+      if (
+        !account ||
+        (account.demoExpiresAt && account.demoExpiresAt <= new Date())
+      )
+        throw unauthorized("Refresh session is invalid");
       const tokens = createAuthTokens(app, config, payload.sub);
       await db.transaction(async (tx) => {
         // Atomic rotation: only the first concurrent request can revoke the
@@ -275,6 +342,23 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
   );
 
   app.post("/auth/logout", async (request, reply) => {
+    // Leaving the demo discards the sandbox whole; the next entry
+    // starts from the pristine canonical clone again.
+    let sandboxUserId: string | null = null;
+    try {
+      await request.jwtVerify();
+      sandboxUserId = (request.user as { sub?: string }).sub ?? null;
+    } catch {
+      const refresh = request.cookies.refresh_token;
+      if (refresh) {
+        const [session] = await db
+          .select({ userId: refreshSessions.userId })
+          .from(refreshSessions)
+          .where(eq(refreshSessions.tokenHash, sha256(refresh)))
+          .limit(1);
+        sandboxUserId = session?.userId ?? null;
+      }
+    }
     const token = request.cookies.refresh_token;
     if (token)
       await db
@@ -305,10 +389,13 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     reply
       .clearCookie("access_token", options)
       .clearCookie("refresh_token", options);
+    if (sandboxUserId)
+      await deleteDemoSandbox(sandboxUserId, config.uploadDir).catch(
+        () => undefined,
+      );
     return { loggedOut: true };
   });
-  // Profile: display name only. The public demo account is shared by
-  // every visitor, so its identity is not editable.
+  // Profile: display name only. Demo identity is not editable.
   app.patch("/auth/profile", async (request) => {
     await verifyAccessSession(request);
     const parsed = parseBody(

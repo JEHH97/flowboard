@@ -59,10 +59,12 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
   640 px, a sticky first table column, 40–44 px touch targets and
   safe-area padding. Flowboard installs as a PWA whose service
   worker caches only the shell, never `/api/` data.
-- **Demo account:** account and board settings are visible but
-  read-only for the shared demo user, enforced with `403` in the
-  API; the seed revokes demo tokens, webhooks and pending
-  invitations on each refresh without deleting visitor content.
+- **Demo sandboxes:** each demo session is an ephemeral private
+  clone of the canonical Sprint board on the device that asked for
+  it. Content is fully editable and deletable inside the sandbox
+  (boards included); signing out discards it, abandoned sandboxes
+  expire after 24 hours, and identity/settings/tokens/webhooks/
+  invitations stay read-only with `403` in the API.
 - **GHCR `latest` tracks the newest stable release.** Only a stable
   `vX.Y.Z` tag moves `latest` (pre-releases and manual branch runs
   never do), and a manual `retag_latest_from` dispatch can point

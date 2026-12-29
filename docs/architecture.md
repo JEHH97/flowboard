@@ -105,12 +105,17 @@ section is how the controls are built.
   applies CORS from the same allowlist. LAN/Tailscale origins on the
   web port are accepted only in development or with
   `ALLOW_LOCAL_ORIGINS=true`.
-- The shared demo account is guarded in one place
-  (`requireNotDemoAccount`): reads stay allowed so settings render
-  read-only, while profile/password/preference changes, API tokens,
-  webhooks, invitations, membership changes, exports and board
-  deletion answer `403 DEMO_READ_ONLY`. Its email is reserved at
-  registration and invitation time.
+- Demo sessions are ephemeral sandboxes (`modules/demo/sandbox.ts`):
+  entering the demo clones the canonical board's stable rows into a
+  throwaway user (`users.demo_expires_at`, 24 h TTL) in one
+  transaction; logout deletes the user and everything it owns, and
+  the hourly retention job reaps abandoned sandboxes. The canonical
+  account is never signed into and its board cannot be deleted.
+  `requireNotDemoAccount` guards identity and persistent access
+  (profile/password/preferences, API tokens, webhooks, invitations,
+  membership changes) with `403 DEMO_READ_ONLY`, while sandbox
+  content — boards included — is free. Demo addresses are reserved
+  at registration and invitation time.
 - Attachments are allowlisted by type, verified against their magic
   bytes, size- and quota-limited inside the board row lock, stored
   under a server-generated key on the uploads volume, and downloaded

@@ -24,6 +24,9 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Ephemeral demo sandbox sessions only: when this passes, the
+  // session is dead and cleanup deletes the user and its boards.
+  demoExpiresAt: timestamp("demo_expires_at", { withTimezone: true }),
 });
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").defaultRandom().primaryKey(),

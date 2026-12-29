@@ -283,7 +283,7 @@ export function BoardMenu({
       <button
         ref={buttonRef}
         type="button"
-        className="btn btn-soft"
+        className="btn btn-soft !px-2.5 sm:!px-3.5"
         aria-label={t("Board menu")}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -296,11 +296,11 @@ export function BoardMenu({
         }}
       >
         <LayoutDashboard size={14} aria-hidden="true" />
-        {t("Board")}
+        <span className="hidden min-[430px]:inline">{t("Board")}</span>
         <ChevronDown
           size={14}
           aria-hidden="true"
-          className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`hidden min-[430px]:block transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open && (

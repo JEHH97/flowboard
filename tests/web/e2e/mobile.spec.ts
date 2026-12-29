@@ -523,3 +523,108 @@ test("rotation portrait-landscape-portrait leaves no white box", async ({
   expect(portrait.menuInside).toBe(true);
   await page.keyboard.press("Escape");
 });
+
+test("auth theme toggle is fully visible and tappable; invite speaks Spanish", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("flowboard-locale", "es");
+    localStorage.setItem("flowboard-theme", "light");
+  });
+  await page.goto("/");
+  const toggle = page.getByRole("button", { name: "Cambiar tema" });
+  await expect(toggle).toBeVisible();
+  const box = await toggle.boundingBox();
+  if (!box) throw new Error("theme toggle missing");
+  expect(box.width).toBeGreaterThanOrEqual(40);
+  expect(box.height).toBeGreaterThanOrEqual(40);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  // Nothing paints over its center (the auth card used to clip it).
+  const covered = await toggle.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      r.left + r.width / 2,
+      r.top + r.height / 2,
+    );
+    return !(top === el || el.contains(top));
+  });
+  expect(covered).toBe(false);
+  await toggle.tap();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  // Register mode grows the card; the toggle must stay uncovered.
+  await page.getByRole("tab", { name: "Crear cuenta" }).tap();
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      });
+      return toggle.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          r.left + r.width / 2,
+          r.top + r.height / 2,
+        );
+        return !(top === el || el.contains(top));
+      });
+    })
+    .toBe(false);
+
+  // The invite route has its own i18n provider and theme toggle.
+  await page.goto("/invite/token-invalido-e2e");
+  await expect(
+    page.getByRole("heading", { name: "Únete al tablero." }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(
+    page.getByRole("button", { name: "Cambiar tema" }),
+  ).toBeVisible();
+});
+
+test("view tabs fit without clipping on a phone", async ({ page }) => {
+  await enterDemo(page);
+  for (const name of ["Board", "Calendar", "Table", "Timeline", "Swimlanes"]) {
+    const tab = page.getByRole("tab", { name });
+    const box = await tab.boundingBox();
+    if (!box) throw new Error(name);
+    expect(box.x, name).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+    expect(box.height, name).toBeGreaterThanOrEqual(40);
+  }
+  const overflowX = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflowX).toBeLessThanOrEqual(0);
+});
+
+test("demo sandbox: create board, delete it, sign out, re-enter pristine", async ({
+  page,
+}) => {
+  await enterDemo(page);
+  const stamp = Date.now();
+  await page.locator("header").getByRole("button", { name: "New board" }).tap();
+  await page.getByLabel("Board name").fill(`Sandbox board ${stamp}`);
+  await page.getByRole("button", { name: "Create board" }).tap();
+  await expect(
+    page.getByRole("heading", { name: `Sandbox board ${stamp}` }),
+  ).toBeVisible({ timeout: 15000 });
+  // Content is free in the sandbox: the new board can be deleted.
+  await page.getByRole("button", { name: "Board menu" }).first().tap();
+  await page.getByRole("menuitem", { name: /Delete board/ }).tap();
+  await page.getByRole("button", { name: "Delete board", exact: true }).tap();
+  await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 15000,
+  });
+  // Sign out discards the sandbox; re-entering is pristine.
+  await page.locator(".avatar-btn").tap();
+  await page.getByRole("menuitem", { name: "Sign out" }).tap();
+  await expect(
+    page.getByRole("button", { name: /Try the live demo/ }),
+  ).toBeVisible({ timeout: 15000 });
+  await enterDemo(page);
+  await expect(page.getByText("22 cards", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByText(`Sandbox board ${stamp}`)).toHaveCount(0);
+});

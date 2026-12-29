@@ -269,22 +269,27 @@ analytics without shifting dates. Custom fields (text, number,
 select, date) are board-scoped and integrated into the card dialog,
 table, filters/search, templates and export/import.
 
-## The demo account
+## The demo sandbox
 
-The seeded Sprint 24 board belongs to one shared public account,
-`demo@flowboard.dev`, reached with **Try the live demo**. Visitors
-collaborate on that board for real — cards, comments, checklists,
-automations — while account and board settings stay read-only: the
-UI shows them disabled and the API answers `403` for profile or
-password changes, preferences, notification read state, API tokens,
-webhooks, invitations, membership changes, exports and board
-deletion. The demo email is reserved: it cannot be registered or
-invited, and the account can neither offer nor receive ownership
-transfer. The seed refreshes every six hours (and on restart),
-restoring canonical content, revoking demo tokens, webhooks and
-pending invitations, and preserving visitor cards and comments. No
-other account ever receives the seed or can open the demo board.
-See [SECURITY.md](../SECURITY.md#security-model) for the full model.
+**Try the live demo** gives each device its own ephemeral sandbox: a
+private clone of the canonical Sprint 24 board owned by a throwaway
+demo user. Inside it, content is fully free — create, rename and
+delete boards (including the Sprint clone itself), cards, comments,
+checklists, columns, labels, automations and templates — and nothing
+persists: signing out discards the sandbox whole, an abandoned one
+expires after 24 hours, and the next entry starts from the pristine
+canonical board. Simultaneous demo sessions are isolated, realtime
+included; two visitors no longer collaborate on one shared board, so
+real collaboration takes a registered account and an invitation.
+Identity stays locked: the API answers `403` for profile or password
+changes, preferences, notification read state, API tokens, webhooks,
+invitations, membership changes and ownership transfer, while the
+settings UI renders read-only. Sandboxes hold at most 10 boards and
+500 cards, and creation is rate-limited per IP. The canonical seed
+belongs exclusively to the demo account, refreshes every six hours
+while seed mode is on, and no other account receives it or can open
+the canonical board. See [SECURITY.md](../SECURITY.md#security-model)
+for the full model.
 
 ## Current scope
 
@@ -304,5 +309,5 @@ matter for operators are listed in
 The owner can offer ownership to a current member. The offer expires
 in seven days, can be cancelled by either side, and ownership only
 changes when the recipient accepts; the previous owner becomes an
-editor. The demo account can neither transfer nor receive ownership,
-so a public demo can never end up with two owners or a hijacked seed.
+editor. Demo sessions can neither transfer nor receive ownership, so a
+sandbox can never end up with two owners or a hijacked seed.

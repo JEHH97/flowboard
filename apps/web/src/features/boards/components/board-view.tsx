@@ -49,12 +49,9 @@ export default function BoardView(props: Omit<BoardViewProps, "user">) {
           }
           onDemo={async () =>
             afterAuth(
-              await request<User>("/auth/login", {
+              await request<User>("/auth/demo-session", {
                 method: "POST",
-                body: JSON.stringify({
-                  email: "demo@flowboard.dev",
-                  password: "flowboard-demo-password",
-                }),
+                body: JSON.stringify({}),
               }),
             )
           }
