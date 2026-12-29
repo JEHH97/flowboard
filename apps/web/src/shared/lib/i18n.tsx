@@ -200,6 +200,12 @@ const ES: Record<string, string> = {
   Card: "Tarjeta",
   Column: "Columna",
   "Search all boards": "Buscar en todos los tableros",
+  "Search by title or description…": "Busca por título o descripción…",
+  "Try a word from a card title or description, or start from a suggestion:":
+    "Prueba con una palabra del título o la descripción de una tarjeta, o empieza desde una sugerencia:",
+  "Recent cards": "Tarjetas recientes",
+  "Assigned to me": "Asignadas a mí",
+  "Clear search filter": "Quitar el filtro de búsqueda",
   "No results": "Sin resultados",
   Links: "Enlaces",
   "Title (optional)": "Título (opcional)",
