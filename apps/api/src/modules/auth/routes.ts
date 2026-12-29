@@ -12,7 +12,7 @@ import {
   users,
   workspaces,
 } from "../../platform/db/schema.js";
-import { conflict, unauthorized } from "../../platform/errors.js";
+import { conflict, forbidden, unauthorized } from "../../platform/errors.js";
 import {
   parseBody,
   userId,
@@ -259,4 +259,81 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       .clearCookie("refresh_token", options);
     return { loggedOut: true };
   });
+  // Profile: display name only. The public demo account is shared by
+  // every visitor, so its identity is not editable.
+  app.patch("/auth/profile", async (request) => {
+    await verifyAccessSession(request);
+    const parsed = parseBody(
+      z.object({ displayName: z.string().trim().min(1).max(100) }),
+      request.body,
+      "Invalid profile details",
+    );
+    const [current] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId(request)))
+      .limit(1);
+    if (!current) throw unauthorized("Authentication required");
+    if (current.email === DEMO_EMAIL)
+      throw forbidden("The demo account profile cannot be changed");
+    const [user] = await db
+      .update(users)
+      .set({ displayName: parsed.displayName })
+      .where(eq(users.id, userId(request)))
+      .returning({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+      });
+    return user;
+  });
+
+  // Password change verifies the current password, revokes every
+  // existing session and issues a fresh one for this browser, so a
+  // captured session dies with the old password.
+  app.post(
+    "/auth/change-password",
+    credentialRateLimit(config),
+    async (request, reply) => {
+      await verifyAccessSession(request);
+      const parsed = parseBody(
+        z.object({
+          currentPassword: z.string().min(1).max(200),
+          newPassword: z.string().min(8).max(200),
+        }),
+        request.body,
+        "Invalid password details",
+      );
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, userId(request)))
+        .limit(1);
+      if (!user) throw unauthorized("Authentication required");
+      if (user.email === DEMO_EMAIL)
+        throw forbidden("The demo account password cannot be changed");
+      if (!(await argon2.verify(user.passwordHash, parsed.currentPassword)))
+        throw unauthorized("Current password is incorrect");
+      const passwordHash = await argon2.hash(parsed.newPassword);
+      const tokens = createAuthTokens(app, config, user.id);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ passwordHash })
+          .where(eq(users.id, user.id));
+        await tx
+          .update(refreshSessions)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(
+              eq(refreshSessions.userId, user.id),
+              isNull(refreshSessions.revokedAt),
+            ),
+          );
+        await insertRefreshSession(tx, user.id, tokens);
+      });
+      setAuthCookies(reply, config, tokens);
+      return { changed: true };
+    },
+  );
 }

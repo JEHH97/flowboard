@@ -1,0 +1,364 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  KeyRound,
+  ListTodo,
+  LogOut,
+  Moon,
+  Settings,
+  Sun,
+  UserRound,
+} from "lucide-react";
+import Avatar from "../../../shared/ui/avatar";
+import { Dialog } from "../../../shared/ui/dialogs";
+import { request } from "../../../shared/lib/board-api";
+import { useI18n, type Locale } from "../../../shared/lib/i18n";
+import type { User } from "../../../shared/lib/board-types";
+
+export type UserMenuActions = {
+  onOpenMyTasks: () => void;
+  onOpenSettings: () => void;
+  onUserChange: (user: User) => void;
+  onLogout: () => void;
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
+  dark: boolean;
+  onToggleTheme: () => void;
+};
+
+/**
+ * Functional user menu behind the avatar (topbar) and the sidebar
+ * user block: identity, My tasks, language/theme preferences,
+ * account settings (profile + password), API settings and sign out.
+ */
+export function UserMenu({
+  user,
+  variant,
+  actions,
+}: {
+  user: User;
+  variant: "avatar" | "sidebar";
+  actions: UserMenuActions;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    if (open)
+      menuRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]')
+        ?.focus({ preventScroll: true });
+  }, [open]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Tab") {
+      close(false);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      items[(index + delta + items.length) % items.length]?.focus({
+        preventScroll: true,
+      });
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      items[0]?.focus({ preventScroll: true });
+    } else if (event.key === "End") {
+      event.preventDefault();
+      items[items.length - 1]?.focus({ preventScroll: true });
+    }
+  };
+
+  const item = (
+    label: string,
+    icon: React.ReactNode,
+    run: () => void,
+    danger = false,
+  ) => (
+    <button
+      type="button"
+      role="menuitem"
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition focus-visible:bg-hover focus-visible:outline-none ${
+        danger
+          ? "font-medium text-danger hover:bg-danger-soft"
+          : "text-ink-soft hover:bg-hover"
+      }`}
+      onClick={() => {
+        close(false);
+        run();
+      }}
+    >
+      <span className="text-muted">{icon}</span>
+      <span className="flex-1">{label}</span>
+    </button>
+  );
+
+  return (
+    <div className="relative shrink-0">
+      {variant === "avatar" ? (
+        <button
+          ref={buttonRef}
+          type="button"
+          className="rounded-full transition hover:ring-2 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          aria-label={`${t("Account")}: ${user.displayName}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title={user.displayName}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Avatar name={user.displayName} seed={user.id} size="sm" />
+        </button>
+      ) : (
+        <button
+          ref={buttonRef}
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1 text-left transition hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          aria-label={`${t("Account")}: ${user.displayName}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Avatar name={user.displayName} seed={user.id} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-bold">
+              {user.displayName}
+            </span>
+            <span className="block truncate text-xs text-muted">
+              {user.email}
+            </span>
+          </span>
+        </button>
+      )}
+      {open && (
+        <>
+          <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => close()}
+          />
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t("Account")}
+            onKeyDown={onMenuKeyDown}
+            className={`animate-pop-in scrollbar-thin fixed inset-x-3 bottom-3 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl border border-line bg-raised p-2 shadow-pop sm:absolute sm:inset-x-auto sm:bottom-auto sm:w-72 sm:rounded-xl ${
+              variant === "avatar"
+                ? "sm:top-11 sm:right-0"
+                : "sm:bottom-full sm:left-0 sm:mb-2"
+            }`}
+          >
+            <div className="flex items-center gap-3 px-2.5 py-2">
+              <Avatar name={user.displayName} seed={user.id} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold">{user.displayName}</p>
+                <p className="truncate text-xs text-muted">{user.email}</p>
+              </div>
+            </div>
+            <div className="mt-1 border-t border-line pt-1">
+              {item(
+                t("My tasks"),
+                <ListTodo size={15} aria-hidden="true" />,
+                actions.onOpenMyTasks,
+              )}
+              {item(
+                t("Account settings"),
+                <UserRound size={15} aria-hidden="true" />,
+                () => setProfileOpen(true),
+              )}
+              {item(
+                t("Settings"),
+                <Settings size={15} aria-hidden="true" />,
+                actions.onOpenSettings,
+              )}
+            </div>
+            <div className="mt-1 border-t border-line pt-1">
+              {item(
+                actions.locale === "es" ? t("English") : t("Spanish"),
+                <span className="grid w-[15px] place-items-center text-[10px] font-bold uppercase">
+                  {actions.locale === "es" ? "en" : "es"}
+                </span>,
+                () =>
+                  actions.onLocaleChange(actions.locale === "es" ? "en" : "es"),
+              )}
+              {item(
+                t("Toggle color theme"),
+                actions.dark ? (
+                  <Sun size={15} aria-hidden="true" />
+                ) : (
+                  <Moon size={15} aria-hidden="true" />
+                ),
+                actions.onToggleTheme,
+              )}
+            </div>
+            <div className="mt-1 border-t border-line pt-1">
+              {item(
+                t("Sign out"),
+                <LogOut size={15} aria-hidden="true" />,
+                actions.onLogout,
+                true,
+              )}
+            </div>
+          </div>
+        </>
+      )}
+      {profileOpen && (
+        <ProfileDialog
+          user={user}
+          onClose={() => setProfileOpen(false)}
+          onUserChange={actions.onUserChange}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProfileDialog({
+  user,
+  onClose,
+  onUserChange,
+}: {
+  user: User;
+  onClose: () => void;
+  onUserChange: (user: User) => void;
+}) {
+  const { t } = useI18n();
+  const [displayName, setDisplayName] = useState(user.displayName);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      setNotice(await work());
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : t("Something went wrong"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open title={t("Account settings")} onClose={onClose}>
+      <div className="space-y-5">
+        <div>
+          <p className="text-sm font-bold">{user.displayName}</p>
+          <p className="text-xs text-muted">{user.email}</p>
+        </div>
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              const updated = await request<User>("/auth/profile", {
+                method: "PATCH",
+                body: JSON.stringify({ displayName }),
+              });
+              onUserChange(updated);
+              return t("Profile updated");
+            });
+          }}
+        >
+          <label className="block text-sm font-semibold" htmlFor="profile-name">
+            {t("Display name")}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="profile-name"
+              className="input flex-1"
+              value={displayName}
+              maxLength={100}
+              required
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {t("Save")}
+            </button>
+          </div>
+        </form>
+        <form
+          className="space-y-2 border-t border-line pt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              await request("/auth/change-password", {
+                method: "POST",
+                body: JSON.stringify({ currentPassword, newPassword }),
+              });
+              setCurrentPassword("");
+              setNewPassword("");
+              return t("Password changed. Other sessions were signed out.");
+            });
+          }}
+        >
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <KeyRound size={15} aria-hidden="true" /> {t("Change password")}
+          </p>
+          <label className="sr-only" htmlFor="profile-current-password">
+            {t("Current password")}
+          </label>
+          <input
+            id="profile-current-password"
+            className="input w-full"
+            type="password"
+            autoComplete="current-password"
+            placeholder={t("Current password")}
+            value={currentPassword}
+            required
+            onChange={(event) => setCurrentPassword(event.target.value)}
+          />
+          <label className="sr-only" htmlFor="profile-new-password">
+            {t("New password")}
+          </label>
+          <input
+            id="profile-new-password"
+            className="input w-full"
+            type="password"
+            autoComplete="new-password"
+            placeholder={t("New password")}
+            value={newPassword}
+            minLength={8}
+            required
+            onChange={(event) => setNewPassword(event.target.value)}
+          />
+          <button type="submit" className="btn btn-soft" disabled={busy}>
+            {t("Change password")}
+          </button>
+        </form>
+        {error && (
+          <p role="alert" className="text-sm font-medium text-danger">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="text-sm font-medium text-accent-strong">
+            {notice}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  );
+}
