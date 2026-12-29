@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createClient, type RedisClientType } from "redis";
-import { eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import {
   boardEventSchema,
   type BoardEvent,
@@ -9,7 +9,14 @@ import {
 } from "@flowboard/shared";
 import type { ApiConfig } from "../config.js";
 import { db, type Executor } from "../db/index.js";
-import { boardEventLog, boards, consumedSocketTickets } from "../db/schema.js";
+import {
+  boardEventLog,
+  boards,
+  consumedSocketTickets,
+  memberships,
+  refreshSessions,
+  users,
+} from "../db/schema.js";
 
 export type Socket = {
   send: (message: string) => void;
@@ -32,6 +39,8 @@ export interface RealtimeConnection {
   displayName: string;
   socket: Socket;
   expiresAt: number;
+  /** Auth session the socket ticket was bound to, when issued by the API. */
+  sessionId?: string | null;
 }
 
 export type PresenceUser = { userId: string; displayName: string };
@@ -152,6 +161,56 @@ export interface RealtimeHubOptions {
   presenceTtlMs?: number;
   heartbeatMs?: number;
   instanceId?: string;
+  maxSocketsPerUserBoard?: number;
+  maxSocketsPerBoard?: number;
+  /** Test seam for heartbeat revalidation. */
+  revalidateConnection?: (connection: RealtimeConnection) => Promise<boolean>;
+}
+
+export const MAX_SOCKETS_PER_USER_BOARD = 10;
+export const MAX_SOCKETS_PER_BOARD = 200;
+
+/**
+ * A socket may live only while its auth session is alive, the user
+ * is still a board member, and a demo sandbox has not expired.
+ * Checked on every heartbeat, so revocation (logout, password
+ * change, refresh-token reuse, removal, demotion to non-member,
+ * sandbox expiry) closes live sockets within one heartbeat instead
+ * of letting them stream board events indefinitely.
+ */
+export async function connectionStillAuthorized(
+  connection: Pick<RealtimeConnection, "boardId" | "userId" | "sessionId">,
+): Promise<boolean> {
+  const now = new Date();
+  const [member] = await db
+    .select({ role: memberships.role, demoExpiresAt: users.demoExpiresAt })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.boardId, connection.boardId),
+        eq(memberships.userId, connection.userId),
+      ),
+    )
+    .limit(1);
+  if (!member) return false;
+  if (member.demoExpiresAt && member.demoExpiresAt <= now) return false;
+  if (connection.sessionId) {
+    const [session] = await db
+      .select({ id: refreshSessions.id })
+      .from(refreshSessions)
+      .where(
+        and(
+          eq(refreshSessions.id, connection.sessionId),
+          eq(refreshSessions.userId, connection.userId),
+          isNull(refreshSessions.revokedAt),
+          gt(refreshSessions.expiresAt, now),
+        ),
+      )
+      .limit(1);
+    if (!session) return false;
+  }
+  return true;
 }
 
 /**
@@ -174,6 +233,10 @@ export class RealtimeHub {
   private readonly logger: RealtimeLogger;
   private readonly presenceTtlMs: number;
   private readonly heartbeatMs: number;
+  private readonly maxSocketsPerUserBoard: number;
+  private readonly maxSocketsPerBoard: number;
+  private readonly revalidateConnection:
+    ((connection: RealtimeConnection) => Promise<boolean>) | undefined;
   private readonly rooms = new Map<string, Set<RealtimeConnection>>();
   private publisher: RedisClientType | undefined;
   private subscriber: RedisClientType | undefined;
@@ -192,6 +255,11 @@ export class RealtimeHub {
     this.instanceId = options.instanceId ?? randomUUID();
     this.presenceTtlMs = options.presenceTtlMs ?? DEFAULT_PRESENCE_TTL_MS;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+    this.maxSocketsPerUserBoard =
+      options.maxSocketsPerUserBoard ?? MAX_SOCKETS_PER_USER_BOARD;
+    this.maxSocketsPerBoard =
+      options.maxSocketsPerBoard ?? MAX_SOCKETS_PER_BOARD;
+    this.revalidateConnection = options.revalidateConnection;
   }
 
   get mode(): "memory" | "redis" {
@@ -483,6 +551,17 @@ export class RealtimeHub {
       expiresAt: Date.now() + this.presenceTtlMs,
     };
     const room = this.rooms.get(connection.boardId) ?? new Set();
+    // Socket caps: one account (or one board) cannot pin unbounded
+    // connections/file descriptors on the instance. Generous for
+    // real use — several tabs/devices per person, a full team room.
+    const userSockets = [...room].filter(
+      (entry) => entry.userId === connection.userId,
+    ).length;
+    if (
+      room.size >= this.maxSocketsPerBoard ||
+      userSockets >= this.maxSocketsPerUserBoard
+    )
+      throw new Error("Realtime socket limit reached");
     room.add(connection);
     this.rooms.set(connection.boardId, room);
     await this.presenceUpsert(connection);
@@ -660,6 +739,34 @@ export class RealtimeHub {
           await this.presenceRemove(connection);
           boardsToBroadcast.add(boardId);
           continue;
+        }
+        // Revocation check: only sockets bound to an auth session
+        // (every socket the API issues) are revalidated; a
+        // validator error keeps the socket for one more heartbeat
+        // rather than dropping everyone on a transient DB blip.
+        if (connection.sessionId || this.revalidateConnection) {
+          let authorized = true;
+          try {
+            authorized = this.revalidateConnection
+              ? await this.revalidateConnection(connection)
+              : await connectionStillAuthorized(connection);
+          } catch (error) {
+            this.logger.warn(
+              { err: error, boardId },
+              "realtime revalidation failed; retrying next heartbeat",
+            );
+          }
+          if (!authorized) {
+            room.delete(connection);
+            await this.presenceRemove(connection);
+            try {
+              connection.socket.close();
+            } catch {
+              // Already gone.
+            }
+            boardsToBroadcast.add(boardId);
+            continue;
+          }
         }
         await this.presenceUpsert(connection);
       }

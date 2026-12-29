@@ -153,7 +153,13 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
       map.set(id, next);
       return next;
     };
-    const mapped = (id: string | null) => (id ? (map.get(id) ?? id) : null);
+    // Only canonical rows and the showcase team (canonical ids)
+    // cross into a sandbox. Anything else — a real member who was
+    // added to the canonical board, their assignments, mentions or
+    // authorship — maps to null instead of leaking a real identity
+    // (or a dangling reference) into every visitor's clone.
+    const mapped = (id: string | null) =>
+      id ? (map.get(id) ?? (isCanonicalDemoId(id) ? id : null)) : null;
     const canonicalOnly = <T extends { id: string }>(rows: T[]) =>
       rows.filter((row) => isCanonicalDemoId(row.id));
 
@@ -252,10 +258,12 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
     }
 
     const sourceChecklists = sourceCardIds.length
-      ? await tx
-          .select()
-          .from(checklists)
-          .where(inArray(checklists.cardId, sourceCardIds))
+      ? canonicalOnly(
+          await tx
+            .select()
+            .from(checklists)
+            .where(inArray(checklists.cardId, sourceCardIds)),
+        ).filter((list) => map.has(list.cardId))
       : [];
     if (sourceChecklists.length)
       await tx.insert(checklists).values(
@@ -292,7 +300,7 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
         .select()
         .from(cardComments)
         .where(eq(cardComments.boardId, sourceBoardId)),
-    ).filter((comment) => map.has(comment.cardId));
+    ).filter((comment) => map.has(comment.cardId) && mapped(comment.authorId));
     if (sourceComments.length) {
       await tx.insert(cardComments).values(
         sourceComments.map((comment) => ({
@@ -312,13 +320,16 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
             sourceComments.map((comment) => comment.id),
           ),
         );
-      if (mentions.length)
-        await tx.insert(commentMentions).values(
-          mentions.map((mention) => ({
-            commentId: mapped(mention.commentId) as string,
-            userId: mapped(mention.userId) as string,
-          })),
-        );
+      const clonedMentions = mentions
+        .filter(
+          (mention) => map.has(mention.commentId) && mapped(mention.userId),
+        )
+        .map((mention) => ({
+          commentId: mapped(mention.commentId) as string,
+          userId: mapped(mention.userId) as string,
+        }));
+      if (clonedMentions.length)
+        await tx.insert(commentMentions).values(clonedMentions);
     }
 
     const sourceRules = canonicalOnly(
@@ -327,9 +338,17 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
         .from(boardAutomations)
         .where(eq(boardAutomations.boardId, sourceBoardId)),
     );
-    if (sourceRules.length)
+    const clonedRules = sourceRules.filter((rule) => {
+      const refs = JSON.stringify([rule.trigger, rule.conditions, rule.action]);
+      const uuids =
+        refs.match(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+        ) ?? [];
+      return uuids.every((id) => map.has(id) || isCanonicalDemoId(id));
+    });
+    if (clonedRules.length)
       await tx.insert(boardAutomations).values(
-        sourceRules.map((rule) => ({
+        clonedRules.map((rule) => ({
           ...rule,
           id: fresh(rule.id),
           boardId: board.id,
@@ -346,9 +365,12 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
         .from(boardActivity)
         .where(eq(boardActivity.boardId, sourceBoardId)),
     );
-    if (sourceActivity.length)
+    const clonedActivity = sourceActivity.filter((entry) =>
+      mapped(entry.entityId),
+    );
+    if (clonedActivity.length)
       await tx.insert(boardActivity).values(
-        sourceActivity.map((entry) => ({
+        clonedActivity.map((entry) => ({
           ...entry,
           id: fresh(entry.id),
           boardId: board.id,

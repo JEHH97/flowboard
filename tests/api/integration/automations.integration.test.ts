@@ -80,7 +80,7 @@ suite("board automations (phase 3f)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `automations-${crypto.randomUUID()}@flowboard.dev`,
+        email: `automations-${crypto.randomUUID()}@example.com`,
         password: "safe-test-password",
         displayName,
       },

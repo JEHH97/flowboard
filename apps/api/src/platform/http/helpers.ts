@@ -154,3 +154,22 @@ export function parseBody<T>(
   if (!parsed.success) throw badRequest(message);
   return parsed.data;
 }
+
+/**
+ * Strict page-limit parsing: a present limit must be an integer in
+ * range. NaN, fractional or out-of-range values are a 400, never a
+ * silently clamped page (which hid client bugs and could turn
+ * `limit=abc` into an unbounded-looking default).
+ */
+export function parsePageLimit(
+  raw: string | undefined,
+  fallback: number,
+  max: number,
+): number {
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw)) throw badRequest("Invalid limit");
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > max)
+    throw badRequest("Invalid limit");
+  return value;
+}

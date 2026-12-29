@@ -27,6 +27,7 @@ import {
 } from "../../platform/errors.js";
 import {
   authenticate,
+  getRole,
   parseBody,
   requireNotDemoAccount,
   requireRole,
@@ -140,8 +141,10 @@ export function registerApiPublicRoutes(
           .min(1)
           .default(["read"]),
         // Bounded lifetime: a leaked token must not be valid for a
-        // decade. 365 days is the maximum selectable expiry.
-        expiresInDays: z.number().int().min(1).max(365).optional(),
+        // decade. 365 days is the maximum selectable expiry and
+        // 90 days the default when none is chosen — there is no
+        // never-expiring token any more.
+        expiresInDays: z.number().int().min(1).max(365).default(90),
       }),
       request.body,
       "Invalid token",
@@ -177,9 +180,7 @@ export function registerApiPublicRoutes(
           name: parsed.name,
           tokenHash: hashToken(token),
           scopes: parsed.scopes,
-          expiresAt: parsed.expiresInDays
-            ? new Date(Date.now() + parsed.expiresInDays * 86_400_000)
-            : null,
+          expiresAt: new Date(Date.now() + parsed.expiresInDays * 86_400_000),
         })
         .returning();
       if (!created) throw new Error("Could not create API token");
@@ -634,15 +635,34 @@ export function registerApiPublicRoutes(
         request.body,
         "Invalid card button",
       );
-      const [row] = await db
-        .insert(cardButtons)
-        .values({
-          boardId,
-          name: parsed.name,
-          action: parsed.action as unknown as Record<string, unknown>,
-          createdBy: user,
-        })
-        .returning();
+      const row = await db.transaction(async (tx) => {
+        const [board] = await tx
+          .select({ id: boards.id })
+          .from(boards)
+          .where(eq(boards.id, boardId))
+          .limit(1)
+          .for("update");
+        if (!board) throw notFound("Board not found");
+        const [countRow] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(cardButtons)
+          .where(eq(cardButtons.boardId, boardId));
+        if ((countRow?.count ?? 0) >= 25)
+          throw conflict(
+            "This board already has 25 card buttons (the maximum). Delete one before adding more.",
+          );
+        const [created] = await tx
+          .insert(cardButtons)
+          .values({
+            boardId,
+            name: parsed.name,
+            action: parsed.action as unknown as Record<string, unknown>,
+            createdBy: user,
+          })
+          .returning();
+        if (!created) throw new Error("Could not create card button");
+        return created;
+      });
       return reply.code(201).send(row);
     },
   );
@@ -683,6 +703,16 @@ export function registerApiPublicRoutes(
         )
         .limit(1);
       if (!button) throw notFound("Card button not found");
+      // A button is its creator's standing instruction: if they are
+      // no longer an editor/owner it must not run (departure and
+      // demotion also delete buttons; this covers any that remain).
+      if (button.createdBy) {
+        const creatorRole = await getRole(db, button.createdBy, boardId);
+        if (creatorRole !== "owner" && creatorRole !== "editor")
+          throw forbidden(
+            "This card button's creator is no longer an editor on the board",
+          );
+      }
       const action = buttonAction.parse(button.action);
       const [existing] = await db
         .select({ card: cards, columnName: columns.name })
@@ -691,6 +721,8 @@ export function registerApiPublicRoutes(
         .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
         .limit(1);
       if (!existing) throw notFound("Card not found");
+      if (action.type === "set_priority" && existing.card.archivedAt)
+        throw conflict("Archived cards are read-only. Restore it first.");
       if (action.type === "archive") {
         const result = await archiveCard(boardId, cardId, actor);
         await publishMutationWithActivity(
@@ -740,9 +772,9 @@ export function registerApiPublicRoutes(
               version: sql`${cards.version} + 1`,
               updatedAt: new Date(),
             })
-            .where(eq(cards.id, cardId))
+            .where(and(eq(cards.id, cardId), isNull(cards.archivedAt)))
             .returning();
-          if (!row) throw notFound("Card not found");
+          if (!row) throw conflict("Archived cards are read-only.");
           const updated = await withLabels(tx, row);
           const seq = await allocateBoardSeq(tx, boardId, 2);
           if (seq === null) throw notFound("Board not found");

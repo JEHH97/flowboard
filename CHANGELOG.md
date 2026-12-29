@@ -85,6 +85,27 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
   defence pinned to the validated DNS answer; API-token caps and
   bounded expiry. The model and its limits are documented in
   [SECURITY.md](SECURITY.md).
+- Hardening pass after a fresh audit: rate limits key on the real
+  client behind the web tier (client-supplied forwarding headers
+  are overwritten, direct spoofing is ignored); live sockets are
+  revalidated on heartbeat and capped per user/board, so revoked
+  sessions and removed members stop receiving events; webhooks,
+  automations and card buttons stop when their creator leaves,
+  is removed, is demoted or hands ownership over; permanent
+  card/column deletion removes attachment files and an orphan
+  sweep runs in retention; imports validate automations with the
+  real schema (unknown actions are dropped, `enabled` is
+  respected) and restore comments/links by created id; the demo
+  gate is real (`DEMO_MODE=false` refuses demo entry), demo
+  accounts stay capped even with the flag off, and the
+  `flowboard.dev` domain is reserved so nobody can register a
+  demo/showcase identity; API tokens expire in 90 days by
+  default and die on password change; refresh-token reuse
+  revokes the session family; logout requires a real
+  credential; webhook signatures cover `timestamp.body` with a
+  delivery id; exports and listings are bounded with clear
+  errors; `WS_PUBLIC_URL` is optional again (same-origin
+  realtime by default).
 
 ## [2.1.0] - 2026-12-25
 

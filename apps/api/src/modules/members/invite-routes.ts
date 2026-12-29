@@ -23,7 +23,7 @@ import {
   notFound,
   unauthorized,
 } from "../../platform/errors.js";
-import { isDemoEmail } from "../../platform/demo-account.js";
+import { isReservedDemoDomainEmail } from "../../platform/demo-account.js";
 import {
   authenticate,
   parseBody,
@@ -33,6 +33,8 @@ import {
   verifyAccessSession,
 } from "../../platform/http/helpers.js";
 import { sha256 } from "../../platform/hash.js";
+import { requestClientIp } from "../../platform/client-ip.js";
+import { refreshCookie } from "../auth/service.js";
 import {
   publishMutationWithActivity,
   recordActivity,
@@ -51,26 +53,46 @@ import {
  */
 const inviteAttempts = new Map<string, number[]>();
 const INVITE_LIMIT = 3;
+/** Per-sender ceiling across every board/recipient, same window. */
+const INVITE_SENDER_LIMIT = 30;
 const INVITE_WINDOW_MS = 60 * 60 * 1000;
+/** Generous board-size ceiling, enforced when an invite is accepted. */
+export const BOARD_MAX_MEMBERS = 200;
 
-function assertInviteRate(boardId: string, email: string): void {
+function assertInviteRate(
+  boardId: string,
+  email: string,
+  senderId: string,
+): void {
   const now = Date.now();
   if (inviteAttempts.size > 1000)
     for (const [key, stamps] of inviteAttempts)
       if (!stamps.some((stamp) => stamp > now - INVITE_WINDOW_MS))
         inviteAttempts.delete(key);
-  const key = `${boardId}:${email}`;
-  const recent = (inviteAttempts.get(key) ?? []).filter(
-    (stamp) => stamp > now - INVITE_WINDOW_MS,
-  );
-  if (recent.length >= INVITE_LIMIT)
+  const recentFor = (key: string) =>
+    (inviteAttempts.get(key) ?? []).filter(
+      (stamp) => stamp > now - INVITE_WINDOW_MS,
+    );
+  const recipientKey = `${boardId}:${email}`;
+  const senderKey = `sender:${senderId}`;
+  const recipientRecent = recentFor(recipientKey);
+  const senderRecent = recentFor(senderKey);
+  if (recipientRecent.length >= INVITE_LIMIT)
     throw new ApiError(
       429,
       "RATE_LIMITED",
       "Too many invitations to this email for this board; try again later",
     );
-  recent.push(now);
-  inviteAttempts.set(key, recent);
+  if (senderRecent.length >= INVITE_SENDER_LIMIT)
+    throw new ApiError(
+      429,
+      "RATE_LIMITED",
+      "Too many invitations sent; try again later",
+    );
+  recipientRecent.push(now);
+  senderRecent.push(now);
+  inviteAttempts.set(recipientKey, recipientRecent);
+  inviteAttempts.set(senderKey, senderRecent);
 }
 
 export function registerInviteRoutes(
@@ -82,7 +104,7 @@ export function registerInviteRoutes(
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
     await requireNotDemoAccount(userId(request));
-    if (isDemoEmail(parsed.email.toLowerCase()))
+    if (isReservedDemoDomainEmail(parsed.email.toLowerCase()))
       throw forbidden("The demo account cannot be invited to a board");
     await requireRole(
       userId(request),
@@ -93,7 +115,7 @@ export function registerInviteRoutes(
     const token = randomBytes(32).toString("base64url");
     const tokenHash = sha256(token);
     const email = parsed.email.toLowerCase();
-    assertInviteRate(boardId, email);
+    assertInviteRate(boardId, email, userId(request));
     // Built once, before the transaction, from operator configuration
     // (APP_PUBLIC_URL, else first WEB_ORIGIN) — never the Host header —
     // so the emailed link and the response link are identical.
@@ -180,7 +202,8 @@ export function registerInviteRoutes(
           // Specific ceiling for token redemption attempts.
           max: 30,
           timeWindow: "5 minutes",
-          keyGenerator: (request: FastifyRequest) => request.ip,
+          keyGenerator: (request: FastifyRequest) =>
+            requestClientIp(request, config),
         },
       },
     },
@@ -192,7 +215,7 @@ export function registerInviteRoutes(
       } catch {
         // Anonymous invitee is the normal first step, not a console 401.
         // With a refresh cookie, answer 401 so the client refreshes first.
-        if (!request.cookies.refresh_token)
+        if (!refreshCookie(request))
           return reply.send({ accepted: false, needsAuth: true });
         throw unauthorized("Authentication required");
       }
@@ -232,6 +255,16 @@ export function registerInviteRoutes(
             ),
           )
           .limit(1);
+        if (!existing) {
+          const [memberCount] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(memberships)
+            .where(eq(memberships.boardId, invite.boardId));
+          if ((memberCount?.count ?? 0) >= BOARD_MAX_MEMBERS)
+            throw conflict(
+              `This board already has ${BOARD_MAX_MEMBERS} members (the maximum).`,
+            );
+        }
         const rank = { viewer: 0, editor: 1, owner: 2 } as const;
         const role =
           existing &&

@@ -17,11 +17,13 @@ import {
   boardAutomations,
   boardLabels,
   boards,
+  cardButtons,
   cardLabels,
   cards,
   columns,
   memberships,
   users,
+  webhooks,
 } from "../../platform/db/schema.js";
 import { badRequest, notFound } from "../../platform/errors.js";
 import {
@@ -285,6 +287,91 @@ export async function disableAssignRulesForMember(
   return pending;
 }
 
+/**
+ * Creator-artifact cleanup for membership loss: automations,
+ * webhooks and card buttons must not keep acting for someone who
+ * left, was removed, was demoted to viewer, or handed ownership
+ * over. Webhooks exfiltrate board activity, so the outgoing
+ * owner's are switched off at transfer even though they stay on as
+ * editor; automations/card buttons only need editor, so they are
+ * switched off (automations) or removed (card buttons have no
+ * enabled flag) when their creator stops being editor/owner.
+ * Runs inside the caller's transaction; returns the automation
+ * pending mutations to sequence with the membership event.
+ */
+export async function disableDepartedCreatorArtifacts(
+  executor: Executor,
+  input: {
+    boardId: string;
+    actorId: string;
+    userId: string;
+    displayName: string;
+    webhooks: boolean;
+    automations: boolean;
+    cardButtons: boolean;
+  },
+): Promise<PendingMutation[]> {
+  if (input.webhooks)
+    await executor
+      .update(webhooks)
+      .set({ enabled: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(webhooks.boardId, input.boardId),
+          eq(webhooks.createdBy, input.userId),
+          eq(webhooks.enabled, true),
+        ),
+      );
+  if (input.cardButtons)
+    await executor
+      .delete(cardButtons)
+      .where(
+        and(
+          eq(cardButtons.boardId, input.boardId),
+          eq(cardButtons.createdBy, input.userId),
+        ),
+      );
+  if (!input.automations) return [];
+  const context = await loadBoardContext(executor, input.boardId);
+  context.members.set(input.userId, input.displayName);
+  const rules = await loadRules(executor, input.boardId);
+  const pending: PendingMutation[] = [];
+  for (const rule of rules) {
+    if (!rule.enabled || rule.createdBy !== input.userId) continue;
+    const reason =
+      "The person who created this rule is no longer an editor on the board.";
+    const [updated] = await executor
+      .update(boardAutomations)
+      .set({ enabled: false, disabledReason: reason, updatedAt: new Date() })
+      .where(eq(boardAutomations.id, rule.id))
+      .returning();
+    const disabled = updated ?? {
+      ...rule,
+      enabled: false,
+      disabledReason: reason,
+    };
+    pending.push({
+      event: {
+        type: "automation.updated",
+        automation: toAutomationRecord(disabled),
+      },
+      activity: {
+        boardId: input.boardId,
+        actorId: input.actorId,
+        entityType: "automation",
+        entityId: rule.id,
+        action: "automation.disabled",
+        metadata: {
+          ruleId: rule.id,
+          rule: describeAutomation(rule, namesOf(context)),
+          reason,
+        },
+      },
+    });
+  }
+  return pending;
+}
+
 export interface AutomationListResult {
   automations: AutomationRecord[];
   /** Events for rules this listing had to switch off (usually none). */
@@ -294,7 +381,16 @@ export interface AutomationListResult {
 export async function listAutomations(
   boardId: string,
   actorId: string,
+  options: { cleanup?: boolean } = {},
 ): Promise<AutomationListResult> {
+  // A read must not mutate or attribute activity: viewers listing
+  // rules get them exactly as stored. Broken-reference cleanup
+  // runs for editors/owners listing, and on every automation
+  // evaluation during a write.
+  if (!options.cleanup) {
+    const rules = await loadRules(db, boardId);
+    return { automations: rules.map(toAutomationRecord), events: [] };
+  }
   return db.transaction(async (tx) => {
     const context = await loadBoardContext(tx, boardId);
     const { rules, pending } = await disableBrokenRules(

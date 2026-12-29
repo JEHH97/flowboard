@@ -210,21 +210,25 @@ describe("template automations (phase 3f)", () => {
         trigger: { type: "checklist.completed" },
         conditions: { column: "In progress", label: null },
         action: { type: "move", column: "In review", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.completed" },
         conditions: { column: "QA", label: null },
         action: { type: "move", column: "Done", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.reopened" },
         conditions: { column: "In review", label: null },
         action: { type: "move", column: "In progress", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.reopened" },
         conditions: { column: "Done", label: null },
         action: { type: "move", column: "QA", position: "bottom" },
+        enabled: true,
       },
     ]);
   });

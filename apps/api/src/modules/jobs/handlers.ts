@@ -21,6 +21,8 @@ import { runAutomations } from "../automations/service.js";
 import { deliverWebhook } from "../webhooks/service.js";
 import type { RealtimeHub } from "../../platform/realtime/hub.js";
 import { purgeExpiredDemoSandboxes } from "../demo/service.js";
+import { isDemoEmail } from "../../platform/demo-account.js";
+import { sweepOrphanUploads } from "../../platform/attachments.js";
 
 export function jobHandlers(
   config: ApiConfig,
@@ -75,12 +77,16 @@ export function jobHandlers(
           .where(isNull(notifications.readAt))
           .groupBy(users.email, users.displayName)
           .limit(500);
-        for (const row of rows)
+        for (const row of rows) {
+          // Never mail a sandbox/showcase identity, even on an
+          // instance where demo mode was later switched off.
+          if (isDemoEmail(row.email)) continue;
           await sendMail(config, {
             to: row.email,
             subject: `Flowboard: ${row.count} unread notification${row.count === 1 ? "" : "s"}`,
             text: `Hi ${row.displayName},\n\nYou have ${row.count} unread Flowboard notification(s). Open Flowboard to review them.\n`,
           }).catch(() => undefined);
+        }
       }
       await enqueueJob(
         db,
@@ -184,6 +190,24 @@ export function jobHandlers(
       await db.execute(sql`
         delete from notifications where read_at is not null and read_at < now() - interval '90 days'
       `);
+      // Terminal job rows (webhook deliveries with board payloads,
+      // due-fired markers, recurring scans) do not accumulate
+      // forever: payloads are redacted at terminal state and the
+      // rows themselves are purged once old.
+      await db.execute(sql`
+        delete from jobs
+        where status in ('done','failed')
+          and updated_at < now() - interval '30 days'
+      `);
+      await db.execute(sql`
+        delete from jobs
+        where type = 'automations.due-fired'
+          and status in ('done','failed')
+          and updated_at < now() - interval '7 days'
+      `);
+      // Attachment files no row references (failed cleanups,
+      // crashed uploads), only once safely old.
+      await sweepOrphanUploads(config.uploadDir).catch(() => undefined);
       await enqueueJob(
         db,
         "retention.cleanup",

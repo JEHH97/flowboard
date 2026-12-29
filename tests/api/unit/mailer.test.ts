@@ -344,7 +344,10 @@ describe("job payload redaction", () => {
     expect(terminalJobPayload("mail.send", payload)).toEqual({
       redacted: true,
     });
-    expect(terminalJobPayload("webhook.deliver", payload)).toBe(payload);
+    expect(terminalJobPayload("webhook.deliver", payload)).toEqual({
+      redacted: true,
+    });
+    expect(terminalJobPayload("retention.cleanup", payload)).toBe(payload);
   });
 });
 

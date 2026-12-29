@@ -16,7 +16,7 @@ suite("user templates", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `tpl-${crypto.randomUUID()}@flowboard.dev`,
+        email: `tpl-${crypto.randomUUID()}@example.com`,
         password: "template-password",
         displayName: "Template User",
       },

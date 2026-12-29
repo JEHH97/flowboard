@@ -336,5 +336,6 @@ export const templateAutomationSchema = z.object({
     }),
     z.object({ type: z.literal("archive") }),
   ]),
+  enabled: z.boolean().default(true),
 });
 export type TemplateAutomation = z.infer<typeof templateAutomationSchema>;

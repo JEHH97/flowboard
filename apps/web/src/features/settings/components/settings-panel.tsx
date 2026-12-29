@@ -9,6 +9,7 @@ interface Token {
   id: string;
   name: string;
   scopes: string[];
+  expiresAt: string | null;
   revokedAt: string | null;
 }
 interface Hook {
@@ -120,7 +121,9 @@ export default function SettingsPanel({
               <KeyRound size={16} /> {t("API tokens")}
             </h3>
             <p className="mb-2 text-sm text-muted">
-              {t("Personal tokens for /api/v1. Shown once; revoke any time.")}
+              {t(
+                "Personal tokens for /api/v1. Shown once, expire after 90 days; revoke any time.",
+              )}
             </p>
             <div className="flex gap-2">
               <input
@@ -169,6 +172,9 @@ export default function SettingsPanel({
                     {token.name}{" "}
                     <span className="text-muted">
                       ({token.scopes.join(", ")})
+                      {token.expiresAt
+                        ? ` · ${t("expires")} ${token.expiresAt.slice(0, 10)}`
+                        : ""}
                       {token.revokedAt ? t(" · revoked") : ""}
                     </span>
                   </span>

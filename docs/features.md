@@ -96,20 +96,33 @@ Personal API tokens authenticate the public `/api/v1` REST API; an
 OpenAPI document lives at `/api/v1/openapi.json`. Tokens carry `read`
 and/or `write` scopes, are shown once and stored hashed, are capped
 at 10 active per user, are rate-limited per token, and accept an
-expiry of up to 365 days chosen at creation (a token created without
-one does not expire until revoked). Board membership still applies:
+expiry chosen at creation — 90 days by default, up to 365 — and a
+password change revokes every token. Tokens created before the
+default existed keep their stored expiry until revoked. Board membership still applies:
 a token sees only its owner's boards, at the owner's role.
 
 Board webhooks are managed by the board owner only, because a
-webhook sends board activity out. They POST signed
-(`x-flowboard-signature: sha256=…`, HMAC-SHA256) HTTPS payloads for
-activity events, with private-address SSRF blocking, delivery pinned
-to the validated DNS answer (no rebinding window), no redirect
-following, timeouts and job-queue retries;
-`WEBHOOKS_ENABLED=false` disables them per instance. The signing
-secret is shown once and stored in the database, where it must stay
-readable to sign deliveries — database or backup access therefore
-implies webhook-secret access.
+webhook sends board activity out. They POST signed HTTPS payloads
+for activity events, with private-address SSRF blocking (one
+generic "Webhook URL is not allowed" answer, so the endpoint is
+not a DNS oracle), delivery pinned to the validated DNS answer
+(no rebinding window), no redirect following, timeouts and
+job-queue retries; `WEBHOOKS_ENABLED=false` disables them per
+instance. Leaving a board, being removed, or handing ownership
+over disables the departing person's webhooks, and automations
+and card buttons stop with their creator's editor role.
+
+Receivers verify a delivery from three headers:
+`x-flowboard-timestamp` (Unix seconds), `x-flowboard-delivery`
+(a unique id — deduplicate retries on it) and
+`x-flowboard-signature: sha256=…`, the HMAC-SHA256 of
+`<timestamp>.<raw body>` under the webhook secret. Reject
+timestamps more than five minutes from your clock. (Deliveries
+used to sign the body alone; receivers must move to the
+timestamped form.) The signing secret is shown once and stored
+in the database, where it must stay readable to sign deliveries
+— database or backup access therefore implies webhook-secret
+access.
 Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and `SMTP_CA_FILE`
 for a relay chaining to a private CA) sends invitation
 mail and a daily unread-notification digest through the job queue;

@@ -69,7 +69,7 @@ suite("card checklists (phase 3c)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `checklists-${crypto.randomUUID()}@flowboard.dev`,
+        email: `checklists-${crypto.randomUUID()}@example.com`,
         password: "checklist-password-123",
         displayName,
       },

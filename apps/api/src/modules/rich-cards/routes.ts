@@ -35,6 +35,7 @@ import {
 import {
   authenticate,
   parseBody,
+  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -412,8 +413,27 @@ export function registerRichCardRoutes(
         "Invalid dependency",
       );
       const result = await db.transaction(async (tx) => {
+        // Serialise dependency writes per board so two concurrent
+        // inserts cannot each pass the cycle check and close a
+        // loop together.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`dependencies:${boardId}`}))`,
+        );
         const card = await requireCard(tx, boardId, cardId);
         const blocker = await requireCard(tx, boardId, parsed.dependsOnCardId);
+        const [depCount] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(cardDependencies)
+          .where(
+            and(
+              eq(cardDependencies.boardId, boardId),
+              eq(cardDependencies.cardId, cardId),
+            ),
+          );
+        if ((depCount?.count ?? 0) >= 50)
+          throw badRequest(
+            "A card can depend on at most 50 other cards (the maximum).",
+          );
         const edges = await tx
           .select({
             cardId: cardDependencies.cardId,
@@ -625,6 +645,9 @@ export function registerRichCardRoutes(
           "ATTACHMENTS_DISABLED",
           "File attachments are disabled on this instance",
         );
+      // Even with demo mode off, a leftover sandbox/showcase
+      // session never uploads files.
+      await requireNotDemoAccount(actor);
       const body = request.body;
       if (!Buffer.isBuffer(body) || body.length === 0)
         throw badRequest("Upload a file as the request body");
@@ -760,6 +783,9 @@ export function registerRichCardRoutes(
         `attachment; filename*=UTF-8''${encodeURIComponent(row.fileName)}`,
       );
       reply.header("x-content-type-options", "nosniff");
+      // User-uploaded bytes must never execute in this origin,
+      // even if a browser sniffs or renders them inline.
+      reply.header("content-security-policy", "default-src 'none'; sandbox");
       return reply.send(createReadStream(target));
     },
   );

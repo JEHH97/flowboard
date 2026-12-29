@@ -24,7 +24,10 @@ import {
   workspaces,
 } from "../../platform/db/schema.js";
 import { ApiError, badRequest } from "../../platform/errors.js";
-import { DEMO_SANDBOX_MAX_BOARDS } from "../../platform/demo-account.js";
+import {
+  DEMO_SANDBOX_MAX_BOARDS,
+  DEMO_SANDBOX_MAX_CARDS,
+} from "../../platform/demo-account.js";
 import { recordActivity } from "../activity/service.js";
 import type { CardWithLabels, ColumnRow } from "../cards/service.js";
 import { allocateBoardSeq } from "../../platform/realtime/hub.js";
@@ -271,7 +274,7 @@ export async function applyBoardTemplate(
   template: BoardTemplate,
   includeSampleCards: boolean,
   createdBy: string | null = null,
-): Promise<void> {
+): Promise<{ cardIds: string[] }> {
   const insertedColumns = await executor
     .insert(columns)
     .values(
@@ -351,14 +354,26 @@ export async function applyBoardTemplate(
                   type: "add_label" as const,
                   labelId: resolveLabel(rule.action.label),
                 }
-              : { type: "archive" as const },
-        enabled: true,
+              : rule.action.type === "archive"
+                ? { type: "archive" as const }
+                : (() => {
+                    // Never map an unknown action to archive: an
+                    // unrecognised rule is a hard error here (the
+                    // import path drops it before this point).
+                    throw new Error(
+                      `Unknown template automation action: ${String(
+                        (rule.action as { type?: unknown }).type,
+                      )}`,
+                    );
+                  })(),
+        enabled: rule.enabled ?? true,
         position: (index + 1) * 1024,
         createdBy,
       })),
     );
   }
-  if (!includeSampleCards || template.sampleCards.length === 0) return;
+  if (!includeSampleCards || template.sampleCards.length === 0)
+    return { cardIds: [] };
   // Per-column counters keep sample order exact within each column.
   const nextOrderByColumn = new Map<string, number>();
   const cardValues = template.sampleCards.map((card) => {
@@ -482,6 +497,10 @@ export async function applyBoardTemplate(
       .insert(cardDependencies)
       .values(depValues)
       .onConflictDoNothing();
+  // Ids aligned with template.sampleCards, so import restoration
+  // pairs comments/dates/links by identity, never by position in a
+  // paginated snapshot.
+  return { cardIds: insertedCards.map((card) => card.id) };
 }
 
 /**
@@ -530,6 +549,14 @@ export async function createBoardForUser(
   userId: string,
   input: CreateBoard & { templateOverride?: BoardTemplate },
 ) {
+  const { board } = await createBoardForUserWithCardIds(userId, input);
+  return board;
+}
+
+export async function createBoardForUserWithCardIds(
+  userId: string,
+  input: CreateBoard & { templateOverride?: BoardTemplate },
+) {
   // Resolve the template before opening the transaction: an unknown id
   // is one consistent 400 and never leaves a half-seeded board behind.
   const template =
@@ -573,6 +600,30 @@ export async function createBoardForUser(
           "DEMO_SANDBOX_LIMIT",
           `Demo sandboxes hold at most ${DEMO_SANDBOX_MAX_BOARDS} boards. Delete one or sign in again for a fresh demo.`,
         );
+      // The 500-card sandbox cap applies to every creation path —
+      // blank/template boards, user templates and imports alike —
+      // counting what the sandbox already holds plus what this
+      // board would seed.
+      const incomingCards =
+        template && includeSampleCards ? template.sampleCards.length : 0;
+      if (incomingCards > 0) {
+        const [existingCards] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(cards)
+          .innerJoin(columns, eq(columns.id, cards.columnId))
+          .innerJoin(boards, eq(boards.id, columns.boardId))
+          .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+          .where(eq(workspaces.ownerId, userId));
+        if (
+          (existingCards?.count ?? 0) + incomingCards >
+          DEMO_SANDBOX_MAX_CARDS
+        )
+          throw new ApiError(
+            403,
+            "DEMO_SANDBOX_LIMIT",
+            `Demo sandboxes hold at most ${DEMO_SANDBOX_MAX_CARDS} cards. Delete some or sign in again for a fresh demo.`,
+          );
+      }
     }
     if ((recent?.count ?? 0) >= BOARD_CREATE_RATE_LIMIT)
       throw new ApiError(
@@ -602,14 +653,15 @@ export async function createBoardForUser(
       .values({ userId, boardId: board.id, role: "owner" });
     // Board, membership, template seed and history commit together or
     // not at all: a failure mid-seed leaves no board behind.
-    if (template)
-      await applyBoardTemplate(
-        tx,
-        board.id,
-        template,
-        includeSampleCards,
-        userId,
-      );
+    const applied = template
+      ? await applyBoardTemplate(
+          tx,
+          board.id,
+          template,
+          includeSampleCards,
+          userId,
+        )
+      : { cardIds: [] as string[] };
     await recordBoardCreated(tx, {
       boardId: board.id,
       actorId: userId,
@@ -618,6 +670,9 @@ export async function createBoardForUser(
       includeSampleCards,
     });
     // The creation entry took seq 1; report the board as stored.
-    return { ...board, realtimeSeq: 1 };
+    return {
+      board: { ...board, realtimeSeq: 1 },
+      cardIds: applied.cardIds,
+    };
   });
 }

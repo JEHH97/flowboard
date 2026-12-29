@@ -14,6 +14,7 @@ import {
 import { publishFinalizedMutations } from "../activity/service.js";
 import {
   createChecklistItem,
+  createChecklistItemsBulk,
   deleteChecklistItem,
   getChecklist,
   moveChecklistItem,
@@ -96,11 +97,13 @@ export function registerChecklistRoutes(
       );
       const actor = userId(request);
       await requireRole(actor, boardId, "update");
-      let result: ChecklistMutationResult | null = null;
-      for (const title of parsed.items) {
-        result = await createChecklistItem(boardId, cardId, actor, { title });
-        await publish(boardId, actor, result);
-      }
+      const result = await createChecklistItemsBulk(
+        boardId,
+        cardId,
+        actor,
+        parsed.items,
+      );
+      await publish(boardId, actor, result);
       return reply.code(201).send({
         ...result?.state,
         item: result?.item,

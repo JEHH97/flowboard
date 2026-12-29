@@ -6,6 +6,9 @@ import {
   updateColumnSchema,
 } from "@flowboard/shared";
 import { db } from "../../platform/db/index.js";
+import type { ApiConfig } from "../../platform/config.js";
+import { removeStoredAttachmentFiles } from "../../platform/attachments.js";
+import { badRequest } from "../../platform/errors.js";
 import { boards, columns } from "../../platform/db/schema.js";
 import {
   archivedColumnConflict,
@@ -31,6 +34,7 @@ import {
 
 export function registerColumnRoutes(
   app: FastifyInstance,
+  config: ApiConfig,
   realtime: RealtimeHub,
 ) {
   app.post("/boards/:boardId/columns", authenticate, async (request, reply) => {
@@ -49,6 +53,14 @@ export function registerColumnRoutes(
         .where(eq(boards.id, boardId))
         .limit(1)
         .for("update");
+      const [countRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(columns)
+        .where(eq(columns.boardId, boardId));
+      if ((countRow?.count ?? 0) >= 100)
+        throw badRequest(
+          "This board already has 100 columns (the maximum). Delete one before adding more.",
+        );
       const [created] = await tx
         .insert(columns)
         .values({
@@ -201,10 +213,15 @@ export function registerColumnRoutes(
       };
       const actor = userId(request);
       await requireRole(actor, boardId, "delete");
-      const { seq, activity } = await deleteColumnPermanently(
+      const { seq, activity, storageKeys } = await deleteColumnPermanently(
         boardId,
         columnId,
         actor,
+      );
+      await removeStoredAttachmentFiles(
+        config.uploadDir,
+        storageKeys,
+        request.log,
       );
       await publishMutationWithActivity(
         realtime,

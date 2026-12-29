@@ -388,6 +388,62 @@ export async function createChecklistItem(
   });
 }
 
+/**
+ * Bulk create is all-or-nothing: the whole batch is validated
+ * against the per-card cap inside one transaction, so a paste
+ * that would overflow the checklist inserts nothing instead of
+ * landing partially and then failing.
+ */
+export async function createChecklistItemsBulk(
+  boardId: string,
+  cardId: string,
+  actorId: string,
+  titles: string[],
+): Promise<ChecklistMutationResult> {
+  return db.transaction(async (tx) => {
+    await requireUpdateRole(tx, actorId, boardId);
+    const card = await lockCard(tx, boardId, cardId);
+    const beforeItems = await listItems(tx, cardId);
+    if (beforeItems.length + titles.length > CHECKLIST_MAX_ITEMS)
+      throw badRequest(
+        `This checklist is full (${CHECKLIST_MAX_ITEMS} items max)`,
+      );
+    const groups = await listGroups(tx, cardId);
+    let checklistId = groups[0]?.id ?? null;
+    if (!checklistId) {
+      const [group] = await tx
+        .insert(checklists)
+        .values({ cardId, boardId, title: "Checklist", position: 1024 })
+        .returning({ id: checklists.id });
+      checklistId = group?.id ?? null;
+    }
+    const [countRow] = await tx
+      .select({ max: sql<number | null>`max(${checklistItems.order})` })
+      .from(checklistItems)
+      .where(eq(checklistItems.cardId, cardId));
+    let order = countRow?.max ?? 0;
+    let lastId = "";
+    for (const title of titles) {
+      order += 1024;
+      const [row] = await tx
+        .insert(checklistItems)
+        .values({ cardId, boardId, checklistId, title, order })
+        .returning({ id: checklistItems.id });
+      if (!row) throw new Error("Could not create checklist item");
+      lastId = row.id;
+    }
+    return finishMutation(tx, {
+      boardId,
+      card,
+      actorId,
+      itemId: lastId,
+      itemTitle: titles[titles.length - 1] ?? "",
+      action: "checklist.created",
+      beforeItems,
+    });
+  });
+}
+
 export async function updateChecklistItem(
   boardId: string,
   cardId: string,

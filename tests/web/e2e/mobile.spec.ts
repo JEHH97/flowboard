@@ -398,7 +398,7 @@ test("New board is visible in the mobile topbar and creates a board", async ({
   await page.goto("/");
   await page.getByRole("tab", { name: "Create account" }).tap();
   await page.getByLabel("Your name").fill("Mobile Tester");
-  await page.getByLabel("Email").fill(`e2e-mobile-${stamp}@flowboard.dev`);
+  await page.getByLabel("Email").fill(`e2e-mobile-${stamp}@example.com`);
   await page.getByLabel("Password").fill("mobile-e2e-password");
   await page.getByRole("button", { name: /Create my workspace/ }).tap();
   await expect(

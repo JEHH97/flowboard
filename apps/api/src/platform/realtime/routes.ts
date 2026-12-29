@@ -23,6 +23,7 @@ export function registerLiveRoutes(
       boardId: string;
       kind: string;
       jti: string;
+      sid?: string;
       exp?: number;
     };
     try {
@@ -34,6 +35,7 @@ export function registerLiveRoutes(
       claims.kind !== "socket" ||
       claims.boardId !== boardId ||
       !claims.jti ||
+      !claims.sid ||
       !claims.exp
     )
       return socket.close();
@@ -73,6 +75,7 @@ export function registerLiveRoutes(
         userId: user,
         displayName: account.displayName,
         socket: socket as Socket,
+        sessionId: claims.sid,
       });
       joined.connection = connection;
       if (joined.closed) {

@@ -78,7 +78,9 @@ floating tag.
       `REFRESH_TOKEN_SECRET` are different, each at least 32 chars of
       real randomness (`openssl rand -hex 32`), `POSTGRES_PASSWORD`
       is its own value, `DEMO_PASSWORD` is the intended public demo
-      password, `WEB_ORIGIN`/`WS_PUBLIC_URL` match the public domains,
+      password, `WEB_ORIGIN` matches the public domain and `WS_PUBLIC_URL` is
+      empty (same-origin realtime) unless the API is deliberately
+      published on its own host,
       `TRUST_PROXY=true` only behind the trusted reverse proxy. The
       API refuses to start on placeholder secrets — that is a feature.
 - [ ] **Pin and pull the exact tag:**

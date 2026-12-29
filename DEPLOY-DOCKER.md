@@ -80,31 +80,31 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 
 `deploy/.env.example` lists all supported settings:
 
-| Variable                                            | Purpose                                                                                                                                                  |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v2.1.0`.                                                                                                          |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL account and database; database data persists in a named volume.                                                                               |
-| `JWT_SECRET`, `REFRESH_TOKEN_SECRET`                | Independent API signing keys.                                                                                                                            |
-| `WEB_ORIGIN`                                        | Exact public web origin including scheme, with no trailing slash; used for CORS and WebSocket origin checks.                                             |
-| `API_ORIGIN`                                        | Container-internal API address used by the web server-side `/api/*` proxy; normally `http://api:4000`.                                                   |
-| `WS_PUBLIC_URL`                                     | Public API origin reachable by browsers for WebSockets, e.g. `https://api.example.com`; the browser upgrades HTTPS to WSS automatically.                 |
-| `DEMO_PASSWORD`                                     | Seeded demo account password.                                                                                                                            |
-| `RUN_SEED`                                          | `true` (default) runs the demo seed; set `false` to disable it.                                                                                          |
-| `REDIS_URL`                                         | Optional multi-instance realtime. Empty (default) = in-memory, correct for one API instance. Set `redis://redis:6379` with the `redis` profile to scale. |
-| `REDIS_REQUIRED`                                    | `true` fails startup/readiness without Redis; default `false` degrades to in-memory with a loud log.                                                     |
-| `BIND_ADDRESS`                                      | Host address for web and API ports; defaults to loopback `127.0.0.1` so the reverse proxy can publish them.                                              |
-| `TRUST_PROXY`                                       | `true` only behind a trusted reverse proxy, so rate limiting keys on the real client IP. Default `false`.                                                |
-| `LOG_LEVEL`                                         | API log verbosity (`trace`…`fatal`); default `info`. Container logs rotate at 10 MB × 3 files.                                                           |
-| `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                                               |
-| `FLOWBOARD_ENABLE_HSTS`                             | `true` on the web service sends HSTS. Enable only once the public origin is HTTPS for good; never on a plain-HTTP stack. Default off.                    |
-| `APP_PUBLIC_URL`                                    | Optional canonical public origin for links sent by email; falls back to the first `WEB_ORIGIN` entry.                                                    |
-| `ATTACHMENTS_ENABLED`                               | `false` disables file uploads. Default `true`, but uploads are also disabled while `RUN_SEED=true`.                                                      |
-| `ATTACHMENT_MAX_BYTES`                              | Per-file upload limit; default 10485760 (10 MB).                                                                                                         |
-| `ATTACHMENT_QUOTA_BYTES_PER_BOARD`                  | Per-board attachment quota; default 104857600 (100 MB).                                                                                                  |
-| `WEBHOOKS_ENABLED`                                  | `false` disables board webhooks instance-wide. Default `true`.                                                                                           |
-| `METRICS_ENABLED`                                   | `true` exposes Prometheus `/metrics` on the API. Default `false`; there is no outbound telemetry.                                                        |
-| `RATE_LIMIT_MAX`                                    | Global per-IP request ceiling per minute; default `600`. Counters are in memory, per API instance.                                                       |
-| `SMTP_URL`, `MAIL_FROM`, `SMTP_CA_FILE`             | Optional outbound mail for invitations and the notification digest. Empty `SMTP_URL` = no email; credentials only travel over TLS.                       |
+| Variable                                            | Purpose                                                                                                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLOWBOARD_VERSION`                                 | Shared API/web image tag; defaults to `v2.1.0`.                                                                                                                      |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL account and database; database data persists in a named volume.                                                                                           |
+| `JWT_SECRET`, `REFRESH_TOKEN_SECRET`                | Independent API signing keys.                                                                                                                                        |
+| `WEB_ORIGIN`                                        | Exact public web origin including scheme, with no trailing slash; used for CORS and WebSocket origin checks.                                                         |
+| `API_ORIGIN`                                        | Container-internal API address used by the web server-side `/api/*` proxy; normally `http://api:4000`.                                                               |
+| `WS_PUBLIC_URL`                                     | Optional. Empty (default) = same-origin realtime through the web tier. Set only when the API is deliberately published on its own public host.                       |
+| `DEMO_PASSWORD`                                     | Seeded demo account password.                                                                                                                                        |
+| `RUN_SEED`                                          | `true` (default) runs the demo seed; set `false` to disable it.                                                                                                      |
+| `REDIS_URL`                                         | Optional multi-instance realtime. Empty (default) = in-memory, correct for one API instance. Set `redis://redis:6379` with the `redis` profile to scale.             |
+| `REDIS_REQUIRED`                                    | `true` fails startup/readiness without Redis; default `false` degrades to in-memory with a loud log.                                                                 |
+| `BIND_ADDRESS`                                      | Host address for web and API ports; defaults to loopback `127.0.0.1` so the reverse proxy can publish them.                                                          |
+| `TRUST_PROXY`                                       | `true` only behind a trusted reverse proxy that appends `X-Forwarded-For`; the web tier then vouches the real client IP to the API for rate limits. Default `false`. |
+| `LOG_LEVEL`                                         | API log verbosity (`trace`…`fatal`); default `info`. Container logs rotate at 10 MB × 3 files.                                                                       |
+| `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                                                           |
+| `FLOWBOARD_ENABLE_HSTS`                             | `true` on the web service sends HSTS. Enable only once the public origin is HTTPS for good; never on a plain-HTTP stack. Default off.                                |
+| `APP_PUBLIC_URL`                                    | Optional canonical public origin for links sent by email; falls back to the first `WEB_ORIGIN` entry.                                                                |
+| `ATTACHMENTS_ENABLED`                               | `false` disables file uploads. Default `true`, but uploads are also disabled while `RUN_SEED=true`.                                                                  |
+| `ATTACHMENT_MAX_BYTES`                              | Per-file upload limit; default 10485760 (10 MB).                                                                                                                     |
+| `ATTACHMENT_QUOTA_BYTES_PER_BOARD`                  | Per-board attachment quota; default 104857600 (100 MB).                                                                                                              |
+| `WEBHOOKS_ENABLED`                                  | `false` disables board webhooks instance-wide. Default `true`.                                                                                                       |
+| `METRICS_ENABLED`                                   | `true` exposes Prometheus `/metrics` on the API. Default `false`; there is no outbound telemetry.                                                                    |
+| `RATE_LIMIT_MAX`                                    | Global per-IP request ceiling per minute; default `600`. Counters are in memory, per API instance.                                                                   |
+| `SMTP_URL`, `MAIL_FROM`, `SMTP_CA_FILE`             | Optional outbound mail for invitations and the notification digest. Empty `SMTP_URL` = no email; credentials only travel over TLS.                                   |
 
 `DATABASE_URL` is composed for the API from the `POSTGRES_*` settings. It is not
 necessary to configure it separately. The `web` image reads `API_ORIGIN` and
@@ -116,25 +116,25 @@ must be the internal Compose service address, not the public browser URL.
 The Compose stack publishes only the web and API ports on `127.0.0.1` by
 default; PostgreSQL is private on the internal `flowboard` network and has no
 published port. Web and API also join a private bridge for host-port forwarding.
-Put a TLS reverse proxy in front of the web and API
-containers. Configure `WEB_ORIGIN` to the exact browser origin, such as
-`https://flowboard.example.com`, and set `WS_PUBLIC_URL` to the externally
-reachable API origin. The API requires the WebSocket `Origin` to match
-`WEB_ORIGIN` exactly. REST calls and auth cookies travel through the web
-container's same-origin `/api/*` proxy, so the browser's auth cookies remain
-first-party. The API port is bound to loopback for the WebSocket connection, so
-only a local reverse proxy can reach it by default. Set `BIND_ADDRESS` only if a
-different host binding is deliberately required.
+Put a TLS reverse proxy in front of the web container only.
+Configure `WEB_ORIGIN` to the exact browser origin, such as
+`https://flowboard.example.com`, and leave `WS_PUBLIC_URL` empty:
+realtime upgrades travel same-origin through the web tier, so the
+API needs no public host of its own. The API requires the
+WebSocket `Origin` to match `WEB_ORIGIN` exactly. REST calls and
+auth cookies travel through the web container's same-origin
+`/api/*` proxy, so the browser's auth cookies remain first-party.
+The API port is bound to loopback, so only a local reverse proxy
+can reach it by default. Set `BIND_ADDRESS` only if a different
+host binding is deliberately required, and never publish the API
+port to untrusted networks: the API trusts client-IP headers
+from private/loopback peers (the web tier) by design.
 
-Example Caddy configuration when both services are reachable on localhost:
+Example Caddy configuration:
 
 ```caddyfile
 flowboard.example.com {
     reverse_proxy 127.0.0.1:3000
-}
-
-api.example.com {
-    reverse_proxy 127.0.0.1:4000
 }
 ```
 
@@ -142,15 +142,18 @@ Terminate TLS at the proxy and keep the Compose ports on loopback:
 browsers only ever talk HTTPS/WSS to the proxy, auth cookies stay
 `Secure` and first-party through the web container's `/api/*` proxy,
 and `TRUST_PROXY=true` is set only when that proxy is trusted to
-report the real client IP. Once HTTPS is permanent, set
+append the real client IP to `X-Forwarded-For` (the web tier
+reads only the entry the proxy appended and vouches it to the
+API; client-supplied forwarding headers are overwritten). Once HTTPS is permanent, set
 `FLOWBOARD_ENABLE_HSTS=true` so the web app also sends HSTS.
 
-Caddy automatically handles WebSocket upgrades. With nginx, route the API host
-to port 4000 and forward the upgrade headers, for example:
+Caddy automatically handles WebSocket upgrades. With nginx, route
+the web host to port 3000 and forward the upgrade headers, for
+example:
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:4000;
+    proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
@@ -216,15 +219,15 @@ Check the running services and endpoints:
 ```sh
 docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml ps
 curl -fsS https://flowboard.example.com/api/health
-curl -fsS https://api.example.com/health
 curl -fsS https://flowboard.example.com/api/runtime-config
 ```
 
-The runtime-config response contains only the public WebSocket API address, not
+The runtime-config response contains only the optional public
+WebSocket API address (empty for same-origin realtime), not
 credentials. Sign in with the configured demo account, load the seeded board,
 and confirm that the live indicator connects. A successful `/api/health`
-request verifies the same-origin API proxy and the API health request verifies
-the API service itself.
+request verifies the same-origin API proxy and the API behind
+it.
 
 ## Backup, upgrade, and rollback
 

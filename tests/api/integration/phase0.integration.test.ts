@@ -98,7 +98,7 @@ suite("Phase 0 backend stabilization", () => {
 
   it("orders cards and columns on the server with optimistic concurrency", async () => {
     const { cookie } = await register(
-      `order-${crypto.randomUUID()}@flowboard.dev`,
+      `order-${crypto.randomUUID()}@example.com`,
     );
     const boardId = await setupBoard(cookie);
     const first = await createColumn(cookie, boardId, "First");
@@ -160,7 +160,7 @@ suite("Phase 0 backend stabilization", () => {
 
   it("rebalances when the fractional gap is exhausted", async () => {
     const { cookie } = await register(
-      `rebalance-${crypto.randomUUID()}@flowboard.dev`,
+      `rebalance-${crypto.randomUUID()}@example.com`,
     );
     const boardId = await setupBoard(cookie);
     const column = await createColumn(cookie, boardId, "Tight");
@@ -193,7 +193,7 @@ suite("Phase 0 backend stabilization", () => {
 
   it("stores labels through the card_labels join table", async () => {
     const { cookie } = await register(
-      `labels-${crypto.randomUUID()}@flowboard.dev`,
+      `labels-${crypto.randomUUID()}@example.com`,
     );
     const boardId = await setupBoard(cookie);
     const column = await createColumn(cookie, boardId, "Labeled");
@@ -228,7 +228,7 @@ suite("Phase 0 backend stabilization", () => {
 
   it("rotates a refresh token exactly once under concurrency", async () => {
     const { cookie } = await register(
-      `refresh-${crypto.randomUUID()}@flowboard.dev`,
+      `refresh-${crypto.randomUUID()}@example.com`,
     );
     const refresh = cookie
       .split("; ")
@@ -252,9 +252,9 @@ suite("Phase 0 backend stabilization", () => {
   }, 30000);
 
   it("accepts an invitation exactly once under concurrency", async () => {
-    const owner = await register(`owner-${crypto.randomUUID()}@flowboard.dev`);
+    const owner = await register(`owner-${crypto.randomUUID()}@example.com`);
     const boardId = await setupBoard(owner.cookie);
-    const guestEmail = `guest-${crypto.randomUUID()}@flowboard.dev`;
+    const guestEmail = `guest-${crypto.randomUUID()}@example.com`;
     const invitation = await app.inject({
       method: "POST",
       url: `/boards/${boardId}/invites`,
@@ -284,7 +284,7 @@ suite("Phase 0 backend stabilization", () => {
   }, 30000);
 
   it("rejects duplicate registration without partial data", async () => {
-    const email = `dupe-${crypto.randomUUID()}@flowboard.dev`;
+    const email = `dupe-${crypto.randomUUID()}@example.com`;
     await register(email);
     const again = await app.inject({
       method: "POST",
@@ -297,7 +297,7 @@ suite("Phase 0 backend stabilization", () => {
 
   it("rejects cross-site cookie mutations and reports health/readiness", async () => {
     const { cookie } = await register(
-      `csrf-${crypto.randomUUID()}@flowboard.dev`,
+      `csrf-${crypto.randomUUID()}@example.com`,
     );
     const evil = await app.inject({
       method: "POST",

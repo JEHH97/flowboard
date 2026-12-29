@@ -57,7 +57,7 @@ function cookieHeader(headers: Record<string, unknown>): string {
 }
 
 async function register(app: FastifyInstance, displayName: string) {
-  const email = `realtime-${crypto.randomUUID()}@flowboard.dev`;
+  const email = `realtime-${crypto.randomUUID()}@example.com`;
   const response = await app.inject({
     method: "POST",
     url: "/auth/register",
@@ -351,5 +351,30 @@ redisSuite("realtime with Redis (two instances)", () => {
     expect(
       await survivor.hub.presenceSnapshot(boardIdForPresence),
     ).toHaveLength(0);
+  }, 30000);
+
+  it("closes live sockets when the auth session is revoked", async () => {
+    const instance = await startInstance(undefined, { heartbeatMs: 100 });
+    const owner = await register(instance.app, "Revoked Owner");
+    const boardId = await createBoard(instance.app, owner.cookie);
+    const ticket = await liveTicket(instance.app, owner.cookie, boardId);
+    const live = connect(instance.port, boardId, ticket);
+    await live.waitFor((message) => message.type === "sync.hello");
+    const logout = await instance.app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: owner.cookie },
+      payload: {},
+    });
+    expect(logout.statusCode).toBe(200);
+    await Promise.race([
+      live.closed,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error("socket survived session revocation")),
+          5000,
+        ),
+      ),
+    ]);
   }, 30000);
 });

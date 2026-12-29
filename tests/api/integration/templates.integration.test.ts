@@ -68,7 +68,7 @@ suite("board templates (phase 3e)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `templates-${crypto.randomUUID()}@flowboard.dev`,
+        email: `templates-${crypto.randomUUID()}@example.com`,
         password: "template-password-1",
         displayName,
       },

@@ -18,7 +18,7 @@ suite("collaboration: notifications, my tasks, WIP, ownership", () => {
       .join("; ");
   }
   async function register(name: string) {
-    const email = `collab-${crypto.randomUUID()}@flowboard.dev`;
+    const email = `collab-${crypto.randomUUID()}@example.com`;
     const response = await app.inject({
       method: "POST",
       url: "/auth/register",

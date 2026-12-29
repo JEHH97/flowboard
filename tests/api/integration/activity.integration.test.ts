@@ -41,7 +41,7 @@ suite("board activity (phase 3a)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `activity-${crypto.randomUUID()}@flowboard.dev`,
+        email: `activity-${crypto.randomUUID()}@example.com`,
         password: "activity-test-password",
         displayName,
       },

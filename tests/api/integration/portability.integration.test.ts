@@ -20,7 +20,7 @@ suite("portability", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `port-${crypto.randomUUID()}@flowboard.dev`,
+        email: `port-${crypto.randomUUID()}@example.com`,
         password: "portability-password",
         displayName: "Port User",
       },

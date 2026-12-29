@@ -36,8 +36,10 @@ export function registerAutomationRoutes(
   app.get("/boards/:boardId/automations", authenticate, async (request) => {
     const { boardId } = request.params as AutomationParams;
     const actor = userId(request);
-    await requireRole(actor, boardId, "read");
-    const { automations, events } = await listAutomations(boardId, actor);
+    const role = await requireRole(actor, boardId, "read");
+    const { automations, events } = await listAutomations(boardId, actor, {
+      cleanup: role === "owner" || role === "editor",
+    });
     // Listing can switch off rules whose references died; announce
     // that like any other mutation so open panels stay exact.
     await publishFinalizedMutations(realtime, boardId, actor, events);

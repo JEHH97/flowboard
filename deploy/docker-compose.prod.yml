@@ -150,7 +150,13 @@ services:
     environment:
       NODE_ENV: production
       API_ORIGIN: ${API_ORIGIN:-http://api:4000}
-      WS_PUBLIC_URL: ${WS_PUBLIC_URL:?Set WS_PUBLIC_URL in deploy/.env}
+      # Empty (default): same-origin realtime through the web tier.
+      # Set only when the API is deliberately on another public origin.
+      WS_PUBLIC_URL: ${WS_PUBLIC_URL:-}
+      # Same trusted-proxy switch as the API: set true only when a
+      # reverse proxy you control fronts the web tier, so the real
+      # client IP it appends is used for rate limiting.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       # Opt-in HSTS for HTTPS deployments (see DEPLOY-DOCKER.md).
       FLOWBOARD_ENABLE_HSTS: ${FLOWBOARD_ENABLE_HSTS:-false}
       PORT: 3000

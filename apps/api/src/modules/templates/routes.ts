@@ -30,9 +30,12 @@ import {
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
+import { isDemoEmail } from "../../platform/demo-account.js";
+import { users } from "../../platform/db/schema.js";
 import { createBoardForUser } from "../boards/service.js";
 
 const MAX_TEMPLATES_PER_USER = 200;
+const MAX_TEMPLATES_PER_DEMO = 20;
 
 /**
  * Insert with the per-user cap enforced inside the transaction
@@ -51,9 +54,19 @@ async function insertTemplateCapped(
       .select({ count: sql<number>`count(*)::int` })
       .from(userTemplates)
       .where(eq(userTemplates.ownerId, user));
-    if ((countRow?.count ?? 0) >= MAX_TEMPLATES_PER_USER)
+    const [account] = await tx
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, user))
+      .limit(1);
+    // Sandbox templates are content and stay allowed, but capped
+    // far below a real account: payloads can be 1 MB each.
+    const cap = isDemoEmail(account?.email)
+      ? MAX_TEMPLATES_PER_DEMO
+      : MAX_TEMPLATES_PER_USER;
+    if ((countRow?.count ?? 0) >= cap)
       throw conflict(
-        `You already have ${MAX_TEMPLATES_PER_USER} templates (the maximum). Delete one before creating more.`,
+        `You already have ${cap} templates (the maximum). Delete one before creating more.`,
       );
     const [row] = await tx.insert(userTemplates).values(values).returning();
     if (!row) throw new Error("Could not create template");
@@ -105,7 +118,31 @@ export function registerTemplateRoutes(app: FastifyInstance) {
       )
       .orderBy(desc(userTemplates.updatedAt))
       .limit(MAX_TEMPLATES_PER_USER);
-    return { items: rows };
+    // Board payloads can be ~1 MB each; the list only needs the
+    // summary. Card/checklist payloads are small and the panel
+    // applies them directly, so they stay. The full board payload
+    // is available from the export endpoint.
+    return {
+      items: rows.map((row) => {
+        if (row.kind !== "board") return row;
+        const payload = row.payload as {
+          board?: { columns?: unknown[]; sampleCards?: unknown[] };
+        };
+        return {
+          ...row,
+          payload: {
+            format: "flowboard-template/v1",
+            kind: "board",
+            name: row.name,
+            description: row.description,
+            board: {
+              columns: payload.board?.columns ?? [],
+              sampleCardCount: payload.board?.sampleCards?.length ?? 0,
+            },
+          },
+        };
+      }),
+    };
   });
 
   app.post("/templates", authenticate, async (request, reply) => {
@@ -326,28 +363,38 @@ export function registerTemplateRoutes(app: FastifyInstance) {
           },
         ];
       });
-      const payload = userTemplatePayloadSchema.parse({
-        format: "flowboard-template/v1",
-        kind: "board",
-        name: parsed.name,
-        description: parsed.description,
-        board: {
-          name: parsed.name.slice(0, 60),
-          description: (parsed.description || parsed.name).slice(0, 160),
-          columns: boardColumns.map((c) => ({
-            name: c.name,
-            wipLimit: c.wipLimit,
-          })),
-          labels: labels.map((l) => ({ name: l.name, color: l.color })),
-          customFields: fields.map((f) => ({
-            name: f.name,
-            type: f.type,
-            options: f.options,
-          })),
-          sampleCards,
-          automations,
-        },
-      });
+      let payload;
+      try {
+        payload = userTemplatePayloadSchema.parse({
+          format: "flowboard-template/v1",
+          kind: "board",
+          name: parsed.name,
+          description: parsed.description,
+          board: {
+            name: parsed.name.slice(0, 60),
+            description: (parsed.description || parsed.name).slice(0, 160),
+            columns: boardColumns.map((c) => ({
+              name: c.name,
+              wipLimit: c.wipLimit,
+            })),
+            labels: labels.map((l) => ({ name: l.name, color: l.color })),
+            customFields: fields.map((f) => ({
+              name: f.name,
+              type: f.type,
+              options: f.options,
+            })),
+            sampleCards,
+            automations,
+          },
+        });
+      } catch {
+        // A board too big for a template (columns/labels/cards over
+        // the template ceilings) is a client error with a clear
+        // message, never a 500.
+        throw badRequest(
+          "This board is too large to save as a template (at most 24 columns, 32 labels and 200 cards). Trim it or save without cards.",
+        );
+      }
       const row = await insertTemplateCapped(user, {
         ownerId: user,
         boardId: parsed.scope === "board" ? boardId : null,

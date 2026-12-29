@@ -15,6 +15,8 @@ import {
   workspaces,
 } from "../../platform/db/schema.js";
 import { DEMO_SANDBOX_MAX_CARDS } from "../../platform/demo-account.js";
+import type { ApiConfig } from "../../platform/config.js";
+import { removeStoredAttachmentFiles } from "../../platform/attachments.js";
 import { ApiError } from "../../platform/errors.js";
 import {
   archivedCardConflict,
@@ -81,6 +83,7 @@ async function assigneeName(
 
 export function registerCardRoutes(
   app: FastifyInstance,
+  config: ApiConfig,
   realtime: RealtimeHub,
 ) {
   app.post("/boards/:boardId/cards", authenticate, async (request, reply) => {
@@ -370,10 +373,15 @@ export function registerCardRoutes(
       };
       const actor = userId(request);
       await requireRole(actor, boardId, "delete");
-      const { seq, activity } = await deleteCardPermanently(
+      const { seq, activity, storageKeys } = await deleteCardPermanently(
         boardId,
         cardId,
         actor,
+      );
+      await removeStoredAttachmentFiles(
+        config.uploadDir,
+        storageKeys,
+        request.log,
       );
       await publishMutationWithActivity(
         realtime,

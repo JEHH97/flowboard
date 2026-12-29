@@ -35,6 +35,7 @@ import { registerRichCardRoutes } from "./modules/rich-cards/routes.js";
 import { registerSearchRoutes } from "./modules/search/routes.js";
 import { registerTemplateRoutes } from "./modules/templates/routes.js";
 import { RealtimeHub } from "./platform/realtime/hub.js";
+import { requestClientIp } from "./platform/client-ip.js";
 
 export interface BuildAppOptions {
   config?: ApiConfig;
@@ -50,7 +51,13 @@ export async function buildApp(
   const config = options.config ?? loadConfig();
   const app = Fastify({
     logger: loggerOptions(config),
-    trustProxy: config.trustProxy,
+    // Never trust forwarding headers from arbitrary peers: only a
+    // loopback/private hop (the web tier, or the operator's reverse
+    // proxy when TRUST_PROXY=true) may speak for the client. Rate
+    // limits key on requestClientIp, which applies the same rule.
+    trustProxy: config.trustProxy
+      ? ["loopback", "linklocal", "uniquelocal"]
+      : false,
     requestIdHeader: "x-request-id",
     genReqId: () => randomUUID(),
   });
@@ -152,6 +159,7 @@ export async function buildApp(
   await app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: "1 minute",
+    keyGenerator: (request) => requestClientIp(request, config),
   });
   await app.register(websocket);
 
@@ -205,8 +213,8 @@ export async function buildApp(
   registerAuthRoutes(app, config);
   registerBoardRoutes(app, config, realtime);
   registerArchiveRoutes(app, realtime);
-  registerColumnRoutes(app, realtime);
-  registerCardRoutes(app, realtime);
+  registerColumnRoutes(app, config, realtime);
+  registerCardRoutes(app, config, realtime);
   registerCommentRoutes(app, realtime);
   registerChecklistRoutes(app, realtime);
   registerAutomationRoutes(app, realtime);

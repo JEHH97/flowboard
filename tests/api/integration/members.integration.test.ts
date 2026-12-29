@@ -53,7 +53,7 @@ suite("member management", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `members-${crypto.randomUUID()}@flowboard.dev`,
+        email: `members-${crypto.randomUUID()}@example.com`,
         password: "safe-test-password",
         displayName,
       },

@@ -23,7 +23,10 @@ import {
   type FinalizedMutation,
   type PendingMutation,
 } from "../activity/service.js";
-import { disableAssignRulesForMember } from "../automations/service.js";
+import {
+  disableAssignRulesForMember,
+  disableDepartedCreatorArtifacts,
+} from "../automations/service.js";
 
 /**
  * Member management (post-v2.0.0): list, role change, removal,
@@ -220,6 +223,20 @@ export async function changeMemberRole(input: {
           eq(memberships.userId, input.userId),
         ),
       );
+    // Demotion to viewer ends the right to run board machinery:
+    // their automations/webhooks switch off and card buttons go.
+    const cleanupPending =
+      input.role === "viewer"
+        ? await disableDepartedCreatorArtifacts(tx, {
+            boardId: input.boardId,
+            actorId: input.actorId,
+            userId: input.userId,
+            displayName: target.displayName.slice(0, 100),
+            webhooks: true,
+            automations: true,
+            cardButtons: true,
+          })
+        : [];
     const events = await finalizePendingMutations(tx, input.boardId, [
       {
         event: {
@@ -245,6 +262,7 @@ export async function changeMemberRole(input: {
           },
         },
       },
+      ...cleanupPending,
     ]);
     return { events, evictUserId: null, member };
   });
@@ -308,6 +326,17 @@ async function removeMembership(input: {
       target.userId,
       target.displayName.slice(0, 100),
     );
+    // Nothing they created keeps acting after they leave: webhooks
+    // off, their automations off, their card buttons removed.
+    const creatorPending = await disableDepartedCreatorArtifacts(tx, {
+      boardId: input.boardId,
+      actorId: input.actorId,
+      userId: target.userId,
+      displayName: target.displayName.slice(0, 100),
+      webhooks: true,
+      automations: true,
+      cardButtons: true,
+    });
     const pending: PendingMutation[] = [
       {
         event:
@@ -338,6 +367,7 @@ async function removeMembership(input: {
         },
       },
       ...automationPending,
+      ...creatorPending,
     ];
     const events = await finalizePendingMutations(tx, input.boardId, pending);
     return { events, evictUserId: target.userId };

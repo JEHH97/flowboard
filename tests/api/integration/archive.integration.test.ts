@@ -77,7 +77,7 @@ suite("archive / trash (phase 3d)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `archive-${crypto.randomUUID()}@flowboard.dev`,
+        email: `archive-${crypto.randomUUID()}@example.com`,
         password: "safe-test-password",
         displayName,
       },

@@ -57,7 +57,7 @@ suite("card comments (phase 3b)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `comments-${crypto.randomUUID()}@flowboard.dev`,
+        email: `comments-${crypto.randomUUID()}@example.com`,
         password: "comments-test-password",
         displayName,
       },

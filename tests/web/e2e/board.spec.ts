@@ -837,7 +837,7 @@ test("board templates: gallery, keyboard, samples toggle, blank board", async ({
   await page.goto("/");
   await page.getByRole("tab", { name: "Create account" }).click();
   await page.getByLabel("Your name").fill("Template Tester");
-  await page.getByLabel("Email").fill(`e2e-templates-${stamp}@flowboard.dev`);
+  await page.getByLabel("Email").fill(`e2e-templates-${stamp}@example.com`);
   await page.getByLabel("Password").fill("template-e2e-password");
   await page.getByRole("button", { name: /Create my workspace/ }).click();
   await expect(

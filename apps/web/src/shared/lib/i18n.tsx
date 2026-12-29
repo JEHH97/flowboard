@@ -189,8 +189,9 @@ const ES: Record<string, string> = {
   "Apply checklist": "Aplicar lista de verificación",
   "No saved templates yet.": "Aún no hay plantillas guardadas.",
   "API tokens": "Tokens de API",
-  "Personal tokens for /api/v1. Shown once; revoke any time.":
-    "Tokens personales para /api/v1. Se muestran una sola vez; revócalos cuando quieras.",
+  "Personal tokens for /api/v1. Shown once, expire after 90 days; revoke any time.":
+    "Tokens personales para /api/v1. Se muestran una sola vez, caducan a los 90 días; revócalos cuando quieras.",
+  expires: "caduca",
   "Token name": "Nombre del token",
   "Signed HTTPS POSTs for board activity. Private addresses are blocked.":
     "POST HTTPS firmados para la actividad del tablero. Las direcciones privadas están bloqueadas.",

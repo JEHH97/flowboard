@@ -37,6 +37,7 @@ import {
 import {
   authenticate,
   parseBody,
+  parsePageLimit,
   requireNotDemoAccount,
   requireRole,
   userId,
@@ -56,6 +57,7 @@ import {
   allocateBoardSeq,
   type RealtimeHub,
 } from "../../platform/realtime/hub.js";
+import { disableDepartedCreatorArtifacts } from "../automations/service.js";
 
 async function myTasks(user: string): Promise<MyTask[]> {
   const memberBoards = await db
@@ -68,11 +70,13 @@ async function myTasks(user: string): Promise<MyTask[]> {
     .select({ cardId: cardComments.cardId })
     .from(commentMentions)
     .innerJoin(cardComments, eq(commentMentions.commentId, cardComments.id))
-    .where(eq(commentMentions.userId, user));
+    .where(eq(commentMentions.userId, user))
+    .limit(1000);
   const participating = await db
     .select({ cardId: cardComments.cardId })
     .from(cardComments)
-    .where(eq(cardComments.authorId, user));
+    .where(eq(cardComments.authorId, user))
+    .limit(1000);
   const mentionedIds = new Set(mentioned.map((row) => row.cardId));
   const participatingIds = new Set(participating.map((row) => row.cardId));
   const relevantIds = [...new Set([...mentionedIds, ...participatingIds])];
@@ -100,7 +104,8 @@ async function myTasks(user: string): Promise<MyTask[]> {
         ),
       ),
     )
-    .orderBy(asc(cards.dueDate), desc(cards.updatedAt));
+    .orderBy(asc(cards.dueDate), desc(cards.updatedAt))
+    .limit(2000);
   const byId = new Map<string, MyTask>();
   for (const row of rows) {
     let task = byId.get(row.card.id);
@@ -129,11 +134,13 @@ async function myTasks(user: string): Promise<MyTask[]> {
     if (row.labelName && !task.labels.includes(row.labelName))
       task.labels.push(row.labelName);
   }
-  return [...byId.values()].sort((a, b) => {
-    const ad = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
-    const bd = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
-    return ad - bd || b.updatedAt.localeCompare(a.updatedAt);
-  });
+  return [...byId.values()]
+    .sort((a, b) => {
+      const ad = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
+      const bd = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
+      return ad - bd || b.updatedAt.localeCompare(a.updatedAt);
+    })
+    .slice(0, 500);
 }
 
 async function syncDueNotifications(user: string, realtime: RealtimeHub) {
@@ -186,7 +193,7 @@ export function registerCollaborationRoutes(
     await syncDueNotifications(userId(request), realtime).catch(() => 0);
     return listNotifications(
       userId(request),
-      Number(query.limit ?? 30),
+      parsePageLimit(query.limit, 30, 100),
       query.cursor,
     );
   });
@@ -495,6 +502,19 @@ export function registerCollaborationRoutes(
           .update(ownershipTransfers)
           .set({ status: "accepted", resolvedAt: new Date() })
           .where(eq(ownershipTransfers.id, transfer.id));
+        // The outgoing owner stays on as editor, so their
+        // automations/card buttons keep working — but webhooks
+        // exfiltrate board activity and are owner-only machinery,
+        // so theirs switch off with the transfer.
+        await disableDepartedCreatorArtifacts(tx, {
+          boardId,
+          actorId: actor,
+          userId: transfer.fromUserId,
+          displayName: "",
+          webhooks: true,
+          automations: false,
+          cardButtons: false,
+        });
         const [me] = await tx
           .select({ displayName: users.displayName, email: users.email })
           .from(users)

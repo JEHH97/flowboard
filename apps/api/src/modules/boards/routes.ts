@@ -59,7 +59,16 @@ export function registerBoardRoutes(
       reply.header("cache-control", "no-store");
       return {
         ticket: app.jwt.sign(
-          { sub: user, boardId, kind: "socket", jti: randomUUID() },
+          {
+            sub: user,
+            boardId,
+            kind: "socket",
+            jti: randomUUID(),
+            // Bind the socket to the auth session so heartbeat
+            // revalidation can kill it when the session is revoked
+            // (logout, password change, refresh reuse).
+            sid: (request.user as { sid?: string }).sid,
+          },
           { expiresIn: "60s", algorithm: "HS256" },
         ),
         expiresIn: 60,
@@ -242,6 +251,34 @@ export function registerBoardRoutes(
     const actor = userId(request);
     await requireRole(actor, boardId, "create");
     const { label, seq, activity } = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: boards.id })
+        .from(boards)
+        .where(eq(boards.id, boardId))
+        .limit(1)
+        .for("update");
+      const [existing] = await tx
+        .select({ id: boardLabels.id })
+        .from(boardLabels)
+        .where(
+          and(
+            eq(boardLabels.boardId, boardId),
+            eq(boardLabels.name, parsed.name),
+          ),
+        )
+        .limit(1);
+      if (!existing) {
+        const [countRow] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(boardLabels)
+          .where(eq(boardLabels.boardId, boardId));
+        if ((countRow?.count ?? 0) >= 100)
+          throw new ApiError(
+            400,
+            "BAD_REQUEST",
+            "This board already has 100 labels (the maximum). Delete one before adding more.",
+          );
+      }
       // Insert-or-recolour, distinguishing a genuinely new label (which
       // is recorded) from recolouring an existing one (which is not a
       // creation and must not fabricate a second label.created entry).

@@ -54,7 +54,7 @@ suite("platform: jobs, replay, pagination", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `plat-${crypto.randomUUID()}@flowboard.dev`,
+        email: `plat-${crypto.randomUUID()}@example.com`,
         password: "platform-password",
         displayName: "Plat User",
       },
@@ -162,7 +162,7 @@ suite("platform: jobs, replay, pagination", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `plat-out-${crypto.randomUUID()}@flowboard.dev`,
+        email: `plat-out-${crypto.randomUUID()}@example.com`,
         password: "platform-password",
         displayName: "Plat Outsider",
       },
@@ -184,7 +184,7 @@ suite("platform: jobs, replay, pagination", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `replay-${crypto.randomUUID()}@flowboard.dev`,
+        email: `replay-${crypto.randomUUID()}@example.com`,
         password: "correct horse battery staple",
         displayName: "Replay User",
       },

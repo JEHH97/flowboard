@@ -1,4 +1,5 @@
 import argon2 from "argon2";
+import { hashPassword, verifyPassword } from "../../platform/password.js";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import { db } from "../../platform/db/index.js";
 import {
   boards,
   memberships,
+  apiTokens,
   refreshSessions,
   users,
   workspaces,
@@ -25,10 +27,16 @@ import {
   insertRefreshSession,
   cookieSecure,
   issueTokens,
+  refreshCookie,
   setAuthCookies,
 } from "./tokens.js";
 import { sha256 } from "../../platform/hash.js";
-import { DEMO_EMAIL, isDemoEmail } from "../../platform/demo-account.js";
+import { requestClientIp } from "../../platform/client-ip.js";
+import {
+  DEMO_EMAIL,
+  isDemoEmail,
+  isReservedDemoDomainEmail,
+} from "../../platform/demo-account.js";
 import {
   canonicalDemoBoardExists,
   createDemoSandbox,
@@ -55,16 +63,27 @@ function credentialRateLimit(config: ApiConfig) {
         hook: "preHandler" as const,
         max: (request: FastifyRequest) => {
           const email = (request.body as { email?: unknown } | null)?.email;
+          // Aligned with /auth/demo-session (20/5min per client IP)
+          // and sharing its bucket below, so alternating between
+          // the demo login and demo-session cannot double the
+          // sandbox-minting budget.
           return config.demoMode &&
             typeof email === "string" &&
             email.toLowerCase() === DEMO_EMAIL
-            ? 100
+            ? 20
             : 10;
         },
         timeWindow: "5 minutes",
         keyGenerator: (request: FastifyRequest) => {
           const email = (request.body as { email?: unknown } | null)?.email;
-          return `${request.ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
+          const ip = requestClientIp(request, config);
+          if (
+            config.demoMode &&
+            typeof email === "string" &&
+            email.toLowerCase() === DEMO_EMAIL
+          )
+            return `demo:${ip}`;
+          return `${ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
         },
       },
     },
@@ -102,13 +121,14 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       // The demo address is reserved even before the seed creates it:
       // registering it first would hijack the public demo identity
       // (and the seed would then reset that account's password).
-      if (isDemoEmail(email)) throw conflict("Email is already registered");
+      if (isReservedDemoDomainEmail(email))
+        throw conflict("Email is already registered");
       const displayName = (
         parsed.displayName ??
         email.split("@")[0] ??
         "Member"
       ).slice(0, 100);
-      const passwordHash = await argon2.hash(parsed.password);
+      const passwordHash = await hashPassword(parsed.password);
 
       let created;
       try {
@@ -173,13 +193,16 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
   // board into a throwaway user. Logout deletes it; the TTL reaps
   // abandoned ones. Nothing a visitor does persists or is shared.
   async function startDemoSession(reply: Parameters<typeof setAuthCookies>[0]) {
+    // Hard gate: with demo mode off the demo is off, even if a
+    // canonical board from an earlier seed still exists. Existing
+    // sandboxes simply expire; no new one is minted either way in.
+    if (!config.demoMode)
+      throw new ApiError(
+        503,
+        "DEMO_UNAVAILABLE",
+        "The demo is not available on this instance",
+      );
     if (!(await canonicalDemoBoardExists())) {
-      if (!config.demoMode)
-        throw new ApiError(
-          503,
-          "DEMO_UNAVAILABLE",
-          "The demo is not available on this instance",
-        );
       await seedDemoSprint({
         demoPassword: process.env.DEMO_PASSWORD ?? "flowboard-demo-password",
       });
@@ -202,7 +225,9 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         rateLimit: {
           max: 20,
           timeWindow: "5 minutes",
-          keyGenerator: (request: FastifyRequest) => request.ip,
+          // Shared bucket with the demo-credential login path.
+          keyGenerator: (request: FastifyRequest) =>
+            `demo:${requestClientIp(request, config)}`,
         },
       },
     },
@@ -225,17 +250,21 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .limit(1);
       if (!user) {
         // Timing parity with the wrong-password path (see above).
-        await argon2
-          .verify(await dummyPasswordHash, parsed.password)
-          .catch(() => false);
+        await verifyPassword(await dummyPasswordHash, parsed.password).catch(
+          () => false,
+        );
         throw unauthorized("Email or password is incorrect");
       }
-      if (!(await argon2.verify(user.passwordHash, parsed.password)))
+      if (!(await verifyPassword(user.passwordHash, parsed.password)))
         throw unauthorized("Email or password is incorrect");
       // The canonical demo account is never signed into: a correct
       // demo credential mints a fresh ephemeral sandbox instead, so
       // the canonical board cannot be mutated by any session.
       if (user.email === DEMO_EMAIL) return startDemoSession(reply);
+      // Sandbox/showcase identities are never credential logins,
+      // even if a random password somehow leaked.
+      if (isDemoEmail(user.email))
+        throw unauthorized("Email or password is incorrect");
       await issueTokens(app, reply, config, user.id);
       return {
         id: user.id,
@@ -253,7 +282,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       // No session at all is a normal state for the bootstrap call, not an
       // error worth a console 401. An expired access token with a refresh
       // cookie still answers 401 so the client refreshes and retries.
-      if (!request.cookies.refresh_token) return reply.send(null);
+      if (!refreshCookie(request)) return reply.send(null);
       throw unauthorized("Authentication required");
     }
     const [user] = await db
@@ -287,12 +316,13 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
           // 15 minutes, far below token-guessing volume.
           max: 60,
           timeWindow: "5 minutes",
-          keyGenerator: (request: FastifyRequest) => request.ip,
+          keyGenerator: (request: FastifyRequest) =>
+            requestClientIp(request, config),
         },
       },
     },
     async (request, reply) => {
-      const token = request.cookies.refresh_token;
+      const token = refreshCookie(request);
       if (!token) throw unauthorized("Refresh session is missing");
       let payload: { sub: string; jti: string; kind: string };
       try {
@@ -317,6 +347,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       )
         throw unauthorized("Refresh session is invalid");
       const tokens = createAuthTokens(app, config, payload.sub);
+      let rotated = false;
       await db.transaction(async (tx) => {
         // Atomic rotation: only the first concurrent request can revoke the
         // old session; reusing the same refresh token always loses.
@@ -333,53 +364,122 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
             ),
           )
           .returning({ id: refreshSessions.id });
-        if (!revoked.length) throw unauthorized("Refresh session is invalid");
-        await insertRefreshSession(tx, payload.sub, tokens);
+        if (revoked.length) {
+          rotated = true;
+          await insertRefreshSession(tx, payload.sub, tokens);
+          return;
+        }
+        // Reuse detection: presenting a token that was already
+        // rotated away (its exact session row exists, revoked and
+        // unexpired) means the credential leaked or was replayed.
+        // Revoke the whole session family for the user, so neither
+        // the replay nor the legitimately rotated successor lives.
+        const [existing] = await tx
+          .select({ revokedAt: refreshSessions.revokedAt })
+          .from(refreshSessions)
+          .where(
+            and(
+              eq(refreshSessions.id, payload.jti),
+              eq(refreshSessions.tokenHash, sha256(token)),
+              eq(refreshSessions.userId, payload.sub),
+              gt(refreshSessions.expiresAt, new Date()),
+            ),
+          )
+          .limit(1);
+        if (existing?.revokedAt) {
+          await tx
+            .update(refreshSessions)
+            .set({ revokedAt: new Date() })
+            .where(
+              and(
+                eq(refreshSessions.userId, payload.sub),
+                isNull(refreshSessions.revokedAt),
+              ),
+            );
+        }
       });
+      if (!rotated) throw unauthorized("Refresh session is invalid");
       setAuthCookies(reply, config, tokens);
       return { refreshed: true };
     },
   );
 
   app.post("/auth/logout", async (request, reply) => {
-    // Leaving the demo discards the sandbox whole; the next entry
-    // starts from the pristine canonical clone again.
-    let sandboxUserId: string | null = null;
+    // Logout requires a real credential: a valid access token
+    // (kind "access") or a live refresh session. Anything else —
+    // no cookie, a socket ticket, a forged/expired refresh — is
+    // 401 and, crucially, deletes nothing: a demo sandbox must
+    // never be discarded by an unauthenticated request that merely
+    // presents someone else's identifiers.
+    let actorId: string | null = null;
+    let sessionId: string | null = null;
     try {
       await request.jwtVerify();
-      sandboxUserId = (request.user as { sub?: string }).sub ?? null;
+      const payload = request.user as {
+        sub?: string;
+        sid?: string;
+        kind?: string;
+      };
+      if (payload.kind === "access" && payload.sub) {
+        actorId = payload.sub;
+        sessionId = payload.sid ?? null;
+      }
     } catch {
-      const refresh = request.cookies.refresh_token;
-      if (refresh) {
-        const [session] = await db
-          .select({ userId: refreshSessions.userId })
-          .from(refreshSessions)
-          .where(eq(refreshSessions.tokenHash, sha256(refresh)))
-          .limit(1);
-        sandboxUserId = session?.userId ?? null;
+      // Fall through to the refresh credential below.
+    }
+    const token = refreshCookie(request);
+    if (!actorId && token) {
+      try {
+        const payload = app.jwt.verify(token, {
+          key: config.refreshTokenSecret,
+          algorithms: ["HS256"],
+        }) as { sub?: string; jti?: string; kind?: string };
+        if (payload.kind === "refresh" && payload.sub && payload.jti) {
+          const [session] = await db
+            .select({ userId: refreshSessions.userId })
+            .from(refreshSessions)
+            .where(
+              and(
+                eq(refreshSessions.id, payload.jti),
+                eq(refreshSessions.tokenHash, sha256(token)),
+                eq(refreshSessions.userId, payload.sub),
+                isNull(refreshSessions.revokedAt),
+                gt(refreshSessions.expiresAt, new Date()),
+              ),
+            )
+            .limit(1);
+          if (session) {
+            actorId = session.userId;
+            sessionId = payload.jti;
+          }
+        }
+      } catch {
+        // Invalid refresh credential: handled by the 401 below.
       }
     }
-    const token = request.cookies.refresh_token;
+    if (!actorId) throw unauthorized("Authentication required");
     if (token)
       await db
         .update(refreshSessions)
         .set({ revokedAt: new Date() })
-        .where(eq(refreshSessions.tokenHash, sha256(token)));
+        .where(
+          and(
+            eq(refreshSessions.tokenHash, sha256(token)),
+            eq(refreshSessions.userId, actorId),
+          ),
+        );
     // Also revoke by the access token's session id, so logout kills
-    // the session even if the refresh cookie is already gone. Access
-    // tokens are bound to their session (see verifyAccessSession), so
-    // a captured access cookie stops working the moment this lands.
-    try {
-      await request.jwtVerify();
-      const sid = (request.user as { sid?: string }).sid;
-      if (sid)
-        await db
-          .update(refreshSessions)
-          .set({ revokedAt: new Date() })
-          .where(eq(refreshSessions.id, sid));
-    } catch {
-      // No (valid) access cookie: nothing more to revoke.
-    }
+    // the session even if the refresh cookie is already gone.
+    if (sessionId)
+      await db
+        .update(refreshSessions)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(refreshSessions.id, sessionId),
+            eq(refreshSessions.userId, actorId),
+          ),
+        );
     const options = {
       path: "/",
       httpOnly: true,
@@ -388,11 +488,13 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     };
     reply
       .clearCookie("access_token", options)
-      .clearCookie("refresh_token", options);
-    if (sandboxUserId)
-      await deleteDemoSandbox(sandboxUserId, config.uploadDir).catch(
-        () => undefined,
-      );
+      .clearCookie("refresh_token", options)
+      // The refresh cookie is path-scoped now; clear that one too
+      // (and the legacy root one above for older sessions).
+      .clearCookie("refresh_token", { ...options, path: "/api/auth" });
+    // Leaving the demo discards the sandbox whole; the next entry
+    // starts from the pristine canonical clone again.
+    await deleteDemoSandbox(actorId, config.uploadDir).catch(() => undefined);
     return { loggedOut: true };
   });
   // Profile: display name only. Demo identity is not editable.
@@ -427,7 +529,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       const parsed = parseBody(
         z.object({
           currentPassword: z.string().min(1).max(200),
-          newPassword: z.string().min(8).max(200),
+          newPassword: z.string().min(10).max(200),
         }),
         request.body,
         "Invalid password details",
@@ -439,9 +541,9 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .limit(1);
       if (!user) throw unauthorized("Authentication required");
       await requireNotDemoAccount(user.id);
-      if (!(await argon2.verify(user.passwordHash, parsed.currentPassword)))
+      if (!(await verifyPassword(user.passwordHash, parsed.currentPassword)))
         throw unauthorized("Current password is incorrect");
-      const passwordHash = await argon2.hash(parsed.newPassword);
+      const passwordHash = await hashPassword(parsed.newPassword);
       const tokens = createAuthTokens(app, config, user.id);
       await db.transaction(async (tx) => {
         await tx
@@ -456,6 +558,14 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
               eq(refreshSessions.userId, user.id),
               isNull(refreshSessions.revokedAt),
             ),
+          );
+        // A password change is a credential-compromise response:
+        // personal API tokens die with the old password too.
+        await tx
+          .update(apiTokens)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(eq(apiTokens.userId, user.id), isNull(apiTokens.revokedAt)),
           );
         await insertRefreshSession(tx, user.id, tokens);
       });

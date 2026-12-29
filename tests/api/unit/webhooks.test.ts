@@ -91,15 +91,15 @@ describe("webhook URL validation", () => {
         PUBLIC_V4,
         PRIVATE_V4,
       ]),
-    ).rejects.toThrow(/private/);
+    ).rejects.toThrow("Webhook URL is not allowed");
     await expect(
       resolvePublicWebhookUrl("https://hooks.example.com/hook", async () => [
         { address: METADATA_IP, family: 4 },
       ]),
-    ).rejects.toThrow(/private/);
+    ).rejects.toThrow("Webhook URL is not allowed");
     await expect(
       resolvePublicWebhookUrl("https://hooks.example.com/hook", async () => []),
-    ).rejects.toThrow(/private/);
+    ).rejects.toThrow("Webhook URL is not allowed");
   });
 
   it("accepts a public IP literal without resolving", async () => {

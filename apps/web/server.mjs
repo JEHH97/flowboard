@@ -1,4 +1,4 @@
-/* global URL, setTimeout */
+/* global URL, setTimeout, clearTimeout */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
@@ -27,6 +27,31 @@ const internalPort = Number(
   process.env.WEB_INTERNAL_PORT ?? (port === 3002 ? 3003 : 3002),
 );
 const LIVE_PATH = /^\/boards\/[^/]+\/live$/;
+const isProduction = process.env.NODE_ENV === "production";
+// Only when a trusted reverse proxy fronts this tier: its appended
+// X-Forwarded-For entry (the last one) is the real client. Without
+// it, forwarding headers from the client are ignored entirely.
+const trustProxy = process.env.TRUST_PROXY === "true";
+
+function normalizeIp(value) {
+  if (!value) return null;
+  let ip = String(value).trim().toLowerCase();
+  if (ip.startsWith("::ffff:") && ip.slice(7).includes(".")) ip = ip.slice(7);
+  ip = ip.split("%")[0];
+  return /^[0-9.]+$/.test(ip) || ip.includes(":") ? ip : null;
+}
+
+/** The client address this tier vouches for to Next and the API. */
+function clientIp(request) {
+  if (trustProxy) {
+    const entries = String(request.headers["x-forwarded-for"] ?? "")
+      .split(",")
+      .map(normalizeIp)
+      .filter(Boolean);
+    if (entries.length) return entries[entries.length - 1];
+  }
+  return normalizeIp(request.socket.remoteAddress) ?? "unknown";
+}
 
 const standaloneServer = join(dir, "server.js");
 const nextBin = join(
@@ -66,16 +91,27 @@ function proxyUpgrade(request, socket, head, target) {
       : netConnect(target.port, target.hostname);
   upstream.on("error", () => socket.destroy());
   socket.on("error", () => upstream.destroy());
+  // Bound connection establishment: a black-holed upstream must not
+  // pin the client socket (and its file descriptor) forever.
+  const connectDeadline = setTimeout(() => {
+    upstream.destroy();
+    socket.destroy();
+  }, 5000);
+  connectDeadline.unref();
   upstream.on("connect", () => {
+    clearTimeout(connectDeadline);
     const lines = [`${request.method} ${request.url} HTTP/1.1`];
     for (let i = 0; i < request.rawHeaders.length; i += 2) {
       const name = request.rawHeaders[i];
       // Client-supplied forwarding headers are dropped, mirroring
       // the HTTP /api proxy: the API must never trust a spoofed
       // X-Forwarded-For for rate limiting.
-      if (/^(x-forwarded-|forwarded$)/i.test(name)) continue;
+      if (/^(x-forwarded-|forwarded$|x-flowboard-client-ip$)/i.test(name))
+        continue;
       lines.push(`${name}: ${request.rawHeaders[i + 1]}`);
     }
+    lines.push(`x-flowboard-client-ip: ${clientIp(request)}`);
+    lines.push(`x-forwarded-for: ${clientIp(request)}`);
     upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
     if (head?.length) upstream.write(head);
     upstream.pipe(socket);
@@ -104,7 +140,13 @@ function liveTarget() {
 const server = createServer((request, response) => {
   const headers = { ...request.headers };
   for (const name of Object.keys(headers))
-    if (/^(x-forwarded-|forwarded$)/i.test(name)) delete headers[name];
+    if (/^(x-forwarded-|forwarded$|x-flowboard-client-ip$)/i.test(name))
+      delete headers[name];
+  // Overwritten, never merged: this tier is the only hop that saw
+  // the browser socket, so it alone vouches for the client address
+  // the API rate-limits on.
+  headers["x-flowboard-client-ip"] = clientIp(request);
+  headers["x-forwarded-for"] = clientIp(request);
   const upstream = httpRequest(
     {
       host: "127.0.0.1",
@@ -112,8 +154,12 @@ const server = createServer((request, response) => {
       method: request.method,
       path: request.url,
       headers,
+      // Establishment/response-head deadline; cleared once the
+      // upstream answers so long downloads are never cut.
+      timeout: 10000,
     },
     (upstreamResponse) => {
+      upstream.setTimeout(0);
       response.writeHead(
         upstreamResponse.statusCode ?? 502,
         upstreamResponse.headers,
@@ -121,6 +167,7 @@ const server = createServer((request, response) => {
       upstreamResponse.pipe(response);
     },
   );
+  upstream.on("timeout", () => upstream.destroy());
   upstream.on("error", () => {
     if (!response.headersSent) response.writeHead(502);
     response.end("Bad gateway");
@@ -139,6 +186,11 @@ server.on("upgrade", (request, socket, head) => {
     const target = liveTarget();
     if (!target) socket.destroy();
     else proxyUpgrade(request, socket, head, target);
+  } else if (isProduction) {
+    // The only upgrade a deployed stack serves is the board live
+    // socket; anything else (HMR probes, scanners) is dropped
+    // instead of relayed to Next.
+    socket.destroy();
   } else {
     proxyUpgrade(request, socket, head, {
       protocol: "http:",

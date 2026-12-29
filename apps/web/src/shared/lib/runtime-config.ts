@@ -119,11 +119,14 @@ export async function proxyApiRequest(
 
   const headers = new Headers(request.headers);
   for (const header of hopByHopHeaders) headers.delete(header);
-  // Never forward client-supplied forwarding headers: with
-  // TRUST_PROXY on, the API keys rate limits on X-Forwarded-For, so
-  // a spoofed value would let a client rotate identities at will.
-  // The web tier has no socket address to overwrite it with, so the
-  // headers are dropped and the API sees the web tier as the peer.
+  // Never forward client-supplied forwarding headers: a spoofed
+  // X-Forwarded-For would let a client rotate rate-limit identities
+  // at will. The one header that does cross is
+  // x-flowboard-client-ip, which server.mjs overwrites with the
+  // real socket address before the request reaches Next, and which
+  // the API only honours from a loopback/private peer (this tier).
+  // In `next dev` there is no server.mjs, so a local client could
+  // set it directly — development only, never a deployed stack.
   for (const header of [
     "x-forwarded-for",
     "x-forwarded-host",

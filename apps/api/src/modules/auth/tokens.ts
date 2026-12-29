@@ -100,7 +100,10 @@ export function setAuthCookies(
     httpOnly: true,
     secure,
     sameSite: "lax",
-    path: "/",
+    // Scoped to the auth endpoints as the browser reaches them
+    // (/api/auth/* through the web proxy): the long-lived refresh
+    // credential is not attached to every board request.
+    path: "/api/auth",
     maxAge: 2592000,
   });
 }
@@ -114,4 +117,31 @@ export async function issueTokens(
   const tokens = createAuthTokens(app, config, userId);
   await insertRefreshSession(db, userId, tokens);
   setAuthCookies(reply, config, tokens);
+}
+
+/**
+ * The refresh cookie as presented. Sessions issued before the
+ * cookie was path-scoped still carry a `path=/` cookie alongside
+ * the new `/api/auth` one; browsers send the longer path first, so
+ * the first occurrence in the header is the current credential and
+ * the stale one must never win (it would look like token reuse).
+ */
+export function refreshCookie(request: {
+  headers: { cookie?: string };
+  cookies: Record<string, string | undefined>;
+}): string | undefined {
+  const header = request.headers.cookie;
+  if (header) {
+    for (const part of header.split(";")) {
+      const [name, ...rest] = part.trim().split("=");
+      if (name === "refresh_token" && rest.length) {
+        try {
+          return decodeURIComponent(rest.join("="));
+        } catch {
+          return rest.join("=");
+        }
+      }
+    }
+  }
+  return request.cookies.refresh_token;
 }

@@ -8,7 +8,8 @@ export type JobHandlers = Record<string, JobHandler>;
 
 /**
  * Payload persisted once a job reaches a terminal state (done or
- * failed). `mail.send` payloads can carry secrets — an invitation
+ * failed). `mail.send` and `webhook.deliver` payloads can carry
+ * secrets and board content; `mail.send` payloads can carry secrets — an invitation
  * email contains the invite token in its link — so they are redacted
  * instead of being kept at rest in the jobs table forever. This also
  * covers sends the handler skipped/discarded (no SMTP configured, or
@@ -22,7 +23,9 @@ export function terminalJobPayload(
   type: string,
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
-  return type === "mail.send" ? { redacted: true } : payload;
+  return type === "mail.send" || type === "webhook.deliver"
+    ? { redacted: true }
+    : payload;
 }
 
 /** Outbox enqueue: call with the mutation transaction executor. */
@@ -123,10 +126,19 @@ export function startJobWorker(
   intervalMs = 5_000,
 ) {
   const workerId = randomUUID();
+  let running = false;
   const timer = setInterval(() => {
-    void runDueJobs(handlers, workerId).catch((error: unknown) =>
-      logger.error({ err: error }, "job worker failed"),
-    );
+    // Anti-overlap: a slow batch (webhook retries, digest mail)
+    // must not stack concurrent runs of this worker on itself.
+    if (running) return;
+    running = true;
+    void runDueJobs(handlers, workerId)
+      .catch((error: unknown) =>
+        logger.error({ err: error }, "job worker failed"),
+      )
+      .finally(() => {
+        running = false;
+      });
   }, intervalMs);
   timer.unref();
   return () => clearInterval(timer);

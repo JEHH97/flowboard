@@ -22,7 +22,7 @@ suite("public api, webhooks, card buttons", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `api-${crypto.randomUUID()}@flowboard.dev`,
+        email: `api-${crypto.randomUUID()}@example.com`,
         password: "api-password-123",
         displayName: "Api User",
       },

@@ -1,9 +1,12 @@
 import { stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { BoardTemplate } from "@flowboard/shared";
+import {
+  templateAutomationSchema,
+  type BoardTemplate,
+} from "@flowboard/shared";
 import { db } from "../../platform/db/index.js";
 import {
   boardAutomations,
@@ -31,10 +34,13 @@ import {
 } from "../../platform/http/helpers.js";
 import type { ApiConfig } from "../../platform/config.js";
 import { ApiError } from "../../platform/errors.js";
-import { createBoardForUser, loadBoard } from "../boards/service.js";
+import { createBoardForUserWithCardIds } from "../boards/service.js";
 import { safeEntryName, writeZip, type ZipEntry } from "./zip.js";
 
 const MAX_IMPORT_BYTES = 5_000_000;
+/** Export ceilings: a clear 413 instead of unbounded memory/response. */
+export const MAX_EXPORT_CARDS = 10_000;
+export const MAX_EXPORT_COMMENTS = 50_000;
 /** ZIP export ceilings: bounded work and response size per request. */
 export const MAX_EXPORT_ZIP_FILES = 500;
 export const MAX_EXPORT_ZIP_BYTES = 100 * 1024 * 1024;
@@ -89,6 +95,26 @@ async function exportBoard(boardId: string) {
     .where(eq(boards.id, boardId))
     .limit(1);
   if (!board) throw notFound("Board not found");
+  const [cardCount, commentCount] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(cards)
+      .innerJoin(columns, eq(cards.columnId, columns.id))
+      .where(and(eq(columns.boardId, boardId), isNull(cards.archivedAt))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(cardComments)
+      .where(eq(cardComments.boardId, boardId)),
+  ]);
+  if (
+    (cardCount[0]?.count ?? 0) > MAX_EXPORT_CARDS ||
+    (commentCount[0]?.count ?? 0) > MAX_EXPORT_COMMENTS
+  )
+    throw new ApiError(
+      413,
+      "EXPORT_TOO_LARGE",
+      `Board export is limited to ${MAX_EXPORT_CARDS} cards and ${MAX_EXPORT_COMMENTS} comments. Archive or split the board, or copy the database/uploads volume instead.`,
+    );
   const [
     cols,
     labels,
@@ -403,7 +429,7 @@ const importSchema = z.object({
     .max(20)
     .default([]),
   cards: z.array(importCardSchema).max(2000).default([]),
-  automations: z.array(z.any()).max(25).default([]),
+  automations: z.array(z.unknown()).max(25).default([]),
 });
 
 function trelloToImport(input: Record<string, unknown>) {
@@ -511,6 +537,34 @@ async function importBoard(user: string, raw: unknown) {
     iso
       ? Math.round((new Date(iso).getTime() - Date.now()) / 86_400_000)
       : null;
+  const validCards = parsed.cards.filter((c) => columnNames.includes(c.column));
+  // Automations are validated with the real template schema:
+  // unknown trigger/action types are dropped, never mapped to a
+  // different rule (an unknown action used to become "archive"),
+  // references must resolve to imported columns/labels, and the
+  // exported enabled flag is respected.
+  const labelNames = new Set(parsed.labels.map((l) => l.name));
+  const automations = parsed.automations.flatMap((raw) => {
+    const rule = templateAutomationSchema.safeParse(raw);
+    if (!rule.success) return [];
+    const columnRefs = [
+      rule.data.trigger.type === "card.entered_column"
+        ? rule.data.trigger.column
+        : null,
+      rule.data.conditions.column,
+      rule.data.action.type === "move" ? rule.data.action.column : null,
+    ].filter((name): name is string => name !== null);
+    const labelRefs = [
+      rule.data.conditions.label,
+      rule.data.action.type === "add_label" ? rule.data.action.label : null,
+    ].filter((name): name is string => name !== null);
+    if (
+      columnRefs.some((name) => !columnNames.includes(name)) ||
+      labelRefs.some((name) => !labelNames.has(name))
+    )
+      return [];
+    return [rule.data];
+  });
   const template: BoardTemplate = {
     id: "simple-kanban",
     version: 1,
@@ -521,47 +575,37 @@ async function importBoard(user: string, raw: unknown) {
     columns: parsed.columns,
     labels: parsed.labels,
     customFields: parsed.customFields,
-    sampleCards: parsed.cards
-      .filter((c) => columnNames.includes(c.column))
-      .map((c) => ({
-        column: c.column,
-        title: c.title,
-        description: c.description,
-        labels: c.labels.filter((l) => parsed.labels.some((x) => x.name === l)),
-        priority: c.priority,
-        startOffsetDays: offset(c.startDate),
-        dueOffsetDays: offset(c.dueDate),
-        checklist: c.checklists.length ? [] : c.checklist.map((i) => i.title),
-        checklists: c.checklists.map((g) => ({
-          title: g.title,
-          items: g.items.map((i) => i.title),
-        })),
-        customValues: c.customValues,
-        blockedByTitles: c.blockedByTitles,
+    sampleCards: validCards.map((c) => ({
+      column: c.column,
+      title: c.title,
+      description: c.description,
+      labels: c.labels.filter((l) => parsed.labels.some((x) => x.name === l)),
+      priority: c.priority,
+      startOffsetDays: offset(c.startDate),
+      dueOffsetDays: offset(c.dueDate),
+      checklist: c.checklists.length ? [] : c.checklist.map((i) => i.title),
+      checklists: c.checklists.map((g) => ({
+        title: g.title,
+        items: g.items.map((i) => i.title),
       })),
-    automations: (parsed.automations as Array<Record<string, unknown>>)
-      .filter((r) => r?.trigger && r?.action)
-      .map((r) => ({
-        trigger: r.trigger,
-        conditions: r.conditions ?? { column: null, label: null },
-        action: r.action,
-      })) as BoardTemplate["automations"],
+      customValues: c.customValues,
+      blockedByTitles: c.blockedByTitles,
+    })),
+    automations,
   };
-  const board = await createBoardForUser(user, {
+  const { board, cardIds } = await createBoardForUserWithCardIds(user, {
     name: parsed.board.name,
     templateOverride: template,
     includeSampleCards: true,
   });
-  const loaded = await loadBoard(board.id, "owner");
-  const createdCards =
-    loaded?.columns.flatMap((col) =>
-      col.cards.map((card) => ({ card, column: col.name })),
-    ) ?? [];
-  // Restore exact dates, checklist completion, comments and links.
+  // Restore exact dates, checklist completion, comments and links,
+  // paired by the ids creation returned (aligned with validCards),
+  // never by position in a paginated snapshot.
   await db.transaction(async (tx) => {
-    for (const [index, source] of parsed.cards.entries()) {
-      const target = createdCards[index]?.card;
-      if (!target) continue;
+    for (const [index, source] of validCards.entries()) {
+      const targetId = cardIds[index];
+      if (!targetId) continue;
+      const target = { id: targetId };
       await tx
         .update(cards)
         .set({
@@ -834,10 +878,27 @@ export function registerPortabilityRoutes(
         .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
         .limit(1);
       if (!card) throw notFound("Card not found");
-      const [row] = await db
-        .insert(cardLinks)
-        .values({ boardId, cardId, ...parsed, createdBy: user })
-        .returning();
+      const row = await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`card-links:${cardId}`}))`,
+        );
+        const [countRow] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(cardLinks)
+          .where(
+            and(eq(cardLinks.boardId, boardId), eq(cardLinks.cardId, cardId)),
+          );
+        if ((countRow?.count ?? 0) >= 50)
+          throw badRequest(
+            "A card can have at most 50 links (the maximum). Delete one before adding more.",
+          );
+        const [created] = await tx
+          .insert(cardLinks)
+          .values({ boardId, cardId, ...parsed, createdBy: user })
+          .returning();
+        if (!created) throw new Error("Could not create link");
+        return created;
+      });
       return reply.code(201).send(row);
     },
   );

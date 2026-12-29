@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { LookupAddress, LookupOptions } from "node:dns";
 import dns from "node:dns/promises";
 import https from "node:https";
@@ -146,6 +146,14 @@ export function isNonPublicWebhookAddress(ip: string): boolean {
   return true;
 }
 
+/**
+ * The one and only webhook-URL rejection. Distinguishing "does not
+ * resolve" from "resolves to a private address" from "bad scheme"
+ * would turn webhook creation into a DNS/internal-network oracle,
+ * so every failure — including resolver errors — answers this.
+ */
+export const WEBHOOK_URL_NOT_ALLOWED = "Webhook URL is not allowed";
+
 export interface PinnedWebhookTarget {
   url: URL;
   /** Validated addresses the connection is pinned to. */
@@ -165,15 +173,19 @@ export async function resolvePublicWebhookUrl(
   raw: string,
   resolver: WebhookResolver = systemResolver,
 ): Promise<PinnedWebhookTarget> {
-  const url = new URL(raw);
-  if (url.protocol !== "https:") throw new Error("Webhook URL must use https");
-  if (url.username || url.password)
-    throw new Error("Webhook URL must not contain credentials");
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(WEBHOOK_URL_NOT_ALLOWED);
+  }
+  if (url.protocol !== "https:") throw new Error(WEBHOOK_URL_NOT_ALLOWED);
+  if (url.username || url.password) throw new Error(WEBHOOK_URL_NOT_ALLOWED);
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host) throw new Error("Webhook URL must be public");
+  if (!host) throw new Error(WEBHOOK_URL_NOT_ALLOWED);
   if (net.isIP(host)) {
     if (isNonPublicWebhookAddress(host))
-      throw new Error("Webhook URL resolves to a private address");
+      throw new Error(WEBHOOK_URL_NOT_ALLOWED);
     return {
       url,
       addresses: [{ address: host, family: net.isIPv6(host) ? 6 : 4 }],
@@ -190,10 +202,14 @@ export async function resolvePublicWebhookUrl(
       .split(".")
       .some((label) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label))
   )
-    throw new Error("Webhook URL must be public");
-  const resolved = await resolver(host);
-  if (!resolved.length)
-    throw new Error("Webhook URL resolves to a private address");
+    throw new Error(WEBHOOK_URL_NOT_ALLOWED);
+  let resolved: readonly WebhookAddress[];
+  try {
+    resolved = await resolver(host);
+  } catch {
+    throw new Error(WEBHOOK_URL_NOT_ALLOWED);
+  }
+  if (!resolved.length) throw new Error(WEBHOOK_URL_NOT_ALLOWED);
   const seen = new Set<string>();
   const addresses: WebhookAddress[] = [];
   for (const entry of resolved) {
@@ -203,7 +219,7 @@ export async function resolvePublicWebhookUrl(
       family !== entry.family ||
       isNonPublicWebhookAddress(entry.address)
     )
-      throw new Error("Webhook URL resolves to a private address");
+      throw new Error(WEBHOOK_URL_NOT_ALLOWED);
     if (!seen.has(entry.address)) {
       seen.add(entry.address);
       addresses.push({ address: entry.address, family: family as 4 | 6 });
@@ -364,6 +380,23 @@ export async function enqueueWebhookDeliveries(
   }
 }
 
+/**
+ * Delivery signature: HMAC-SHA256 over `timestamp.body`, so a
+ * captured delivery cannot be replayed later. Receivers verify
+ * `x-flowboard-signature` against the raw body and the
+ * `x-flowboard-timestamp` header (rejecting timestamps more than
+ * five minutes old) and dedupe on `x-flowboard-delivery`.
+ */
+export function signWebhookPayload(
+  secret: string,
+  timestamp: string,
+  body: string,
+): string {
+  return createHmac("sha256", secret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex");
+}
+
 export async function deliverWebhook(payload: Record<string, unknown>) {
   const webhookId = String(payload.webhookId ?? "");
   const [hook] = await db
@@ -380,14 +413,16 @@ export async function deliverWebhook(payload: Record<string, unknown>) {
     data: payload.payload,
     sentAt: new Date().toISOString(),
   });
-  const signature = createHmac("sha256", hook.secret)
-    .update(body)
-    .digest("hex");
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const deliveryId = randomUUID();
+  const signature = signWebhookPayload(hook.secret, timestamp, body);
   try {
     const { status } = await postPinnedWebhook(target, body, {
       "content-type": "application/json",
       "x-flowboard-event": String(payload.eventType ?? ""),
       "x-flowboard-signature": `sha256=${signature}`,
+      "x-flowboard-timestamp": timestamp,
+      "x-flowboard-delivery": deliveryId,
     });
     const ok = status >= 200 && status < 300;
     await db

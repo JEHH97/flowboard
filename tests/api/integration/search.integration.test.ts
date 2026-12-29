@@ -14,7 +14,7 @@ suite("global search", () => {
         method: "POST",
         url: "/auth/register",
         payload: {
-          email: `search-${crypto.randomUUID()}@flowboard.dev`,
+          email: `search-${crypto.randomUUID()}@example.com`,
           password: "search-password",
           displayName: name,
         },
@@ -67,7 +67,7 @@ suite("global search", () => {
         method: "POST",
         url: "/auth/register",
         payload: {
-          email: `search-${crypto.randomUUID()}@flowboard.dev`,
+          email: `search-${crypto.randomUUID()}@example.com`,
           password: "search-password",
           displayName: name,
         },

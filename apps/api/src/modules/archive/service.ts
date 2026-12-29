@@ -20,6 +20,7 @@ import { db, type Executor } from "../../platform/db/index.js";
 import { transact } from "../../platform/db/transaction.js";
 import {
   boardLabels,
+  cardAttachments,
   cardComments,
   cardLabels,
   cards,
@@ -91,6 +92,8 @@ export interface RestoreColumnResult {
 export interface PermanentDeleteResult {
   seq: number;
   activity: ActivityEntry;
+  /** Attachment files to remove after commit (rows cascade away). */
+  storageKeys: string[];
 }
 
 async function lockCardContext(tx: Executor, boardId: string, cardId: string) {
@@ -262,8 +265,14 @@ export async function deleteCardPermanently(
       .select({ count: sql<number>`count(*)::int` })
       .from(checklistItems)
       .where(eq(checklistItems.cardId, cardId));
-    // FK cascades take labels, comments (+mentions) and checklist
-    // items with the card; board activity has no FK and stays.
+    const attachmentRows = await tx
+      .select({ storageKey: cardAttachments.storageKey })
+      .from(cardAttachments)
+      .where(eq(cardAttachments.cardId, cardId));
+    // FK cascades take labels, comments (+mentions), checklist
+    // items and attachment rows with the card; board activity has
+    // no FK and stays. Files are removed by the caller after
+    // commit so quota and disk agree with the rows.
     await tx.delete(cards).where(eq(cards.id, cardId));
     const seq = await allocateBoardSeq(tx, boardId, 2);
     if (seq === null) throw notFound("Board not found");
@@ -283,7 +292,11 @@ export async function deleteCardPermanently(
       },
       seq: seq + 1,
     });
-    return { seq, activity };
+    return {
+      seq,
+      activity,
+      storageKeys: attachmentRows.map((row) => row.storageKey),
+    };
   });
 }
 
@@ -458,7 +471,14 @@ export async function deleteColumnPermanently(
         .where(inArray(checklistItems.cardId, cardIds));
       checklistTotal = checklistRow?.count ?? 0;
     }
-    // Cascade: cards, and through them labels/comments/checklists.
+    const attachmentRows = cardIds.length
+      ? await tx
+          .select({ storageKey: cardAttachments.storageKey })
+          .from(cardAttachments)
+          .where(inArray(cardAttachments.cardId, cardIds))
+      : [];
+    // Cascade: cards, and through them labels/comments/checklists
+    // and attachment rows; files go after commit (caller).
     await tx.delete(columns).where(eq(columns.id, columnId));
     const seq = await allocateBoardSeq(tx, boardId, 2);
     if (seq === null) throw notFound("Board not found");
@@ -477,7 +497,11 @@ export async function deleteColumnPermanently(
       },
       seq: seq + 1,
     });
-    return { seq, activity };
+    return {
+      seq,
+      activity,
+      storageKeys: attachmentRows.map((row) => row.storageKey),
+    };
   });
 }
 
@@ -488,13 +512,20 @@ export async function deleteColumnPermanently(
  * confirmation can count exactly what permanent deletion loses).
  * Every role may read it; only editors/owners act on it.
  */
-export async function listArchived(boardId: string): Promise<ArchivedBoard> {
+export const ARCHIVED_MAX_ITEMS = 500;
+
+export async function listArchived(
+  boardId: string,
+  limit = ARCHIVED_MAX_ITEMS,
+): Promise<ArchivedBoard> {
+  const bounded = Math.min(ARCHIVED_MAX_ITEMS, Math.max(1, limit));
   const archivedColumns = await db
     .select({ column: columns, archivedByName: users.displayName })
     .from(columns)
     .leftJoin(users, eq(users.id, columns.archivedBy))
     .where(and(eq(columns.boardId, boardId), isNotNull(columns.archivedAt)))
-    .orderBy(desc(columns.archivedAt), desc(columns.id));
+    .orderBy(desc(columns.archivedAt), desc(columns.id))
+    .limit(bounded);
   const archivedColumnIds = archivedColumns.map((row) => row.column.id);
 
   const cardRows = await db
@@ -518,7 +549,8 @@ export async function listArchived(boardId: string): Promise<ArchivedBoard> {
         ),
       ),
     )
-    .orderBy(asc(cards.order), asc(cards.id));
+    .orderBy(asc(cards.order), asc(cards.id))
+    .limit(bounded);
 
   const cardIds = cardRows.map((row) => row.card.id);
   const labelsByCard = new Map<string, string[]>();

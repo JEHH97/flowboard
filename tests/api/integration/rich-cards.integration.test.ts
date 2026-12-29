@@ -27,7 +27,7 @@ suite("rich cards", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `rich-${crypto.randomUUID()}@flowboard.dev`,
+        email: `rich-${crypto.randomUUID()}@example.com`,
         password: "flowboard-test-password",
         displayName: "Rich User",
       },

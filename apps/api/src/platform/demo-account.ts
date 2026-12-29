@@ -11,9 +11,32 @@ export const DEMO_EMAIL = "demo@flowboard.dev";
 const EPHEMERAL_DEMO_EMAIL =
   /^demo\+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@flowboard\.dev$/;
 
-/** Canonical account or any ephemeral sandbox session. */
+/**
+ * Canonical account, any ephemeral sandbox session, or a showcase
+ * teammate (`@demo.flowboard.dev`). Showcase accounts exist only so
+ * assignees and authors look real; they must be treated as demo
+ * everywhere identity, mail or persistent access is decided.
+ */
 export function isDemoEmail(email: string | null | undefined): boolean {
-  return email === DEMO_EMAIL || EPHEMERAL_DEMO_EMAIL.test(email ?? "");
+  const value = (email ?? "").toLowerCase();
+  return (
+    value === DEMO_EMAIL ||
+    EPHEMERAL_DEMO_EMAIL.test(value) ||
+    value.endsWith("@demo.flowboard.dev")
+  );
+}
+
+/**
+ * The whole demo domain is reserved: nobody may register (or be
+ * invited as) an address on flowboard.dev or a subdomain, so the
+ * canonical, sandbox and showcase identities can never be claimed
+ * or impersonated by a real account.
+ */
+export function isReservedDemoDomainEmail(
+  email: string | null | undefined,
+): boolean {
+  const domain = (email ?? "").toLowerCase().split("@")[1] ?? "";
+  return domain === "flowboard.dev" || domain.endsWith(".flowboard.dev");
 }
 
 /** Idle window: authenticated activity renews the sandbox. */

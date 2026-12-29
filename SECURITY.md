@@ -21,10 +21,20 @@ they do not make any deployment invulnerable.
 
 - **Accounts and sessions.** Passwords are hashed with Argon2.
   Access cookies live 15 minutes; refresh sessions live 30 days,
-  rotate on use, and are revocable server-side. Access tokens are
-  bound to their refresh session, so logout, rotation and password
-  change kill captured access tokens immediately instead of at
-  expiry. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure`
+  rotate on use, and are revocable server-side. Presenting an
+  already-rotated refresh token is treated as theft and revokes
+  every session of the account. Logout requires a valid access
+  or refresh credential — an anonymous call changes nothing.
+  Access tokens are bound to their refresh session, so logout,
+  rotation and password change kill captured access tokens
+  immediately instead of at expiry. Passwords need at least 10
+  characters at registration and at change; Argon2 work runs
+  through a bounded semaphore so credential floods queue briefly
+  and then get `429` instead of exhausting the process. Live
+  realtime sockets carry their session and are revalidated on
+  every heartbeat (session alive, still a member, sandbox not
+  expired) and capped per user and per board, so revocation
+  closes them within seconds. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure`
   on HTTPS (and on public hosts in production); only a plain-HTTP
   local-network stack drops `Secure`, because the browser would
   otherwise never store the cookie.
@@ -48,11 +58,19 @@ they do not make any deployment invulnerable.
   abandoned sandboxes expire after 2 hours without activity
   (8 hours at most) and are reaped by the
   hourly retention job, and expired sessions stop authenticating
-  immediately. Sandboxes are capped at 10 boards and 500 cards and
-  creation is rate-limited per IP. The demo email and sandbox
-  addresses are reserved and cannot be registered or invited, the
-  canonical board cannot be deleted, and no registered account can
-  open the canonical board or any sandbox.
+  immediately. Sandboxes are capped at 10 boards and 500 cards —
+  the card cap is enforced on creation, template application and
+  import alike — and creation is rate-limited per client IP,
+  shared with demo login. Demo entry is gated by demo mode:
+  with `DEMO_MODE=false` (and no seed run) both the demo-session
+  endpoint and demo login refuse with `503`, even if a canonical
+  account exists. Demo and showcase identities stay restricted
+  by address even if the flag is off (no attachments, capped
+  templates, no digest mail). The whole `flowboard.dev` domain
+  is reserved: demo, sandbox and showcase addresses cannot be
+  registered or invited, the canonical board cannot be deleted,
+  and no registered account can open the canonical board or any
+  sandbox.
 - **Browser protections.** The web app sends a Content Security
   Policy (`default-src 'self'`, no framing, no plugins),
   `X-Content-Type-Options: nosniff`, a restrictive
@@ -75,31 +93,70 @@ they do not make any deployment invulnerable.
   local volume; there is no antivirus scanning and no object
   storage, so operators own scanning and backing up that volume.
   Uploads are disabled while the demo seed mode is on
-  (`RUN_SEED=true`) and can be turned off with
-  `ATTACHMENTS_ENABLED=false`.
+  (`RUN_SEED=true`), for demo accounts regardless of the flag,
+  and can be turned off with `ATTACHMENTS_ENABLED=false`.
+  Downloads also carry `Content-Security-Policy: default-src
+'none'; sandbox`. Permanently deleting a card, column or board
+  removes its attachment files, and the retention job sweeps
+  orphaned files older than a day from the uploads directory.
 - **Import and export.** Board export (JSON, ZIP, CSV) requires
   editor or owner; CSV cells are guarded against spreadsheet
-  formula injection. Import validates size and counts, runs
-  transactionally, and is rate-limited per user.
+  formula injection. Exports are bounded (10,000 active cards /
+  50,000 comments for JSON and CSV, 500 files / 100 MB for ZIP)
+  and refuse with a clear `413` instead of streaming unbounded
+  data; listings (templates, archived items, My tasks) are
+  capped the same way. Import validates size and counts, runs
+  transactionally, is rate-limited per user, validates imported
+  automations with the real schema (unknown actions are dropped,
+  never reinterpreted, and `enabled` is respected), and restores
+  comments, dates and links against the cards it actually
+  created.
 - **Webhooks.** Only the board owner manages webhooks. Deliveries
-  are signed with HMAC-SHA256 (`x-flowboard-signature: sha256=...`),
-  go only to public HTTPS addresses, pin the connection to the
-  validated DNS answer so rebinding cannot redirect it to a private
-  address, never follow redirects, and retry through the job queue.
-  The signing secret is stored in the database (it must be readable
-  to sign), so database access implies webhook-secret access;
-  protect backups accordingly.
+  carry `x-flowboard-timestamp` and a unique
+  `x-flowboard-delivery` id, and are signed with HMAC-SHA256
+  over `<timestamp>.<raw body>`
+  (`x-flowboard-signature: sha256=...`); receivers should reject
+  timestamps older than five minutes and deduplicate on the
+  delivery id. Deliveries go only to public HTTPS addresses,
+  pin the connection to the validated DNS answer so rebinding
+  cannot redirect it to a private address, never follow
+  redirects, and retry through the job queue. URL validation
+  answers one generic error for every rejection, so it cannot
+  be used as a DNS oracle. Leaving a board, being removed, or
+  handing ownership over disables the departing person's
+  webhooks; automations and card buttons likewise stop when
+  their creator stops being an editor. The signing secret is
+  stored in the database (it must be readable to sign), so
+  database access implies webhook-secret access; protect
+  backups accordingly.
 - **API tokens.** Personal tokens for `/api/v1` carry `read` and/or
   `write` scopes, are shown once, stored hashed, revocable, capped
   at 10 active tokens per user, and rate-limited per token. An
-  expiry of up to 365 days can be chosen at creation; a token
-  created without one does not expire until revoked.
-- **Rate limits.** A global per-IP ceiling (600 requests/minute by
-  default, `RATE_LIMIT_MAX`) plus stricter limits on credential
-  endpoints, refresh, invitations, comments, board creation and
-  imports. The HTTP and per-token limiters keep counters in memory,
-  so limits are per API instance; the database-backed limits
-  (comments, board creation) are shared.
+  expiry is chosen at creation — 90 days by default, up to 365 —
+  and changing the account password revokes every token. Tokens
+  created before the default existed keep their stored expiry
+  (possibly none) until revoked or the password changes.
+- **Rate limits and the client-IP trust chain.** A global
+  per-client ceiling (600 requests/minute by default,
+  `RATE_LIMIT_MAX`) plus stricter limits on credential
+  endpoints, refresh, demo entry, invitation acceptance,
+  invitations per sender, comments, board creation and imports.
+  Browsers only ever talk to the web tier, which overwrites any
+  client-supplied forwarding headers with the real socket
+  address and vouches it to the API in an internal header. The
+  API honours that header only from a private/loopback peer
+  (the web tier by construction), and honours
+  `X-Forwarded-For` only with `TRUST_PROXY=true` and only the
+  entry its trusted proxy appended — a direct caller spoofing
+  either header is bucketed by its own address. Behind a
+  production reverse proxy, set `TRUST_PROXY=true` so the web
+  tier reads the entry that proxy appended; never publish the
+  API port to untrusted networks, because private peers are
+  trusted to vouch. Generous structural caps (columns, labels,
+  links, dependencies, card buttons, members per board) bound
+  amplification. The HTTP and per-token limiters keep counters
+  in memory, so limits are per API instance; the
+  database-backed limits (comments, board creation) are shared.
 - **Production configuration.** The API refuses to start with
   missing, short (under 32 characters), placeholder or identical
   `JWT_SECRET` / `REFRESH_TOKEN_SECRET` values. Production runs
@@ -108,11 +165,28 @@ they do not make any deployment invulnerable.
 
 ## Known limits
 
-- Registration does not verify email ownership, and there is no
-  password-reset flow; invitation links are bound to the invited
-  email and expire in seven days.
-- There is no two-factor authentication, SSO/OIDC or instance-admin
-  console.
+These are deliberate product decisions, recorded with their
+severity so operators can judge them; each needs an explicit
+product decision before it changes.
+
+- **No email verification or password reset (medium).**
+  Registration does not verify email ownership, and there is no
+  password-reset flow. Invitation links are bound to the invited
+  email and expire in seven days, but without verification an
+  attacker who registers an address they do not own first can
+  accept invitations later sent to that address (pre-hijacking).
+  Operators who invite by email should confirm acceptance out of
+  band until verification exists.
+- **No two-factor authentication or SSO/OIDC (medium).** There
+  is also no instance-admin console.
+- **CSP still allows inline styles/scripts where the framework
+  needs them (low).** A nonce-based policy would require
+  per-request dynamic rendering of every page; the current
+  policy still denies framing, plugins and foreign origins.
+- **Webhook secrets are readable in the database (low).**
+  Encrypting them at rest needs a key-management decision;
+  today database or backup access implies webhook-secret
+  access (see above).
 - Attachments are not virus-scanned, and rate-limit counters are
   not shared across API instances (see above).
 

@@ -99,7 +99,7 @@ suite("database migrations", () => {
       await pool.query(init);
       const user = await pool.query<{ id: string }>(
         `INSERT INTO users (email, password_hash, display_name)
-         VALUES ('legacy@flowboard.dev', 'hash', 'Legacy') RETURNING id`,
+         VALUES ('legacy@example.com', 'hash', 'Legacy') RETURNING id`,
       );
       const workspace = await pool.query<{ id: string }>(
         `INSERT INTO workspaces (name, owner_id) VALUES ('Legacy', $1)

@@ -3,6 +3,7 @@ import { createCommentSchema, updateCommentSchema } from "@flowboard/shared";
 import {
   authenticate,
   parseBody,
+  parsePageLimit,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -39,10 +40,8 @@ export function registerCommentRoutes(
       const { boardId, cardId } = request.params as CommentParams;
       await requireRole(userId(request), boardId, "read");
       const query = request.query as { limit?: string; cursor?: string };
-      const limit = query.limit ? Number(query.limit) : undefined;
       return listComments(boardId, cardId, {
-        limit:
-          limit !== undefined && Number.isFinite(limit) ? limit : undefined,
+        limit: parsePageLimit(query.limit, 50, 100),
         cursor: query.cursor,
       });
     },

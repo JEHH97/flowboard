@@ -112,7 +112,13 @@ suite("security regressions", () => {
   it("demo sandbox is read-only for settings but content is free", async () => {
     const seeded = await seedDemoSprint({ demoPassword: DEMO_PASSWORD });
     const canonicalBoardId = seeded.boardId;
-    const login = await app.inject({
+    // Demo entry requires demo mode; the rest of this suite runs
+    // with it off, so mint the sandbox through a demo-mode app
+    // (same secrets/database, the cookie works on both).
+    const demoApp = await buildApp({
+      config: { ...loadConfig(), uploadDir, demoMode: true },
+    });
+    const login = await demoApp.inject({
       method: "POST",
       url: "/auth/login",
       payload: { email: DEMO_EMAIL, password: DEMO_PASSWORD },
@@ -120,6 +126,7 @@ suite("security regressions", () => {
     expect(login.statusCode).toBe(200);
     expect(login.json()).toMatchObject({ isDemo: true });
     const cookie = cookieOf(login.headers);
+    await demoApp.close();
     const me = await app.inject({
       method: "GET",
       url: "/auth/me",
@@ -699,5 +706,490 @@ suite("security regressions", () => {
     });
     expect(deleted.statusCode).toBe(204);
     await expect(readdir(boardDir)).rejects.toThrow();
+  });
+
+  it("demo gate: demoMode off refuses demo-session and demo login", async () => {
+    await seedDemoSprint({ demoPassword: DEMO_PASSWORD });
+    const session = await app.inject({
+      method: "POST",
+      url: "/auth/demo-session",
+      payload: {},
+    });
+    expect(session.statusCode).toBe(503);
+    const login = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: DEMO_EMAIL, password: DEMO_PASSWORD },
+    });
+    expect(login.statusCode).toBe(503);
+  });
+
+  it("reserved demo domain cannot be registered", async () => {
+    for (const email of [
+      "someone@flowboard.dev",
+      "maya.chen@demo.flowboard.dev",
+      "anyone@sub.flowboard.dev",
+    ]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/auth/register",
+        payload: { email, password: "security-test-password" },
+      });
+      expect(response.statusCode, email).toBe(409);
+    }
+  });
+
+  it("refresh reuse revokes the whole session family", async () => {
+    const user = await register("Reuse User");
+    const refreshed = await app.inject({
+      method: "POST",
+      url: "/auth/refresh",
+      headers: { cookie: user.cookie },
+      payload: {},
+    });
+    expect(refreshed.statusCode).toBe(200);
+    const rotatedCookie = cookieOf(refreshed.headers);
+    // Replay the rotated-away refresh token.
+    const replay = await app.inject({
+      method: "POST",
+      url: "/auth/refresh",
+      headers: { cookie: user.cookie },
+      payload: {},
+    });
+    expect(replay.statusCode).toBe(401);
+    // The legitimately rotated successor dies with the family.
+    const successor = await app.inject({
+      method: "POST",
+      url: "/auth/refresh",
+      headers: { cookie: rotatedCookie },
+      payload: {},
+    });
+    expect(successor.statusCode).toBe(401);
+  });
+
+  it("logout requires a real credential", async () => {
+    const anonymous = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      payload: {},
+    });
+    expect(anonymous.statusCode).toBe(401);
+    const forged = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: "refresh_token=not-a-token" },
+      payload: {},
+    });
+    expect(forged.statusCode).toBe(401);
+  });
+
+  it("password change needs 10+ chars and revokes API tokens", async () => {
+    const user = await register("Password User");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api-tokens",
+      headers: { cookie: user.cookie },
+      payload: { name: "default expiry", scopes: ["read"] },
+    });
+    expect(created.statusCode).toBe(201);
+    const expiresAt = new Date(created.json().expiresAt).getTime();
+    const days = (expiresAt - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(89);
+    expect(days).toBeLessThan(91);
+    const short = await app.inject({
+      method: "POST",
+      url: "/auth/change-password",
+      headers: { cookie: user.cookie },
+      payload: {
+        currentPassword: "security-test-password",
+        newPassword: "short9chr",
+      },
+    });
+    expect(short.statusCode).toBe(400);
+    const changed = await app.inject({
+      method: "POST",
+      url: "/auth/change-password",
+      headers: { cookie: user.cookie },
+      payload: {
+        currentPassword: "security-test-password",
+        newPassword: "a-brand-new-password",
+      },
+    });
+    expect(changed.statusCode).toBe(200);
+    const [token] = await db
+      .select({ revokedAt: apiTokens.revokedAt })
+      .from(apiTokens)
+      .where(eq(apiTokens.id, created.json().id));
+    expect(token?.revokedAt).toBeTruthy();
+  });
+
+  it("departure and demotion disable creator artifacts", async () => {
+    const owner = await register("Artifact Owner");
+    const editor = await register("Artifact Editor");
+    const boardId = await makeBoard(owner.cookie);
+    await joinBoard(owner.cookie, boardId, editor, "editor");
+    const board = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const columnId = board.json().columns[0].id as string;
+    const rule = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: editor.cookie },
+      payload: {
+        trigger: { type: "checklist.completed" },
+        conditions: { columnId: null, labelId: null },
+        action: { type: "move", columnId, position: "bottom" },
+        enabled: true,
+      },
+    });
+    expect(rule.statusCode).toBe(201);
+    const button = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/card-buttons`,
+      headers: { cookie: editor.cookie },
+      payload: {
+        name: "Urgent",
+        action: { type: "set_priority", priority: "urgent" },
+      },
+    });
+    expect(button.statusCode).toBe(201);
+    const demoted = await app.inject({
+      method: "PATCH",
+      url: `/boards/${boardId}/members/${editor.id}`,
+      headers: { cookie: owner.cookie },
+      payload: { role: "viewer" },
+    });
+    expect(demoted.statusCode).toBe(200);
+    const rules = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(
+      rules.json().find((entry: { id: string }) => entry.id === rule.json().id)
+        .enabled,
+    ).toBe(false);
+    const buttons = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/card-buttons`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(buttons.json().items).toHaveLength(0);
+  });
+
+  it("ownership transfer disables the outgoing owner's webhooks", async () => {
+    const owner = await register("Transfer Owner");
+    const editor = await register("Transfer Editor");
+    const boardId = await makeBoard(owner.cookie);
+    await joinBoard(owner.cookie, boardId, editor, "editor");
+    const hook = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/webhooks`,
+      headers: { cookie: owner.cookie },
+      payload: { url: "https://example.com/hook", events: ["*"] },
+    });
+    expect(hook.statusCode).toBe(201);
+    const offer = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/ownership-transfer`,
+      headers: { cookie: owner.cookie },
+      payload: { toUserId: editor.id },
+    });
+    expect(offer.statusCode).toBe(201);
+    const accepted = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/ownership-transfer/${offer.json().id}/accept`,
+      headers: { cookie: editor.cookie },
+      payload: {},
+    });
+    expect(accepted.statusCode).toBe(200);
+    const [row] = await db
+      .select({ enabled: webhooks.enabled })
+      .from(webhooks)
+      .where(eq(webhooks.id, hook.json().id));
+    expect(row?.enabled).toBe(false);
+  });
+
+  it("permanent card deletion removes attachment files", async () => {
+    const owner = await register("File Owner");
+    const boardId = await makeBoard(owner.cookie);
+    const board = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const columnId = board.json().columns[0].id as string;
+    const card = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards`,
+      headers: { cookie: owner.cookie },
+      payload: { columnId, title: "File card" },
+    });
+    const cardId = card.json().id as string;
+    const upload = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards/${cardId}/attachments`,
+      headers: {
+        cookie: owner.cookie,
+        "content-type": "text/plain",
+        "x-file-name": encodeURIComponent("notes.txt"),
+      },
+      payload: Buffer.from("hello flowboard"),
+    });
+    expect(upload.statusCode).toBe(201);
+    const cardDir = join(uploadDir, boardId, cardId);
+    expect(await readdir(cardDir)).toHaveLength(1);
+    const download = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards/${cardId}/attachments/${upload.json().id}/download`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(download.headers["content-security-policy"]).toContain("sandbox");
+    await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards/${cardId}/archive`,
+      headers: { cookie: owner.cookie },
+      payload: {},
+    });
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/boards/${boardId}/cards/${cardId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(await readdir(cardDir)).toHaveLength(0);
+  });
+
+  it("import drops unknown automations, respects enabled, pairs by id", async () => {
+    const owner = await register("Import Owner");
+    const cards = Array.from({ length: 250 }, (_, index) => ({
+      column: "Todo",
+      title: `Imported ${index}`,
+      description: "",
+      labels: [],
+      priority: "none",
+      checklist: [],
+      comments:
+        index === 249 ? [{ authorName: "Ana", body: "last card comment" }] : [],
+      links:
+        index === 249
+          ? [{ url: "https://example.com/last", title: "last" }]
+          : [],
+    }));
+    const imported = await app.inject({
+      method: "POST",
+      url: "/boards/import",
+      headers: { cookie: owner.cookie },
+      payload: {
+        format: "flowboard-board/v1",
+        board: { name: "Imported security board" },
+        columns: [{ name: "Todo" }, { name: "Done" }],
+        labels: [],
+        cards,
+        automations: [
+          {
+            trigger: { type: "checklist.completed" },
+            conditions: { column: null, label: null },
+            action: { type: "explode_everything" },
+            enabled: true,
+          },
+          {
+            trigger: { type: "checklist.completed" },
+            conditions: { column: null, label: null },
+            action: { type: "move", column: "Done", position: "bottom" },
+            enabled: false,
+          },
+        ],
+      },
+    });
+    expect(imported.statusCode).toBe(201);
+    const boardId = imported.json().id as string;
+    const rules = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(rules.json()).toHaveLength(1);
+    expect(rules.json()[0].enabled).toBe(false);
+    expect(rules.json()[0].action.type).toBe("move");
+    const snapshot = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const todo = snapshot
+      .json()
+      .columns.find((column: { name: string }) => column.name === "Todo");
+    expect(todo.totalCards).toBe(250);
+    const page = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards?columnId=${todo.id}&limit=500`,
+      headers: { cookie: owner.cookie },
+    });
+    const last = page
+      .json()
+      .items.find((card: { title: string }) => card.title === "Imported 249");
+    const comments = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards/${last.id}/comments`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(comments.json().items[0].body).toContain("last card comment");
+    const links = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards/${last.id}/links`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(links.json()).toHaveLength(1);
+  });
+
+  it("pagination limits are strict and bulk checklist is all-or-nothing", async () => {
+    const owner = await register("Paging Owner");
+    for (const url of [
+      "/notifications?limit=abc",
+      "/notifications?limit=1.5",
+      "/notifications?limit=0",
+    ]) {
+      const response = await app.inject({
+        method: "GET",
+        url,
+        headers: { cookie: owner.cookie },
+      });
+      expect(response.statusCode, url).toBe(400);
+    }
+    const boardId = await makeBoard(owner.cookie);
+    const board = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const columnId = board.json().columns[0].id as string;
+    const card = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards`,
+      headers: { cookie: owner.cookie },
+      payload: { columnId, title: "Bulk card" },
+    });
+    const cardId = card.json().id as string;
+    const badLimit = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards/${cardId}/comments?limit=2.5`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(badLimit.statusCode).toBe(400);
+    const overflow = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards/${cardId}/checklist/bulk`,
+      headers: { cookie: owner.cookie },
+      payload: {
+        items: Array.from({ length: 51 }, (_, i) => `item ${i}`),
+      },
+    });
+    expect(overflow.statusCode).toBe(400);
+    const checklist = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/cards/${cardId}/checklist`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(checklist.json().items).toHaveLength(0);
+  });
+
+  it("viewer listing automations does not mutate; editor listing cleans up", async () => {
+    const owner = await register("Rule Owner");
+    const viewer = await register("Rule Viewer");
+    const boardId = await makeBoard(owner.cookie);
+    await joinBoard(owner.cookie, boardId, viewer, "viewer");
+    const label = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/labels`,
+      headers: { cookie: owner.cookie },
+      payload: { name: "Doomed", color: "#d64545" },
+    });
+    expect(label.statusCode).toBe(201);
+    const rule = await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: owner.cookie },
+      payload: {
+        trigger: { type: "checklist.completed" },
+        conditions: { columnId: null, labelId: null },
+        action: { type: "add_label", labelId: label.json().id },
+        enabled: true,
+      },
+    });
+    expect(rule.statusCode).toBe(201);
+    const deletedLabel = await app.inject({
+      method: "DELETE",
+      url: `/boards/${boardId}/labels/${label.json().id}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(deletedLabel.statusCode).toBe(204);
+    const viewerList = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: viewer.cookie },
+    });
+    expect(
+      viewerList
+        .json()
+        .find((entry: { id: string }) => entry.id === rule.json().id).enabled,
+    ).toBe(true);
+    const ownerList = await app.inject({
+      method: "GET",
+      url: `/boards/${boardId}/automations`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(
+      ownerList
+        .json()
+        .find((entry: { id: string }) => entry.id === rule.json().id).enabled,
+    ).toBe(false);
+  });
+
+  it("rate limits key on the real client behind the web tier", async () => {
+    const email = `ratelimit-${crypto.randomUUID()}@example.com`;
+    const attempt = (headers: Record<string, string>, remoteAddress: string) =>
+      app.inject({
+        method: "POST",
+        url: "/auth/login",
+        headers,
+        remoteAddress,
+        payload: { email, password: "wrong-password" },
+      });
+    // Ten failures from one real client (vouched by the web tier).
+    for (let i = 0; i < 10; i += 1) {
+      const response = await attempt(
+        { "x-flowboard-client-ip": "192.0.2.10" },
+        "127.0.0.1",
+      );
+      expect(response.statusCode).toBe(401);
+    }
+    const limited = await attempt(
+      { "x-flowboard-client-ip": "192.0.2.10" },
+      "127.0.0.1",
+    );
+    expect(limited.statusCode).toBe(429);
+    // A different real client behind the same web tier is unaffected.
+    const other = await attempt(
+      { "x-flowboard-client-ip": "192.0.2.11" },
+      "127.0.0.1",
+    );
+    expect(other.statusCode).toBe(401);
+    // Direct public peer spoofing the header shares its own bucket.
+    for (let i = 0; i < 10; i += 1) {
+      const response = await attempt(
+        { "x-flowboard-client-ip": `192.0.2.${20 + i}` },
+        "198.51.100.99",
+      );
+      expect(response.statusCode).toBe(401);
+    }
+    const spoofLimited = await attempt(
+      { "x-flowboard-client-ip": "192.0.2.250" },
+      "198.51.100.99",
+    );
+    expect(spoofLimited.statusCode).toBe(429);
   });
 });
