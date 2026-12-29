@@ -80,6 +80,36 @@ describe("runtime deployment configuration", () => {
     ]);
   });
 
+  it("never lets a double-slash path escape the API origin", () => {
+    expect(
+      getApiProxyUrl(
+        "https://board.example.test/api//evil.example/steal",
+        "http://api:4000",
+      ),
+    ).toBe("http://api:4000/evil.example/steal");
+  });
+
+  it("drops client-supplied forwarding headers", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-forwarded-for")).toBeNull();
+      expect(headers.get("x-forwarded-host")).toBeNull();
+      expect(headers.get("forwarded")).toBeNull();
+      return new Response("{}", { status: 200 });
+    });
+    const request = new Request("https://board.example.test/api/boards", {
+      headers: {
+        "x-forwarded-for": "1.2.3.4",
+        "x-forwarded-host": "evil.example",
+        forwarded: "for=1.2.3.4",
+      },
+    });
+    const response = await proxyApiRequest(request, fetcher, {
+      API_ORIGIN: "http://api:4000",
+    });
+    expect(response.status).toBe(200);
+  });
+
   it("fails closed when the API origin is missing", async () => {
     const response = await proxyApiRequest(
       new Request("https://board.example.test/api/health"),
