@@ -115,8 +115,9 @@ a seven-person team, comments, checklists, archived Sprint 23 trash
 and four automation rules). Each demo session lives on the device
 that asked for it: create, edit and delete boards and cards freely —
 including the Sprint clone — and nothing persists. Signing out
-discards the sandbox whole; an abandoned one is reaped after
-24 hours, and the next entry starts from the pristine canonical
+discards the sandbox whole; an abandoned one expires after
+2 hours without activity (8 hours at most) and is reaped, and
+the next entry starts from the pristine canonical
 board again. Two demo visitors never see each other's sandbox;
 collaborating for real takes a registered account and an invitation.
 Demo sessions cannot change identity or account settings, create API

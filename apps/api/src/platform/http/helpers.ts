@@ -3,7 +3,11 @@ import type { FastifyRequest } from "fastify";
 import { can, type BoardAction, type BoardRole } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { memberships, refreshSessions, users } from "../db/schema.js";
-import { isDemoEmail } from "../demo-account.js";
+import {
+  DEMO_SANDBOX_ACTIVITY_THROTTLE_MINUTES,
+  demoSandboxEffectiveExpiry,
+  isDemoEmail,
+} from "../demo-account.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../errors.js";
 
 /**
@@ -23,8 +27,14 @@ export async function verifyAccessSession(
   const payload = request.user as { kind?: string; sid?: string; sub?: string };
   if (payload.kind !== "access" || !payload.sid || !payload.sub)
     throw unauthorized("Authentication required");
+  const now = new Date();
   const [session] = await db
-    .select({ id: refreshSessions.id, demoExpiresAt: users.demoExpiresAt })
+    .select({
+      id: refreshSessions.id,
+      demoExpiresAt: users.demoExpiresAt,
+      demoLastActivityAt: users.demoLastActivityAt,
+      demoAbsoluteExpiresAt: users.demoAbsoluteExpiresAt,
+    })
     .from(refreshSessions)
     .innerJoin(users, eq(users.id, refreshSessions.userId))
     .where(
@@ -32,15 +42,38 @@ export async function verifyAccessSession(
         eq(refreshSessions.id, payload.sid),
         eq(refreshSessions.userId, payload.sub),
         isNull(refreshSessions.revokedAt),
-        gt(refreshSessions.expiresAt, new Date()),
+        gt(refreshSessions.expiresAt, now),
       ),
     )
     .limit(1);
   if (!session) throw unauthorized("Authentication required");
   // An expired demo sandbox is dead even if its tokens have not aged
   // out; cleanup deletes the rows, this keeps it unusable meanwhile.
-  if (session.demoExpiresAt && session.demoExpiresAt <= new Date())
+  if (session.demoExpiresAt && session.demoExpiresAt <= now)
     throw unauthorized("Authentication required");
+  if (session.demoExpiresAt) {
+    // Authenticated HTTP activity renews the idle window, throttled
+    // to one write per few minutes and never past the absolute cap.
+    // Token refresh and the realtime heartbeat deliberately do not
+    // pass through here, so an abandoned open tab cannot keep its
+    // sandbox alive; minting a fresh socket ticket does count.
+    const absoluteExpiresAt =
+      session.demoAbsoluteExpiresAt ?? session.demoExpiresAt;
+    const lastActivity = session.demoLastActivityAt;
+    const throttleMs = DEMO_SANDBOX_ACTIVITY_THROTTLE_MINUTES * 60_000;
+    if (!lastActivity || now.getTime() - lastActivity.getTime() >= throttleMs) {
+      const nextExpiry = demoSandboxEffectiveExpiry(now, absoluteExpiresAt);
+      if (nextExpiry > session.demoExpiresAt)
+        await db
+          .update(users)
+          .set({
+            demoExpiresAt: nextExpiry,
+            demoLastActivityAt: now,
+            demoAbsoluteExpiresAt: absoluteExpiresAt,
+          })
+          .where(and(eq(users.id, payload.sub), gt(users.demoExpiresAt, now)));
+    }
+  }
 }
 
 export const authenticate = {

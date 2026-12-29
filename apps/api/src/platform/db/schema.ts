@@ -24,9 +24,17 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  // Ephemeral demo sandbox sessions only: when this passes, the
-  // session is dead and cleanup deletes the user and its boards.
+  // Ephemeral demo sandbox sessions only. demoExpiresAt is the
+  // effective expiry (idle deadline capped by the absolute one);
+  // when it passes, the session is dead and cleanup deletes the
+  // user and its boards.
   demoExpiresAt: timestamp("demo_expires_at", { withTimezone: true }),
+  demoLastActivityAt: timestamp("demo_last_activity_at", {
+    withTimezone: true,
+  }),
+  demoAbsoluteExpiresAt: timestamp("demo_absolute_expires_at", {
+    withTimezone: true,
+  }),
 });
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -63,7 +63,8 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
   clone of the canonical Sprint board on the device that asked for
   it. Content is fully editable and deletable inside the sandbox
   (boards included); signing out discards it, abandoned sandboxes
-  expire after 24 hours, and identity/settings/tokens/webhooks/
+  expire after 2 hours without activity (8 hours at most), and
+  identity/settings/tokens/webhooks/
   invitations stay read-only with `403` in the API.
 - **GHCR `latest` tracks the newest stable release.** Only a stable
   `vX.Y.Z` tag moves `latest` (pre-releases and manual branch runs

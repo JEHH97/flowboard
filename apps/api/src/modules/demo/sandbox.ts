@@ -26,8 +26,9 @@ import {
 } from "../../platform/db/schema.js";
 import {
   DEMO_EMAIL,
-  DEMO_SANDBOX_TTL_HOURS,
+  DEMO_SANDBOX_MAX_HOURS,
   DEMO_STABLE_ID_PREFIX,
+  demoSandboxEffectiveExpiry,
   isCanonicalDemoId,
 } from "../../platform/demo-account.js";
 import { ApiError } from "../../platform/errors.js";
@@ -42,7 +43,8 @@ import { DEMO_COLUMNS } from "./data/board.js";
  * residue from the old shared-account model never leaks in). The
  * sandbox can create, edit and delete content freely — including its
  * clone of the canonical board — and is deleted whole on logout or
- * when its TTL lapses. The canonical account/board are only ever
+ * on expiry (2 h idle, 8 h maximum). The canonical account/board
+ * are only ever
  * read here, never mutated.
  */
 
@@ -97,7 +99,11 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
   // Random password, hashed before the transaction: the sandbox is
   // entered only through the session endpoint, never by credential.
   const passwordHash = await argon2.hash(randomBytes(32).toString("base64url"));
-  const expiresAt = new Date(Date.now() + DEMO_SANDBOX_TTL_HOURS * 3600_000);
+  const now = new Date();
+  const absoluteExpiresAt = new Date(
+    now.getTime() + DEMO_SANDBOX_MAX_HOURS * 3600_000,
+  );
+  const expiresAt = demoSandboxEffectiveExpiry(now, absoluteExpiresAt);
   return db.transaction(async (tx) => {
     const canonical = await locateCanonicalBoard(tx);
     if (!canonical)
@@ -115,6 +121,8 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
         displayName: "Flowboard Demo",
         passwordHash,
         demoExpiresAt: expiresAt,
+        demoLastActivityAt: now,
+        demoAbsoluteExpiresAt: absoluteExpiresAt,
       })
       .returning({ id: users.id });
     if (!user) throw new Error("Could not create demo sandbox");
@@ -407,7 +415,7 @@ export async function deleteDemoSandbox(
   return true;
 }
 
-/** TTL cleanup for sandboxes abandoned without logout. */
+/** Expiry cleanup for sandboxes abandoned without logout. */
 export async function purgeExpiredDemoSandboxes(
   uploadDir: string,
   now = new Date(),

@@ -45,7 +45,8 @@ they do not make any deployment invulnerable.
   preferences, API tokens, webhooks, invitations, membership changes
   and ownership transfer. Signing out deletes the sandbox whole
   (boards, activity, notifications, jobs, attachment files, sessions);
-  abandoned sandboxes expire after 24 hours and are reaped by the
+  abandoned sandboxes expire after 2 hours without activity
+  (8 hours at most) and are reaped by the
   hourly retention job, and expired sessions stop authenticating
   immediately. Sandboxes are capped at 10 boards and 500 cards and
   creation is rate-limited per IP. The demo email and sandbox

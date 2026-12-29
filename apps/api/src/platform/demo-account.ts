@@ -3,7 +3,8 @@
  * Sprint board that every sandbox is cloned from; nobody signs in as
  * that account any more. Each demo session is an ephemeral user
  * (`demo+<uuid>@flowboard.dev`, `users.demo_expires_at` set) with its
- * own clone, discarded on logout or when the TTL lapses.
+ * own clone, discarded on logout or when it expires: 2 hours
+ * without authenticated activity, 8 hours at most from creation.
  */
 export const DEMO_EMAIL = "demo@flowboard.dev";
 
@@ -15,8 +16,28 @@ export function isDemoEmail(email: string | null | undefined): boolean {
   return email === DEMO_EMAIL || EPHEMERAL_DEMO_EMAIL.test(email ?? "");
 }
 
-/** How long an abandoned demo sandbox may live before cleanup. */
-export const DEMO_SANDBOX_TTL_HOURS = 24;
+/** Idle window: authenticated activity renews the sandbox. */
+export const DEMO_SANDBOX_IDLE_HOURS = 2;
+/** Absolute cap from creation, however active the visitor is. */
+export const DEMO_SANDBOX_MAX_HOURS = 8;
+/**
+ * Activity writes are throttled: at most one renewal write per
+ * sandbox per this many minutes, however many requests arrive.
+ */
+export const DEMO_SANDBOX_ACTIVITY_THROTTLE_MINUTES = 5;
+
+/** Effective expiry: idle deadline, never past the absolute cap. */
+export function demoSandboxEffectiveExpiry(
+  now: Date,
+  absoluteExpiresAt: Date,
+): Date {
+  return new Date(
+    Math.min(
+      now.getTime() + DEMO_SANDBOX_IDLE_HOURS * 3600_000,
+      absoluteExpiresAt.getTime(),
+    ),
+  );
+}
 /** Anti-abuse caps inside one sandbox (canonical clone included). */
 export const DEMO_SANDBOX_MAX_BOARDS = 10;
 export const DEMO_SANDBOX_MAX_CARDS = 500;

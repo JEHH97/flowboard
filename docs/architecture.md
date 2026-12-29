@@ -107,8 +107,10 @@ section is how the controls are built.
   `ALLOW_LOCAL_ORIGINS=true`.
 - Demo sessions are ephemeral sandboxes (`modules/demo/sandbox.ts`):
   entering the demo clones the canonical board's stable rows into a
-  throwaway user (`users.demo_expires_at`, 24 h TTL) in one
-  transaction; logout deletes the user and everything it owns, and
+  throwaway user in one transaction (`users.demo_expires_at` is the
+  effective expiry: 2 h idle, renewed by authenticated activity,
+  8 h absolute cap); logout deletes the user and everything it owns,
+  and
   the hourly retention job reaps abandoned sandboxes. The canonical
   account is never signed into and its board cannot be deleted.
   `requireNotDemoAccount` guards identity and persistent access

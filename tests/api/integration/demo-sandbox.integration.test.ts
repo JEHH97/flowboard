@@ -301,6 +301,130 @@ suite("ephemeral demo sandboxes", () => {
     expect(canonical.statusCode).toBe(403);
   });
 
+  it("expires after 2 h idle or 8 h absolute; activity renews, throttled", async () => {
+    const hour = 3600_000;
+    const expiryOf = async (userId: string) => {
+      const [row] = await db
+        .select({
+          demoExpiresAt: users.demoExpiresAt,
+          demoLastActivityAt: users.demoLastActivityAt,
+          demoAbsoluteExpiresAt: users.demoAbsoluteExpiresAt,
+        })
+        .from(users)
+        .where(eq(users.id, userId));
+      return row;
+    };
+
+    // Fresh sandbox: idle deadline ~2 h, absolute cap ~8 h.
+    const active = await enterDemo();
+    const fresh = await expiryOf(active.userId);
+    expect(fresh?.demoExpiresAt?.getTime()).toBeGreaterThan(
+      Date.now() + 1.9 * hour,
+    );
+    expect(fresh?.demoExpiresAt?.getTime()).toBeLessThan(
+      Date.now() + 2.1 * hour,
+    );
+    expect(fresh?.demoAbsoluteExpiresAt?.getTime()).toBeGreaterThan(
+      Date.now() + 7.9 * hour,
+    );
+    expect(fresh?.demoAbsoluteExpiresAt?.getTime()).toBeLessThan(
+      Date.now() + 8.1 * hour,
+    );
+
+    // Activity near the idle deadline renews the window.
+    await db
+      .update(users)
+      .set({
+        demoLastActivityAt: new Date(Date.now() - 1.9 * hour),
+        demoExpiresAt: new Date(Date.now() + 0.1 * hour),
+      })
+      .where(eq(users.id, active.userId));
+    const renewed = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: active.cookie },
+    });
+    expect(renewed.statusCode).toBe(200);
+    const afterActivity = await expiryOf(active.userId);
+    expect(afterActivity?.demoExpiresAt?.getTime()).toBeGreaterThan(
+      Date.now() + 1.9 * hour,
+    );
+    expect(afterActivity?.demoLastActivityAt?.getTime()).toBeGreaterThan(
+      Date.now() - 60_000,
+    );
+
+    // Renewal writes are throttled: fresh activity does not rewrite.
+    const throttledExpiry = new Date(Date.now() + hour);
+    await db
+      .update(users)
+      .set({
+        demoLastActivityAt: new Date(Date.now() - 60_000),
+        demoExpiresAt: throttledExpiry,
+      })
+      .where(eq(users.id, active.userId));
+    await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: active.cookie },
+    });
+    expect((await expiryOf(active.userId))?.demoExpiresAt?.getTime()).toBe(
+      throttledExpiry.getTime(),
+    );
+
+    // Two idle hours: dead immediately, then reaped.
+    await db
+      .update(users)
+      .set({
+        demoLastActivityAt: new Date(Date.now() - 2 * hour),
+        demoExpiresAt: new Date(Date.now() - 1000),
+      })
+      .where(eq(users.id, active.userId));
+    const idleMe = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: active.cookie },
+    });
+    expect(idleMe.statusCode).toBe(401);
+    expect(await purgeExpiredDemoSandboxes(uploadDir)).toBeGreaterThan(0);
+    expect(await expiryOf(active.userId)).toBeUndefined();
+
+    // Activity cannot push past the 8 h absolute cap.
+    const capped = await enterDemo();
+    const cap = new Date(Date.now() + 0.5 * hour);
+    await db
+      .update(users)
+      .set({
+        demoLastActivityAt: new Date(Date.now() - hour),
+        demoExpiresAt: cap,
+        demoAbsoluteExpiresAt: cap,
+      })
+      .where(eq(users.id, capped.userId));
+    const cappedBoards = await app.inject({
+      method: "GET",
+      url: "/boards",
+      headers: { cookie: capped.cookie },
+    });
+    expect(cappedBoards.statusCode).toBe(200);
+    expect((await expiryOf(capped.userId))?.demoExpiresAt?.getTime()).toBe(
+      cap.getTime(),
+    );
+    await db
+      .update(users)
+      .set({
+        demoExpiresAt: new Date(Date.now() - 1000),
+        demoAbsoluteExpiresAt: new Date(Date.now() - 1000),
+      })
+      .where(eq(users.id, capped.userId));
+    const cappedMe = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: capped.cookie },
+    });
+    expect(cappedMe.statusCode).toBe(401);
+    expect(await purgeExpiredDemoSandboxes(uploadDir)).toBeGreaterThan(0);
+    expect(await expiryOf(capped.userId)).toBeUndefined();
+  });
+
   it("demo credential login mints a sandbox, never the canonical account", async () => {
     const login = await app.inject({
       method: "POST",

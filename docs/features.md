@@ -277,7 +277,8 @@ demo user. Inside it, content is fully free — create, rename and
 delete boards (including the Sprint clone itself), cards, comments,
 checklists, columns, labels, automations and templates — and nothing
 persists: signing out discards the sandbox whole, an abandoned one
-expires after 24 hours, and the next entry starts from the pristine
+expires after 2 hours without activity (8 hours at most), and the
+next entry starts from the pristine
 canonical board. Simultaneous demo sessions are isolated, realtime
 included; two visitors no longer collaborate on one shared board, so
 real collaboration takes a registered account and an invitation.
