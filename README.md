@@ -1,135 +1,97 @@
-# Flowboard
+<p align="center">
+  <img src="apps/web/public/icon.svg" width="76" height="76" alt="Flowboard logo">
+</p>
 
-[![CI](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml)
-[![Docker build](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](CHANGELOG.md)
+<h1 align="center">Flowboard</h1>
 
-Flowboard is a real-time collaborative Kanban app for small teams: boards,
-columns and cards that update live for everyone looking at them, with
-comments, checklists, an activity trail and per-board automations — no
-process overhead, no setup ceremony.
+<p align="center">
+  <strong>Self-hosted, real-time Kanban for small teams.</strong><br>
+  Your boards, your server, your data — no external service in between.
+</p>
 
-Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
-· License: [MIT](LICENSE)
+<p align="center">
+  <a href="https://github.com/JEHH97/flowboard/actions/workflows/ci.yml"><img src="https://github.com/JEHH97/flowboard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml"><img src="https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml/badge.svg" alt="Docker build"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-3.0.0-14684c.svg" alt="Version 3.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
+</p>
 
-![Flowboard board in light theme](docs/assets/board-light.png)
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#deployment">Deployment</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-![Flowboard board in dark theme](docs/assets/board-dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
+  <img alt="Flowboard board with Backlog, Ready and In progress columns, live presence and card labels" src="docs/assets/board-light.png">
+</picture>
 
-## Features
+Boards, columns and cards that update live for everyone looking at them,
+with comments, checklists, an activity trail and per-board automations —
+no process overhead, no setup ceremony.
 
-- **Boards that flow** — drag cards and columns with mouse, touch
-  (long-press) or keyboard (Space picks up, arrows move, Space drops);
-  fractional ordering with optimistic-concurrency versions, so two people
-  moving things at once get a clean conflict instead of a lost update.
-- **Realtime collaboration** — sequenced board events applied
-  incrementally, presence avatars, snapshot resync on gaps, reconnect
-  with backoff. One API instance needs no extra services; Redis is
-  optional and only fans events out across multiple API instances.
-- **Card conversations** — comments with @mentions (highlighted in
-  place), editing, owner moderation, cursor pagination, an anti-spam
-  rate limit and a safe Markdown subset (raw HTML stays inert text).
-  Viewers can join the conversation without gaining edits. Mentions,
-  assignments and due dates feed grouped in-app notifications and a
-  personal My tasks view.
-- **Checklists** — multiple named lists per card, drag to reorder,
-  live progress on the card face (`2/3`) in every open client.
-- **Activity log** — every mutation recorded in the same transaction,
-  readable per board and per card, paginated and live. Nothing happens
-  silently: automation effects are explained in toasts and in the log.
-- **Archive with trash** — archiving is the primary, reversible action
-  for cards and columns, with undo toasts and a searchable trash to
-  restore or permanently delete.
-- **Board templates** — thirteen predefined starting points (Simple
-  Kanban, Software sprint, Bug triage, Product launch, Personal,
-  Content calendar, Hiring pipeline, and more) with or without sample
-  cards; a new account's first board starts from Simple Kanban. Any
-  board can be saved as a template, and card/checklist templates
-  travel as versioned JSON.
-- **Automations, both ways** — per-board "when X, do Y" rules: checklist
-  completed/reopened, card moved into a column →
-  move, assign, label or archive. Rules run on the server inside the
-  triggering transaction, never chain into each other, and every effect
-  is toasted and logged. The canonical pair (checklist done → In
-  review, reopened → back to In progress) works in both directions.
-- **Roles, invites and member management** — owner / editor / viewer
-  per board, checked by the API on every read, mutation and socket
-  join; email-bound invite links that never downgrade an existing
-  membership. The Share dialog lists members with live presence and
-  pending invitations; the owner changes roles, removes members and
-  revokes invitations with immediate effect (open windows included),
-  members can leave, and ownership transfers only when the recipient
-  accepts. Viewers can view and comment. Details:
-  [docs/member-management.md](docs/member-management.md).
-- **Views, filters and search** — Board, Calendar, Table, Timeline
-  and Swimlanes over the same snapshot; accent-insensitive search
-  plus label, assignee, priority and overdue filters. Global search
-  covers only boards you belong to and opens with suggestions:
-  assigned to me, overdue, recent cards and labels in use.
-- **Rich cards and portability** — file attachments (allowlisted,
-  type-verified, quota-limited), card dependencies with blocker
-  badges, custom fields, priority and start/due dates, soft column
-  WIP limits, versioned JSON/ZIP/CSV export and validated Flowboard
-  or Trello JSON import.
-- **API and webhooks** — a public `/api/v1` REST API with scoped,
-  revocable personal tokens and an OpenAPI document; owner-managed
-  webhooks signed with HMAC and protected against SSRF. Optional
-  operator SMTP sends invitation, email-verification and
-  password-reset mail plus a notification digest.
-- **Mobile and PWA** — the same features on the phone: swipe between
-  columns and inside them, bottom-sheet menus, a calendar agenda and
-  a sticky first table column on small screens, 40–44 px touch
-  targets and safe-area padding. Flowboard installs as a PWA; its
-  service worker caches only the app shell, never `/api/` data.
-- **Polished everywhere** — light/dark themes, English/Spanish
-  interface (language lives in the user menu, not the topbar), a
-  minimal topbar, one Board menu grouped by intent, a command
-  palette (Ctrl/⌘ K or the Board menu), focus-trapped drawers,
-  native dialogs, reduced-motion respect. On desktop the wheel
-  scrolls the column under the cursor vertically, Shift+wheel (or a
-  trackpad sideways swipe) moves the board, and dragging the board
-  background pans it.
+| Own your data                                                                                            | Realtime without ceremony                                                                                         | Complete, not bloated                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Runs on your server with Docker and PostgreSQL. Export everything as JSON, ZIP or CSV whenever you want. | Presence, sequenced live events and snapshot resync. One API instance needs no extra services; Redis is optional. | Views, search, templates, automations, API and webhooks — in one focused app, in English and Spanish. |
 
-![Flowboard card details dialog](docs/assets/card-details.png)
+## Quickstart
 
-![Flowboard board on mobile](docs/assets/board-mobile.png)
-
-## Quickstart (local)
-
-Prerequisites: Docker Compose. The root `docker-compose.yml` is a
-**local development stack only**: known credentials, the demo seed,
-and only the web port reachable from your LAN for phone testing,
-while the API, PostgreSQL and Redis bind to loopback only. Never deploy it to the
-internet; production uses [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). One
-command starts PostgreSQL, applies migrations, seeds the demo
-workspace and starts web + API:
+Try it locally with Docker Compose — one command starts PostgreSQL,
+applies migrations, seeds the demo workspace and starts web + API:
 
 ```sh
+git clone https://github.com/JEHH97/flowboard.git
+cd flowboard
 docker compose up --build
 ```
 
-Open [http://localhost:3001](http://localhost:3001) and use **Try the
-live demo** to land on your own private clone of the seeded
-**Sprint 24 · Plataforma** board (22 active cards, six columns, labels,
-a seven-person team, comments, checklists, archived Sprint 23 trash
-and four automation rules). Each demo session lives on the device
-that asked for it: create, edit and delete boards and cards freely —
-including the Sprint clone — and nothing persists. Signing out
-discards the sandbox whole; an abandoned one expires after
-2 hours without activity (8 hours at most) and is reaped, and
-the next entry starts from the pristine canonical
-board again. Two demo visitors never see each other's sandbox;
-collaborating for real takes a registered account and an invitation.
-Demo sessions cannot change identity or account settings, create API
-tokens or webhooks, or invite members (the API answers `403`); they
-are capped at 10 boards and 500 cards, and sandbox creation is
-rate-limited per IP. The canonical seed belongs exclusively to the
-demo account, is never seeded into registered accounts, and no other
-account can open it. While the API runs with `RUN_SEED=true` the
-canonical board also refreshes every six hours so overdue/due-today
-stats stay current. File uploads are disabled while the seed mode is
-on. The security model is documented in [SECURITY.md](SECURITY.md).
+Open [http://localhost:3001](http://localhost:3001) and choose
+**Try the live demo** to land on your own private, disposable clone of
+the seeded **Sprint 24 · Plataforma** board. Create, edit and delete
+freely; signing out discards the sandbox and the next entry starts
+pristine again.
+
+> [!WARNING]
+> The root `docker-compose.yml` is a **local development stack only**
+> (known credentials, demo seed). Never deploy it to the internet.
+> For a real instance, use the prebuilt GHCR images and the
+> [Docker deployment guide](DEPLOY-DOCKER.md).
+
+## Features
+
+| Area                         | What you get                                                                                                                                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Boards that flow**         | Drag cards and columns with mouse, touch (long-press) or keyboard; fractional ordering with optimistic-concurrency versions, so simultaneous moves conflict cleanly instead of losing updates.                                  |
+| **Realtime collaboration**   | Presence avatars, sequenced board events applied incrementally, snapshot resync on gaps, reconnect with backoff.                                                                                                                |
+| **Card conversations**       | Comments with @mentions, safe Markdown, editing and owner moderation; viewers can join the conversation without gaining edits. Mentions, assignments and due dates feed grouped notifications and a personal **My tasks** view. |
+| **Checklists & activity**    | Multiple named checklists per card with live progress on the card face, and a transactional activity log per board and per card — nothing happens silently.                                                                     |
+| **Templates & automations**  | Thirteen predefined board templates, save any board as a template, and per-board "when X, do Y" rules that run inside the triggering transaction and never chain into each other.                                               |
+| **Roles & members**          | Owner / editor / viewer per board, checked by the API on every read, mutation and socket join; email-bound invites, live presence in the Share dialog and ownership transfer with acceptance.                                   |
+| **Views & search**           | Board, Calendar, Table, Timeline and Swimlanes over the same snapshot, plus accent-insensitive global search scoped to your boards.                                                                                             |
+| **Rich cards & portability** | Attachments, dependencies, custom fields, priority and start/due dates, soft WIP limits, versioned JSON/ZIP/CSV export and validated Flowboard or Trello import.                                                                |
+| **API & webhooks**           | Public `/api/v1` REST API with scoped, revocable personal tokens and OpenAPI; owner-managed webhooks signed with HMAC. Optional operator SMTP for invitations, verification, password reset and digests.                        |
+| **Mobile & PWA**             | The same features on the phone — swipe, bottom sheets, calendar agenda, 40–44 px touch targets — installable as a PWA that never caches `/api/` data.                                                                           |
+
+The full behaviour of every feature is documented in
+[docs/features.md](docs/features.md).
+
+<p align="center">
+  <img src="docs/assets/card-details.png" width="68%" alt="Flowboard card details dialog with checklists, comments and activity">
+  <img src="docs/assets/board-mobile.png" width="24%" alt="Flowboard board on mobile">
+</p>
+
+## Local development
+
+Prerequisites: Docker Compose. In the local stack only the web port is
+reachable from your LAN (for phone testing); the API, PostgreSQL and
+Redis bind to loopback only. The demo sandbox is capped at 10 boards
+and 500 cards, cannot change identity or account settings, create API
+tokens or webhooks, or invite members (the API answers `403`), and
+file uploads are disabled while the seed mode is on. The security
+model is documented in [SECURITY.md](SECURITY.md).
 
 ### Accounts and email
 
