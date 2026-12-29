@@ -40,12 +40,17 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --
 ```
 
 Use the first generated random value for `JWT_SECRET`, a different one for
-`REFRESH_TOKEN_SECRET`, and a separate one for `POSTGRES_PASSWORD`. Hex output
+`REFRESH_TOKEN_SECRET`, and a separate one for `POSTGRES_PASSWORD`. The two
+signing secrets must differ and be at least 32 characters; the API refuses to
+start otherwise. Hex output
 is URL-safe for the generated PostgreSQL connection string. Replace
 `DEMO_PASSWORD` with a strong value for a shared deployment. `RUN_SEED=true` is
 the default and creates/synchronizes the demo user and the Sprint 24 ·
 Plataforma sample board at API startup; set `RUN_SEED=false` to skip demo
-seeding. The seed adopts an existing legacy demo board ("Product Launch") in
+seeding. While the seed mode is on, the shared demo account's settings are
+read-only in the UI and rejected with `403` by the API, and file uploads are
+disabled instance-wide; a private deployment that wants attachments sets
+`RUN_SEED=false`. The seed adopts an existing legacy demo board ("Product Launch") in
 place on first run — no volume reset needed — and on later runs only refreshes
 the canonical cards' relative due dates and restores deleted canonical
 columns/cards/labels/members. Visitor edits and extra cards or columns on the
@@ -85,6 +90,15 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 | `TRUST_PROXY`                                       | `true` only behind a trusted reverse proxy, so rate limiting keys on the real client IP. Default `false`.                                                |
 | `LOG_LEVEL`                                         | API log verbosity (`trace`…`fatal`); default `info`. Container logs rotate at 10 MB × 3 files.                                                           |
 | `WEB_PORT`, `API_PORT`                              | Host ports published for web and the API/WebSocket upstream; default to `3000` and `4000`.                                                               |
+| `FLOWBOARD_ENABLE_HSTS`                             | `true` on the web service sends HSTS. Enable only once the public origin is HTTPS for good; never on a plain-HTTP stack. Default off.                    |
+| `APP_PUBLIC_URL`                                    | Optional canonical public origin for links sent by email; falls back to the first `WEB_ORIGIN` entry.                                                    |
+| `ATTACHMENTS_ENABLED`                               | `false` disables file uploads. Default `true`, but uploads are also disabled while `RUN_SEED=true`.                                                      |
+| `ATTACHMENT_MAX_BYTES`                              | Per-file upload limit; default 10485760 (10 MB).                                                                                                         |
+| `ATTACHMENT_QUOTA_BYTES_PER_BOARD`                  | Per-board attachment quota; default 104857600 (100 MB).                                                                                                  |
+| `WEBHOOKS_ENABLED`                                  | `false` disables board webhooks instance-wide. Default `true`.                                                                                           |
+| `METRICS_ENABLED`                                   | `true` exposes Prometheus `/metrics` on the API. Default `false`; there is no outbound telemetry.                                                        |
+| `RATE_LIMIT_MAX`                                    | Global per-IP request ceiling per minute; default `600`. Counters are in memory, per API instance.                                                       |
+| `SMTP_URL`, `MAIL_FROM`, `SMTP_CA_FILE`             | Optional outbound mail for invitations and the notification digest. Empty `SMTP_URL` = no email; credentials only travel over TLS.                       |
 
 `DATABASE_URL` is composed for the API from the `POSTGRES_*` settings. It is not
 necessary to configure it separately. The `web` image reads `API_ORIGIN` and
@@ -117,6 +131,13 @@ api.example.com {
     reverse_proxy 127.0.0.1:4000
 }
 ```
+
+Terminate TLS at the proxy and keep the Compose ports on loopback:
+browsers only ever talk HTTPS/WSS to the proxy, auth cookies stay
+`Secure` and first-party through the web container's `/api/*` proxy,
+and `TRUST_PROXY=true` is set only when that proxy is trusted to
+report the real client IP. Once HTTPS is permanent, set
+`FLOWBOARD_ENABLE_HSTS=true` so the web app also sends HSTS.
 
 Caddy automatically handles WebSocket upgrades. With nginx, route the API host
 to port 4000 and forward the upgrade headers, for example:
@@ -177,8 +198,10 @@ See [docs/architecture.md](docs/architecture.md#why-redis-is-optional).
 - Startup ordering: Compose waits for PostgreSQL health, then the API applies
   migrations and (unless disabled) seeds data before it becomes healthy; the
   web service starts after the API health check passes.
-- Data: PostgreSQL lives in the persistent `flowboard-postgres` volume. Back it
-  up before removing volumes or changing database versions.
+- Data: PostgreSQL lives in the persistent `flowboard-postgres` volume and
+  attachments in `flowboard-uploads`. Back up both before removing volumes or
+  changing database versions; a database dump alone does not contain file
+  bytes.
 
 Check the running services and endpoints:
 
@@ -206,7 +229,16 @@ schema it does not understand. Always back up before upgrading:
 docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
   exec -T postgres pg_dump -U flowboard -d flowboard -Fc \
   > flowboard-backup-$(date +%F-%H%M).dump
+# Attachments are files, not rows: archive the uploads volume too.
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
+  exec -T api tar czf - -C /data uploads \
+  > flowboard-uploads-$(date +%F-%H%M).tar.gz
 ```
+
+Treat both files as sensitive: the dump contains password hashes,
+session records and webhook signing secrets. `scripts/backup.sh`
+and `scripts/restore.sh` wrap `pg_dump`/`pg_restore` with a
+verification pass for hosts that reach PostgreSQL directly.
 
 To upgrade, set `FLOWBOARD_VERSION` to the exact published tag (never a
 floating tag), then `pull api web`, `build postgres` and `up -d --wait`.
@@ -227,6 +259,14 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull api
 docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --wait
 ```
 
-Data created after the backup is lost in a restore. Container logs are
+Data created after the backup is lost in a restore; restore the
+uploads archive into the `flowboard-uploads` volume alongside the
+database. Container logs are
 available with `docker compose ... logs -f web api` and rotate automatically
 (10 MB, 3 files per service).
+
+The root `docker-compose.yml` is not this stack: it is the local
+development stack with known credentials, the demo seed and
+LAN-reachable web/API ports (PostgreSQL and Redis on loopback only).
+Never expose it to the internet, and never set
+`ALLOW_LOCAL_ORIGINS=true` on an internet deployment.

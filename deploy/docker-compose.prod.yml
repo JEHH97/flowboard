@@ -151,6 +151,8 @@ services:
       NODE_ENV: production
       API_ORIGIN: ${API_ORIGIN:-http://api:4000}
       WS_PUBLIC_URL: ${WS_PUBLIC_URL:?Set WS_PUBLIC_URL in deploy/.env}
+      # Opt-in HSTS for HTTPS deployments (see DEPLOY-DOCKER.md).
+      FLOWBOARD_ENABLE_HSTS: ${FLOWBOARD_ENABLE_HSTS:-false}
       PORT: 3000
       HOSTNAME: 0.0.0.0
     ports:

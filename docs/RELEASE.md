@@ -69,6 +69,9 @@ floating tag.
     exec -T postgres pg_dump -U flowboard -d flowboard -Fc \
     > flowboard-backup-$(date +%F-%H%M).dump
   ls -lh flowboard-backup-*.dump   # non-trivial size, keep it off-host too
+  docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
+    exec -T api tar czf - -C /data uploads \
+    > flowboard-uploads-$(date +%F-%H%M).tar.gz   # attachment files
   ```
 
 - [ ] **Verify secrets** in `deploy/.env`: `JWT_SECRET` and
@@ -98,7 +101,10 @@ floating tag.
       and `/ready` (reports the realtime mode), open the web app, use
       **Try the live demo**, confirm the Sprint 24 board loads with
       live presence, move a card in one browser and watch it move in
-      another, open Activity and Automations once.
+      another, open Activity and Automations once, and confirm demo
+      account settings render read-only. If
+      `FLOWBOARD_ENABLE_HSTS=true`, confirm the
+      `Strict-Transport-Security` header on the web origin.
 - [ ] **Keep the backup** until the new version has run cleanly for a
       few days.
 
