@@ -1,59 +1,66 @@
 {
   "components": [
     {
+      "col": 0,
+      "icon": "globe",
       "id": "browser",
       "label": "Browser / PWA",
-      "pos": [48, 252],
-      "size": [224, 132],
+      "row": 1,
       "sublabel": "Desktop and phone, HttpOnly cookies",
       "type": "external"
     },
     {
+      "col": 1,
+      "icon": "frontend",
       "id": "web",
-      "label": "Web · Next.js",
-      "pos": [356, 232],
-      "size": [238, 172],
+      "label": "Web \u00b7 Next.js",
+      "row": 1,
       "sublabel": "Same-origin /api and socket proxy",
       "type": "frontend"
     },
     {
+      "col": 2,
+      "icon": "server",
       "id": "api",
-      "label": "API · Fastify",
-      "pos": [684, 232],
-      "size": [238, 172],
+      "label": "API \u00b7 Fastify",
+      "row": 1,
       "sublabel": "REST + WebSockets, roles per request",
       "type": "backend"
     },
     {
+      "col": 3,
+      "icon": "database",
       "id": "db",
       "label": "PostgreSQL",
-      "pos": [962, 168],
-      "size": [196, 116],
+      "row": 0,
       "sublabel": "Source of truth",
       "type": "database"
     },
     {
+      "col": 3,
+      "icon": "bucket",
       "id": "uploads",
       "label": "Uploads",
-      "pos": [962, 330],
-      "size": [196, 116],
+      "row": 1,
       "sublabel": "Attachments volume",
       "type": "database"
     },
     {
+      "col": 2,
+      "icon": "queue",
       "id": "redis",
       "label": "Redis",
-      "pos": [684, 478],
-      "size": [238, 108],
+      "row": 2,
       "sublabel": "Optional pub/sub between API instances",
       "tag": "optional",
       "type": "messagebus"
     },
     {
+      "col": 1,
+      "icon": "doc",
       "id": "shared",
       "label": "Shared Zod",
-      "pos": [356, 478],
-      "size": [238, 108],
+      "row": 2,
       "sublabel": "Contracts and domain rules",
       "type": "backend"
     }
@@ -62,19 +69,31 @@
     {
       "from": "browser",
       "id": "browser-web",
-      "label": "HTTPS",
       "to": "web",
       "variant": "emphasis"
     },
-    { "from": "web", "id": "web-api", "label": "/api proxy", "to": "api" },
+    {
+      "from": "web",
+      "id": "web-api",
+      "label": "/api proxy",
+      "to": "api"
+    },
     {
       "from": "web",
       "id": "web-socket",
       "label": "WebSocket ticket",
       "to": "api"
     },
-    { "from": "api", "id": "api-db", "label": "SQL", "to": "db" },
-    { "from": "api", "id": "api-uploads", "label": "files", "to": "uploads" },
+    {
+      "from": "api",
+      "id": "api-db",
+      "to": "db"
+    },
+    {
+      "from": "api",
+      "id": "api-uploads",
+      "to": "uploads"
+    },
     {
       "from": "api",
       "id": "api-redis",
@@ -82,13 +101,32 @@
       "to": "redis",
       "variant": "dashed"
     },
-    { "from": "web", "id": "web-shared", "to": "shared", "variant": "dashed" },
-    { "from": "api", "id": "api-shared", "to": "shared", "variant": "dashed" }
+    {
+      "from": "web",
+      "id": "web-shared",
+      "to": "shared",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "id": "api-shared",
+      "to": "shared",
+      "variant": "dashed"
+    }
   ],
   "diagram_type": "architecture",
+  "layout": {
+    "mode": "grid"
+  },
   "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
     "output": "system-architecture.html",
-    "title": "System architecture"
+    "quality_profile": "showcase",
+    "title": "System architecture",
+    "visual_preset": "editorial"
   },
   "schema_version": 1
 }

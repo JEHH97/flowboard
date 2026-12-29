@@ -1,58 +1,65 @@
 {
   "components": [
     {
+      "col": 0,
+      "icon": "cloud",
       "id": "ghcr",
       "label": "GHCR images",
-      "pos": [56, 232],
-      "size": [228, 150],
-      "sublabel": "Exact release tag pinned",
+      "row": 0,
+      "sublabel": "Web + API images, tag pinned",
       "type": "cloud"
     },
     {
+      "col": 1,
+      "icon": "security",
       "id": "proxy",
       "label": "Reverse proxy",
-      "pos": [372, 232],
-      "size": [228, 150],
+      "row": 1,
       "sublabel": "HTTPS, only public door",
-      "type": "cloud"
+      "type": "external"
     },
     {
+      "col": 2,
+      "icon": "frontend",
       "id": "web",
       "label": "Web container",
-      "pos": [688, 168],
-      "size": [220, 122],
+      "row": 0,
       "sublabel": "Next.js, loopback bind",
       "type": "frontend"
     },
     {
+      "col": 2,
+      "icon": "server",
       "id": "api",
       "label": "API container",
-      "pos": [688, 340],
-      "size": [220, 122],
+      "row": 1,
       "sublabel": "Fastify, migrations on startup",
       "type": "backend"
     },
     {
+      "col": 3,
+      "icon": "database",
       "id": "db",
       "label": "PostgreSQL",
-      "pos": [962, 168],
-      "size": [196, 122],
+      "row": 0,
       "sublabel": "Named volume",
       "type": "database"
     },
     {
+      "col": 3,
+      "icon": "bucket",
       "id": "uploads",
       "label": "Uploads",
-      "pos": [962, 340],
-      "size": [196, 122],
+      "row": 1,
       "sublabel": "Named volume",
       "type": "database"
     },
     {
+      "col": 2,
+      "icon": "queue",
       "id": "redis",
       "label": "Redis",
-      "pos": [688, 514],
-      "size": [220, 96],
+      "row": 2,
       "sublabel": "Profile, for scaling",
       "tag": "optional",
       "type": "messagebus"
@@ -61,23 +68,53 @@
   "connections": [
     {
       "from": "ghcr",
-      "id": "pull",
-      "label": "pull",
-      "to": "proxy",
+      "id": "pull-web",
+      "label": "pull exact tags",
+      "to": "web",
       "variant": "dashed"
     },
-    { "from": "proxy", "id": "proxy-web", "label": "web", "to": "web" },
+    {
+      "from": "proxy",
+      "id": "proxy-web",
+      "to": "web"
+    },
     {
       "from": "proxy",
       "id": "proxy-api",
       "label": "api + sockets",
       "to": "api"
     },
-    { "from": "api", "id": "api-db", "label": "SQL", "to": "db" },
-    { "from": "api", "id": "api-uploads", "label": "files", "to": "uploads" },
-    { "from": "api", "id": "api-redis", "to": "redis", "variant": "dashed" }
+    {
+      "from": "api",
+      "id": "api-db",
+      "to": "db"
+    },
+    {
+      "from": "api",
+      "id": "api-uploads",
+      "to": "uploads"
+    },
+    {
+      "from": "api",
+      "id": "api-redis",
+      "label": "only when scaled",
+      "to": "redis",
+      "variant": "dashed"
+    }
   ],
   "diagram_type": "architecture",
-  "meta": { "output": "deployment.html", "title": "Deployment" },
+  "layout": {
+    "mode": "grid"
+  },
+  "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
+    "output": "deployment.html",
+    "quality_profile": "showcase",
+    "title": "Deployment",
+    "visual_preset": "editorial"
+  },
   "schema_version": 1
 }

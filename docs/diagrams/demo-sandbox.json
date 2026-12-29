@@ -1,7 +1,16 @@
 {
   "diagram_type": "lifecycle",
   "mainPath": ["canonical", "sandbox", "discarded"],
-  "meta": { "output": "demo-sandbox.html", "title": "Demo sandbox lifecycle" },
+  "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
+    "output": "demo-sandbox.html",
+    "quality_profile": "showcase",
+    "title": "Demo sandbox lifecycle",
+    "visual_preset": "editorial"
+  },
   "schema_version": 3,
   "states": [
     {
@@ -23,14 +32,14 @@
       "id": "discarded",
       "label": "Sign out",
       "step": "03",
-      "sublabel": "Deleted whole, files included",
+      "sublabel": "Deleted whole, with files",
       "type": "success"
     },
     {
       "id": "expired",
       "label": "Abandoned",
-      "sublabel": "2 h idle, 8 h maximum, then reaped",
-      "type": "failure"
+      "sublabel": "2 h idle · 8 h max, reaped",
+      "type": "waiting"
     }
   ],
   "transitions": [
@@ -40,11 +49,14 @@
       "label": "clone on entry",
       "to": "sandbox"
     },
-    { "from": "sandbox", "id": "leave", "label": "leave", "to": "discarded" },
+    {
+      "from": "sandbox",
+      "id": "leave",
+      "to": "discarded"
+    },
     {
       "from": "sandbox",
       "id": "expire",
-      "label": "expire",
       "to": "expired",
       "variant": "dashed"
     },

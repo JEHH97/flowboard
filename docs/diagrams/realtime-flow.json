@@ -1,66 +1,86 @@
 {
   "components": [
     {
+      "col": 0,
+      "icon": "edit",
       "id": "mutation",
       "label": "A mutation",
-      "pos": [56, 210],
-      "size": [216, 140],
+      "row": 0,
       "sublabel": "Move, comment, edit",
       "type": "external"
     },
     {
+      "col": 1,
+      "icon": "server",
       "id": "tx",
       "label": "API transaction",
-      "pos": [352, 210],
-      "size": [248, 140],
+      "row": 0,
       "sublabel": "Sequence allocated here",
       "type": "backend"
     },
     {
+      "col": 2,
+      "icon": "webhook",
       "id": "publish",
       "label": "After commit",
-      "pos": [680, 210],
-      "size": [216, 140],
+      "row": 0,
       "sublabel": "Publish sequenced event",
       "type": "backend"
     },
     {
+      "col": 3,
+      "icon": "person",
       "id": "room",
       "label": "Board room",
-      "pos": [936, 210],
-      "size": [216, 140],
+      "row": 0,
       "sublabel": "Clients apply incrementally",
       "type": "frontend"
     },
     {
+      "col": 0,
+      "icon": "eye",
+      "id": "presence",
+      "label": "Presence",
+      "row": 1,
+      "sublabel": "Ephemeral, 45 s TTL",
+      "type": "messagebus"
+    },
+    {
+      "col": 1,
+      "icon": "search",
       "id": "gap",
       "label": "Gap detected?",
-      "pos": [352, 448],
-      "size": [248, 122],
+      "row": 1,
       "sublabel": "Replay log first",
       "type": "backend"
     },
     {
+      "col": 2,
+      "icon": "sync",
       "id": "snapshot",
       "label": "Snapshot resync",
-      "pos": [680, 448],
-      "size": [216, 122],
+      "row": 1,
       "sublabel": "Fresh board state",
       "type": "backend"
-    },
-    {
-      "id": "presence",
-      "label": "Presence",
-      "pos": [56, 448],
-      "size": [216, 122],
-      "sublabel": "Ephemeral, 45 s TTL",
-      "type": "messagebus"
     }
   ],
   "connections": [
-    { "from": "mutation", "id": "m-tx", "label": "request", "to": "tx" },
-    { "from": "tx", "id": "tx-pub", "label": "commit", "to": "publish" },
-    { "from": "publish", "id": "pub-room", "label": "broadcast", "to": "room" },
+    {
+      "from": "mutation",
+      "id": "m-tx",
+      "to": "tx"
+    },
+    {
+      "from": "tx",
+      "id": "tx-pub",
+      "to": "publish"
+    },
+    {
+      "from": "publish",
+      "id": "pub-room",
+      "label": "broadcast",
+      "to": "room"
+    },
     {
       "from": "room",
       "id": "room-gap",
@@ -79,9 +99,27 @@
       "id": "snap-room",
       "label": "caught up",
       "to": "room"
+    },
+    {
+      "from": "presence",
+      "id": "presence-mutation",
+      "to": "mutation",
+      "variant": "dashed"
     }
   ],
   "diagram_type": "architecture",
-  "meta": { "output": "realtime-flow.html", "title": "Realtime flow" },
+  "layout": {
+    "mode": "grid"
+  },
+  "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
+    "output": "realtime-flow.html",
+    "quality_profile": "showcase",
+    "title": "Realtime flow",
+    "visual_preset": "editorial"
+  },
   "schema_version": 1
 }
