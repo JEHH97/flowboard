@@ -13,6 +13,10 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=1000:1000 /app/apps/web/.next/standalone ./
 COPY --from=build --chown=1000:1000 /app/apps/web/.next/static ./apps/web/.next/static
+# PWA shell (manifest, service worker, icons): Next standalone does
+# not bundle public/, so copy it explicitly or /manifest.webmanifest
+# and /sw.js 404 in the image while working in dev.
+COPY --from=build --chown=1000:1000 /app/apps/web/public ./apps/web/public
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 LABEL org.opencontainers.image.source="https://github.com/JEHH97/flowboard" \

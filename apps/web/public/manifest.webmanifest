@@ -1,8 +1,27 @@
 {
-  "background_color": "#f7f5ef",
+  "background_color": "#f4f7f3",
+  "categories": ["productivity"],
   "description": "A realtime collaborative board for focused teams.",
   "display": "standalone",
   "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "/icon-maskable-512.png",
+      "type": "image/png"
+    },
     {
       "purpose": "any",
       "sizes": "any",
@@ -10,6 +29,7 @@
       "type": "image/svg+xml"
     }
   ],
+  "id": "/",
   "name": "Flowboard",
   "scope": "/",
   "short_name": "Flowboard",
