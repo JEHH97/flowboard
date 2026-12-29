@@ -219,6 +219,7 @@ export default function BoardCanvas({
               onStep={(step, done) => {
                 const steps = { ...onboarding.steps, [step]: done };
                 setOnboarding((current) => ({ ...current, steps }));
+                if (user.isDemo) return;
                 void request("/preferences", {
                   method: "PATCH",
                   body: JSON.stringify({ onboardingSteps: { [step]: done } }),
@@ -226,6 +227,7 @@ export default function BoardCanvas({
               }}
               onDismiss={() => {
                 setOnboarding((current) => ({ ...current, dismissed: true }));
+                if (user.isDemo) return;
                 void request("/preferences", {
                   method: "PATCH",
                   body: JSON.stringify({ onboardingDismissed: true }),

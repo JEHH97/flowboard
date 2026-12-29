@@ -316,6 +316,7 @@ export default function BoardOverlays({
       <SettingsPanel
         open={settingsOpen}
         board={board}
+        isDemo={Boolean(user.isDemo)}
         onClose={() => setSettingsOpen(false)}
       />
       <PortabilityPanel

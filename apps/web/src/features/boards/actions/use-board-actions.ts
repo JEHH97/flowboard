@@ -163,6 +163,14 @@ export function useBoardActions(
 
   useEffect(() => {
     if (!user) return;
+    // Demo preferences are shared server-side; never apply another
+    // visitor's locale/onboarding (language stays in localStorage).
+    if (user.isDemo) {
+      void request<{ unread: number }>("/notifications?limit=1")
+        .then((page) => setUnreadNotifications(page.unread))
+        .catch(() => undefined);
+      return;
+    }
     void request<{
       dismissed: boolean;
       steps: Record<string, boolean>;

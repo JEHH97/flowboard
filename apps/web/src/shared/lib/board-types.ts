@@ -52,7 +52,13 @@ export type Board = {
 
 export type BoardSummary = { id: string; name: string };
 
-export type User = { id: string; email: string; displayName: string };
+export type User = {
+  id: string;
+  email: string;
+  displayName: string;
+  /** Shared public demo account: account/settings are read-only. */
+  isDemo?: boolean;
+};
 
 export type Viewer = { userId: string; displayName: string };
 

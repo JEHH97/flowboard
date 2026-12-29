@@ -282,6 +282,7 @@ function ProfileDialog({
     }
   };
 
+  const isDemo = Boolean(user.isDemo);
   return (
     <Dialog open title={t("Account settings")} onClose={onClose}>
       <div className="space-y-5">
@@ -289,6 +290,14 @@ function ProfileDialog({
           <p className="text-sm font-bold">{user.displayName}</p>
           <p className="text-xs text-muted">{user.email}</p>
         </div>
+        {isDemo && (
+          <p
+            className="rounded-xl bg-accent-soft p-3 text-sm font-medium"
+            role="note"
+          >
+            {t("Demo account settings are read-only")}
+          </p>
+        )}
         <div className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-2 text-sm font-semibold">
             <Languages size={15} aria-hidden="true" /> {t("Language")}
@@ -316,12 +325,17 @@ function ProfileDialog({
             <input
               id="profile-name"
               className="input flex-1"
+              disabled={isDemo}
               value={displayName}
               maxLength={100}
               required
               onChange={(event) => setDisplayName(event.target.value)}
             />
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || isDemo}
+            >
               {t("Save")}
             </button>
           </div>
@@ -350,6 +364,7 @@ function ProfileDialog({
           <input
             id="profile-current-password"
             className="input w-full"
+            disabled={isDemo}
             type="password"
             autoComplete="current-password"
             placeholder={t("Current password")}
@@ -363,6 +378,7 @@ function ProfileDialog({
           <input
             id="profile-new-password"
             className="input w-full"
+            disabled={isDemo}
             type="password"
             autoComplete="new-password"
             placeholder={t("New password")}
@@ -371,7 +387,11 @@ function ProfileDialog({
             required
             onChange={(event) => setNewPassword(event.target.value)}
           />
-          <button type="submit" className="btn btn-soft" disabled={busy}>
+          <button
+            type="submit"
+            className="btn btn-soft"
+            disabled={busy || isDemo}
+          >
             {t("Change password")}
           </button>
         </form>

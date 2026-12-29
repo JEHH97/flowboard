@@ -153,6 +153,7 @@ const ES: Record<string, string> = {
   "By label": "Por etiqueta",
   "Any value": "Cualquier valor",
   Settings: "Ajustes",
+  "Demo account settings are read-only": "La cuenta demo es de solo lectura",
   "Export / import": "Exportar / importar",
   Ownership: "Propiedad",
   "Transfer ownership": "Transferir propiedad",

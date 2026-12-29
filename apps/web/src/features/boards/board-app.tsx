@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "../../shared/lib/board-api";
 import { I18nProvider, useI18n, type Locale } from "../../shared/lib/i18n";
 import { useBoardSession } from "./state/use-board-session";
@@ -23,18 +23,27 @@ export default function BoardApp() {
       ? "es"
       : "en",
   );
+  const [isDemo, setIsDemo] = useState(false);
   return (
     <I18nProvider
       initialLocale={locale}
       onLocaleChange={(next) => {
         setLocale(next);
+        // Demo language is local only (localStorage via the i18n
+        // provider): PATCHing the shared account would change the
+        // language for every other visitor.
+        if (isDemo) return;
         void request("/preferences", {
           method: "PATCH",
           body: JSON.stringify({ locale: next }),
         }).catch(() => undefined);
       }}
     >
-      <BoardAppInner locale={locale} setLocale={setLocale} />
+      <BoardAppInner
+        locale={locale}
+        setLocale={setLocale}
+        onDemoChange={setIsDemo}
+      />
     </I18nProvider>
   );
 }
@@ -42,12 +51,18 @@ export default function BoardApp() {
 function BoardAppInner({
   locale,
   setLocale,
+  onDemoChange,
 }: {
   locale: Locale;
   setLocale: (locale: Locale) => void;
+  onDemoChange: (isDemo: boolean) => void;
 }) {
   const { t } = useI18n();
   const session = useBoardSession();
+  const sessionIsDemo = Boolean(session.user?.isDemo);
+  useEffect(() => {
+    onDemoChange(sessionIsDemo);
+  }, [onDemoChange, sessionIsDemo]);
   const realtime = useBoardRealtime(session, t);
   const actions = useBoardActions(session, realtime, t, locale, setLocale);
   return (

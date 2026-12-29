@@ -27,10 +27,13 @@ interface Button {
 export default function SettingsPanel({
   open,
   board,
+  isDemo = false,
   onClose,
 }: {
   open: boolean;
   board: Board | null;
+  /** Demo account: settings stay visible but read-only. */
+  isDemo?: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -92,6 +95,14 @@ export default function SettingsPanel({
           </button>
         </div>
         <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+          {isDemo && (
+            <p
+              className="mb-4 rounded-xl bg-accent-soft p-3 text-sm font-medium"
+              role="note"
+            >
+              {t("Demo account settings are read-only")}
+            </p>
+          )}
           {error && (
             <p className="mb-3 text-sm text-danger" role="alert">
               {error}
@@ -107,6 +118,7 @@ export default function SettingsPanel({
             <div className="flex gap-2">
               <input
                 className="input flex-1"
+                disabled={isDemo}
                 value={tokenName}
                 onChange={(e) => setTokenName(e.target.value)}
                 placeholder={t("Token name")}
@@ -114,6 +126,7 @@ export default function SettingsPanel({
               />
               <button
                 className="btn btn-primary"
+                disabled={isDemo}
                 onClick={() =>
                   void run(async () => {
                     const created = await request<{ token: string }>(
@@ -155,6 +168,7 @@ export default function SettingsPanel({
                   {!token.revokedAt && (
                     <button
                       className="icon-btn"
+                      disabled={isDemo}
                       aria-label={t("Revoke token")}
                       onClick={() =>
                         void run(async () => {
@@ -185,6 +199,7 @@ export default function SettingsPanel({
                 <div className="flex gap-2">
                   <input
                     className="input flex-1"
+                    disabled={isDemo}
                     value={hookUrl}
                     onChange={(e) => setHookUrl(e.target.value)}
                     placeholder="https://example.com/hook"
@@ -192,6 +207,7 @@ export default function SettingsPanel({
                   />
                   <button
                     className="btn btn-primary"
+                    disabled={isDemo}
                     onClick={() =>
                       void run(async () => {
                         const created = await request<{ secret: string }>(
@@ -228,6 +244,7 @@ export default function SettingsPanel({
                       </span>
                       <button
                         className="icon-btn"
+                        disabled={isDemo}
                         aria-label={t("Delete webhook")}
                         onClick={() =>
                           void run(async () => {
@@ -251,6 +268,7 @@ export default function SettingsPanel({
                 <div className="flex gap-2">
                   <input
                     className="input flex-1"
+                    disabled={isDemo}
                     value={buttonName}
                     onChange={(e) => setButtonName(e.target.value)}
                     placeholder={t("e.g. Mark urgent")}
@@ -258,6 +276,7 @@ export default function SettingsPanel({
                   />
                   <button
                     className="btn btn-primary"
+                    disabled={isDemo}
                     onClick={() =>
                       void run(async () => {
                         await request(`/boards/${board.id}/card-buttons`, {
@@ -291,6 +310,7 @@ export default function SettingsPanel({
                       </span>
                       <button
                         className="icon-btn"
+                        disabled={isDemo}
                         aria-label={t("Delete card button")}
                         onClick={() =>
                           void run(async () => {
