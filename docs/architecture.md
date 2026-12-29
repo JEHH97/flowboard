@@ -12,7 +12,8 @@ ticket issued through the authenticated proxy.
 The code is feature-sliced by domain, not grouped by file type. The web
 app keeps domain UI under `apps/web/src/features/` (boards, cards,
 columns, comments, checklists, activity, archive, automations, members,
-notifications, auth and later views/search/settings), reusable
+notifications, auth, views, search, settings, templates and
+portability), reusable
 primitives in `shared/ui`, pure helpers in `shared/lib`, and only route
 composition in `app/`. Dependencies point `app -> features -> shared`;
 shared code never imports a feature. Cross-feature imports are
@@ -28,13 +29,13 @@ hooks/components together.
 The API keeps one module per domain under `apps/api/src/modules/`
 (routes and service together when both exist; no empty repository
 wrappers), while database, realtime, configuration, errors, logging,
-HTTP helpers and later metrics/storage/mail live in `platform/`.
+HTTP helpers, metrics and mail live in `platform/`.
 Platform code never imports a domain module. Cross-module imports are
 forbidden except through the target module's service contract,
 `modules/<name>/service.ts`; orchestration adapters (`api-public`,
 `jobs`) follow the same rule, and composition roots
 (`apps/api/src/*.ts`) wire modules together. Services own transactions
-and board-sequence allocation exactly as before the reorganization.
+and board-sequence allocation.
 The demo seed is split the same way: the canonical dataset lives in
 `modules/demo/data/*` by domain and each refresh step in
 `modules/demo/seed/*`, with `seed.ts` as the thin orchestrator.
@@ -69,24 +70,84 @@ seam exists, never to satisfy a line-count dogma.
 
 ## Auth and security
 
-- Passwords are hashed with Argon2. Access cookies live 15 minutes
-  and are bound to revocable, rotating refresh sessions, so logout
-  and rotation kill captured access tokens immediately. Refresh
-  rotation is a conditional update: a reused token can never win
-  twice.
-- Socket tickets are a separate token kind and never work as access
-  tokens.
-- Helmet headers, origin checks on cookie-authenticated mutations,
-  stricter rate limits on credential endpoints, one error shape
-  (`{ error, code, requestId }`), `x-request-id` on every response,
-  and structured logs with credential redaction.
-- Production refuses to start with missing, short, placeholder or
-  identical signing secrets. `/health` is liveness; `/ready` reports
-  database and realtime readiness. Shutdown on SIGTERM/SIGINT is
-  graceful.
+The operator-facing summary is [SECURITY.md](../SECURITY.md); this
+section is how the controls are built.
+
+- Passwords are hashed with Argon2, and login verifies a dummy hash
+  for unknown emails so response time does not reveal whether an
+  account exists. Access cookies live 15 minutes and are bound to
+  revocable, rotating 30-day refresh sessions, so logout, rotation
+  and password change kill captured access tokens immediately.
+  Refresh rotation is a conditional update: a reused token can never
+  win twice. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure`
+  on HTTPS and on public production hosts; only a plain-HTTP
+  local-network stack (development, or `ALLOW_LOCAL_ORIGINS=true`)
+  drops `Secure`, because the browser would never store the cookie.
+- Socket tickets are a separate token kind, live 60 seconds, are
+  single-use and board-bound, and never work as access tokens.
 - Board permissions (owner / editor / viewer) are checked by the API
-  on every read, mutation and socket join. The UI only mirrors them.
-  See [member management](member-management.md).
+  on every read, mutation and socket join, and nested resources are
+  queried scoped to the board in the path, so an id borrowed from
+  another board answers `404`/`403` instead of leaking data (the
+  IDOR boundary). The UI only mirrors these checks. See
+  [member management](member-management.md).
+- The web app sends a Content Security Policy (`default-src 'self'`,
+  `frame-ancestors 'none'`, `object-src 'none'`; `connect-src` also
+  allows `ws:`/`wss:` because a local stack derives the realtime
+  endpoint from the page host), `nosniff`, a restrictive
+  `Referrer-Policy`, `X-Frame-Options: DENY` and a
+  `Permissions-Policy` disabling camera/microphone/geolocation.
+  HSTS is opt-in (`FLOWBOARD_ENABLE_HSTS=true` on the web service)
+  so the plain-HTTP local stack never pins browsers to HTTPS on
+  hosts without TLS. The API adds Helmet headers, rejects
+  cookie-authenticated mutations from origins outside the exact
+  `WEB_ORIGIN` allowlist (plus `Sec-Fetch-Site: cross-site`), and
+  applies CORS from the same allowlist. LAN/Tailscale origins on the
+  web port are accepted only in development or with
+  `ALLOW_LOCAL_ORIGINS=true`.
+- The shared demo account is guarded in one place
+  (`requireNotDemoAccount`): reads stay allowed so settings render
+  read-only, while profile/password/preference changes, API tokens,
+  webhooks, invitations, membership changes, exports and board
+  deletion answer `403 DEMO_READ_ONLY`. Its email is reserved at
+  registration and invitation time.
+- Attachments are allowlisted by type, verified against their magic
+  bytes, size- and quota-limited inside the board row lock, stored
+  under a server-generated key on the uploads volume, and downloaded
+  only by board members as `Content-Disposition: attachment` with
+  `nosniff`. There is no antivirus or object storage.
+- Webhook delivery resolves the host, rejects private/reserved
+  addresses, and pins the connection to the validated DNS answer
+  (TLS SNI and certificate verification still use the hostname), so
+  DNS rebinding cannot redirect a delivery inward; redirects are
+  never followed. Payloads are HMAC-SHA256 signed; the secret lives
+  in the database, readable for signing.
+- API tokens are stored hashed, scoped (`read`/`write`), capped at
+  10 active per user, and accept a chosen expiry of at most 365
+  days. Rate limits layer a global per-IP ceiling
+  (`RATE_LIMIT_MAX`, 600/minute by default) over stricter credential,
+  refresh, invitation, comment, board-creation and import limits.
+  The HTTP and per-token counters are in memory, hence per API
+  instance; comment and board-creation limits count in PostgreSQL.
+- One error shape (`{ error, code, requestId }`), `x-request-id` on
+  every response, structured logs with credential redaction.
+  Production refuses to start with missing, short (< 32 chars),
+  placeholder or identical signing secrets. `/health` is liveness;
+  `/ready` reports database and realtime readiness. Shutdown on
+  SIGTERM/SIGINT is graceful.
+- Honest limits: no email verification or password reset, no 2FA or
+  SSO, no attachment scanning. See
+  [SECURITY.md](../SECURITY.md#known-limits).
+
+## Mobile and PWA
+
+One responsive codebase serves desktop and phone with feature
+parity: bottom-sheet menus, a sub-640 px calendar agenda, a sticky
+first table column, coarse-pointer touch targets and safe-area
+padding. The PWA manifest and icons make the app installable; the
+service worker caches only the shell (start page, manifest, icons)
+as a navigation fallback and never intercepts `/api/` traffic, so
+authenticated data is never cached.
 
 ## Realtime
 
@@ -99,8 +160,8 @@ arriving during a drag or a resync are queued and applied in order;
 items inside their undo window stay hidden so remote events cannot
 resurrect them. Publishing happens after commit and never throws: a
 fan-out failure leaves local delivery working, and other clients
-detect the gap and resync. No event log is kept; the snapshot is the
-resync source.
+detect the gap and resync from the short replay log or, when the log
+no longer covers the gap, from a snapshot.
 
 Presence is ephemeral and unsequenced: each socket carries a 45s TTL
 refreshed by a 15s heartbeat, closing a tab removes presence
@@ -175,5 +236,10 @@ The seeded Sprint 24 board belongs exclusively to the demo account.
 It is never seeded into registered or other users' accounts, other
 users cannot open the demo board, and reruns only refresh canonical
 due dates and restore canonical rows: visitor edits, cards, comments
-and rules are preserved. With `RUN_SEED=true` the seed also refreshes
-every six hours so relative due dates stay current.
+and rules are preserved. Each refresh also revokes the demo
+account's API tokens, deletes webhooks and pending invitations on
+demo boards, and revokes seeded accounts' refresh sessions after
+re-syncing their passwords, so no persistent access survives a
+refresh. With `RUN_SEED=true` the seed also refreshes every six
+hours so relative due dates stay current; that same seed mode
+disables file uploads instance-wide.
