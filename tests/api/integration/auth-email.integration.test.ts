@@ -4,8 +4,18 @@ import { desc, eq, sql } from "drizzle-orm";
 import { buildApp } from "@api/app";
 import { loadConfig } from "@api/platform/config";
 import { db } from "@api/platform/db/index";
-import { jobs, users, workspaces } from "@api/platform/db/schema";
-import { mailTextFromJobPayload } from "@api/platform/mail/job-payload";
+import {
+  authEmailTokens,
+  jobs,
+  users,
+  workspaces,
+} from "@api/platform/db/schema";
+import {
+  authMailJobPayload,
+  mailTextFromJobPayload,
+} from "@api/platform/mail/job-payload";
+import { cleanupAuthEmailState } from "@api/platform/mail/auth-email";
+import { jobHandlers } from "@api/modules/jobs/handlers";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 const stamp = Date.now();
@@ -315,5 +325,145 @@ suite("email verification and activation", () => {
     expect(forgot.statusCode).toBe(202);
     const account = await activate(to);
     expect(account.user).toMatchObject({ email: to, emailVerified: true });
+  });
+  it("rejects expired/cross-purpose tokens and consumes concurrently once", async () => {
+    const expiredEmail = email("expired");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: expiredEmail, displayName: "Expired" },
+    });
+    const expiredToken = await latestToken(expiredEmail, "verify_email");
+    await db.execute(
+      sql`update auth_email_tokens set expires_at = now() - interval '1 minute' where email = ${expiredEmail}`,
+    );
+    const expired = await app.inject({
+      method: "POST",
+      url: "/auth/verify-email",
+      payload: { token: expiredToken, password: "safe-test-password" },
+    });
+    expect(expired.statusCode).toBe(400);
+    const crossPurpose = await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: expiredToken, password: "safe-test-password" },
+    });
+    expect(crossPurpose.statusCode).toBe(400);
+
+    const raceEmail = email("race");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: raceEmail, displayName: "Race" },
+    });
+    const raceToken = await latestToken(raceEmail, "verify_email");
+    const attempts = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: "/auth/verify-email",
+        payload: { token: raceToken, password: "race-safe-password" },
+      }),
+      app.inject({
+        method: "POST",
+        url: "/auth/verify-email",
+        payload: { token: raceToken, password: "race-safe-password" },
+      }),
+    ]);
+    expect(attempts.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+  });
+
+  it("cooldown/cap issuance, invalidates prior tokens and cleans pending", async () => {
+    const to = email("cooldown");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: to, displayName: "Cooldown" },
+    });
+    const first = await latestToken(to, "verify_email");
+    await app.inject({
+      method: "POST",
+      url: "/auth/resend-verification",
+      payload: { email: to },
+    });
+    expect(await latestToken(to, "verify_email")).toBe(first);
+    await db.execute(
+      sql`update auth_email_tokens set created_at = now() - interval '2 minutes' where email = ${to}`,
+    );
+    await app.inject({
+      method: "POST",
+      url: "/auth/resend-verification",
+      payload: { email: to },
+    });
+    const second = await latestToken(to, "verify_email");
+    expect(second).not.toBe(first);
+    const old = await app.inject({
+      method: "POST",
+      url: "/auth/verify-email",
+      payload: { token: first, password: "safe-test-password" },
+    });
+    expect(old.statusCode).toBe(400);
+
+    await db.execute(
+      sql`update users set created_at = now() - interval '8 days' where email = ${to}`,
+    );
+    await cleanupAuthEmailState();
+    expect(
+      await db.select().from(users).where(eq(users.email, to)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(authEmailTokens)
+        .where(eq(authEmailTokens.email, to)),
+    ).toHaveLength(0);
+  });
+
+  it("off/demo modes send nothing and obsolete mail jobs discard", async () => {
+    const capabilities = await legacyApp.inject({
+      method: "GET",
+      url: "/auth/capabilities",
+    });
+    expect(capabilities.json()).toMatchObject({
+      authEmailEnabled: false,
+      emailVerification: "unavailable",
+      passwordReset: false,
+    });
+    const before = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(jobs)
+      .where(sql`${jobs.payload}->>'to' = 'demo@flowboard.dev'`);
+    const demoForgot = await app.inject({
+      method: "POST",
+      url: "/auth/forgot-password",
+      payload: { email: "demo@flowboard.dev" },
+    });
+    expect(demoForgot.statusCode).toBe(202);
+    const after = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(jobs)
+      .where(sql`${jobs.payload}->>'to' = 'demo@flowboard.dev'`);
+    expect(after[0]?.count).toBe(before[0]?.count);
+
+    const to = email("obsolete-job");
+    await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email: to, displayName: "Obsolete" },
+    });
+    await activate(to);
+    const [row] = await db
+      .select()
+      .from(authEmailTokens)
+      .where(eq(authEmailTokens.email, to));
+    const payload = authMailJobPayload(config.refreshTokenSecret, {
+      to,
+      subject: "Verify",
+      text: "https://localhost:3001/auth/verify-email#token=obsolete",
+      authPurpose: "verify_email",
+      authTokenHash: row!.tokenHash,
+    });
+    await expect(
+      jobHandlers(config)["mail.send"]!(payload),
+    ).resolves.toBeUndefined();
   });
 });

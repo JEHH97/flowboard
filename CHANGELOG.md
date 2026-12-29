@@ -9,6 +9,12 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Added
 
+- **Email verification and password reset:** with operator SMTP,
+  pending account activation from an emailed link, verified-email
+  gates for invitations and persistent access, generic
+  registration/forgot responses, single-use hashed tokens, reset
+  with full session/API-token revocation, and honest unavailable
+  states on instances without email.
 - **Collaboration loop:** grouped in-app notifications for mentions,
   assignments, participating-card comments and due dates; My tasks
   across boards; safe Markdown in descriptions and comments; soft
@@ -38,8 +44,9 @@ procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 - **API and integrations:** public `/api/v1` with personal revocable
   scoped tokens (capped, rate-limited, optional expiry up to 365
   days) and OpenAPI; owner-managed signed HMAC webhooks with SSRF
-  protection and job retries; optional operator SMTP for invitation
-  mail and notification digest (the demo never sends mail);
+  protection and job retries; optional operator SMTP for invitation,
+  verification, reset and notification-digest mail (the demo never
+  sends mail);
   due-soon/overdue automation triggers; card action buttons.
 - **Platform:** paginated board snapshot with board-scoped counts,
   short event replay log, per-board Redis channels, PostgreSQL job

@@ -147,7 +147,11 @@ section is how the controls are built.
   placeholder or identical signing secrets. `/health` is liveness;
   `/ready` reports database and realtime readiness. Shutdown on
   SIGTERM/SIGINT is graceful.
-- Honest limits: no email verification or password reset, no 2FA or
+- Auth email uses hashed, single-use, purpose-bound tokens and the
+  encrypted `mail.send` job payload. Links are built only from
+  `APP_PUBLIC_URL`, carry the token in the fragment, and are consumed
+  by an explicit POST so mail scanners cannot burn them.
+- Honest limits: verification/reset need operator SMTP, no 2FA or
   SSO, no attachment scanning. See
   [SECURITY.md](../SECURITY.md#known-limits).
 

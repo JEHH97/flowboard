@@ -124,9 +124,14 @@ in the database, where it must stay readable to sign deliveries
 — database or backup access therefore implies webhook-secret
 access.
 Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and `SMTP_CA_FILE`
-for a relay chaining to a private CA) sends invitation
-mail and a daily unread-notification digest through the job queue;
-the demo never sends mail and the product works without email.
+for a relay chaining to a private CA) sends invitation mail, a daily
+unread-notification digest to verified accounts, email verification
+and password-reset mail through the job queue. With SMTP outside demo
+mode, new accounts activate from the emailed link and create their
+password there; existing unverified accounts verify before accepting
+invitations or creating persistent access. The demo never sends mail
+and the product works without email, with verification and reset
+shown as unavailable.
 Automations gain due-soon and due-overdue triggers scanned hourly,
 and boards can define card action buttons (move, checklist, priority,
 archive).
@@ -318,9 +323,9 @@ operator demand, because each adds identity, permission and support
 surface. Deliberately not part of the product today: docs/wiki/chat,
 CRM/OKR/portfolio, critical-path Gantt, configurable workflow
 engines, integration marketplaces and outbound telemetry.
-Registration does not verify email ownership, and there is no
-password-reset flow or two-factor authentication; the limits that
-matter for operators are listed in
+Email verification and password reset depend on operator SMTP;
+there is no two-factor authentication. The limits that matter for
+operators are listed in
 [SECURITY.md](../SECURITY.md#known-limits).
 
 ## Ownership transfer

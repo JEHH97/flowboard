@@ -85,6 +85,7 @@ services:
       # this to its in-container path; invalid bundles fail startup.
       SMTP_CA_FILE: ${SMTP_CA_FILE:-}
       MAIL_FROM: ${MAIL_FROM:-Flowboard <no-reply@localhost>}
+      AUTH_EMAIL_MODE: ${AUTH_EMAIL_MODE:-auto}
     volumes:
       - flowboard-uploads:/data/uploads
     ports:

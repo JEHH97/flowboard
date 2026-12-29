@@ -71,6 +71,21 @@ they do not make any deployment invulnerable.
   registered or invited, the canonical board cannot be deleted,
   and no registered account can open the canonical board or any
   sandbox.
+- **Email verification and password reset.** With operator SMTP
+  configured outside demo mode (`AUTH_EMAIL_MODE=auto`, or `required`
+  to fail startup when mail is unusable), new accounts stay pending
+  with no session or workspace until the emailed activation link sets
+  their password. Existing unverified accounts keep their boards but
+  must verify before accepting invitations or creating invitations,
+  API tokens or webhooks. Verification and reset tokens are
+  single-use, purpose-bound and stored hashed; links carry the token
+  in the URL fragment and opening a link never consumes it. Reset
+  marks the address verified and revokes every session and API token.
+  Registration, resend and forgot-password answers are generic so
+  they do not enumerate accounts. Without SMTP, or with
+  `AUTH_EMAIL_MODE=off`, verification and reset are unavailable and
+  the interface says so; invitation acceptance then keeps the
+  pre-verification trust model described under Known limits.
 - **Browser protections.** The web app sends a Content Security
   Policy (`default-src 'self'`, no framing, no plugins),
   `X-Content-Type-Options: nosniff`, a restrictive
@@ -169,14 +184,15 @@ These are deliberate product decisions, recorded with their
 severity so operators can judge them; each needs an explicit
 product decision before it changes.
 
-- **No email verification or password reset (medium).**
-  Registration does not verify email ownership, and there is no
-  password-reset flow. Invitation links are bound to the invited
-  email and expire in seven days, but without verification an
-  attacker who registers an address they do not own first can
-  accept invitations later sent to that address (pre-hijacking).
-  Operators who invite by email should confirm acceptance out of
-  band until verification exists.
+- **Instances without email keep the pre-verification trust model
+  (medium when invitations are used).** Without SMTP, or with
+  `AUTH_EMAIL_MODE=off`, email ownership is not verified and there
+  is no password reset. Invitation links are bound to the invited
+  email and expire in seven days, but an attacker who registers an
+  address they do not own first can accept invitations later sent
+  to that address (pre-hijacking). Configure SMTP with
+  `AUTH_EMAIL_MODE=required` for instances that invite by email, or
+  confirm acceptance out of band.
 - **No two-factor authentication or SSO/OIDC (medium).** There
   is also no instance-admin console.
 - **CSP still allows inline styles/scripts where the framework

@@ -75,7 +75,8 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
 - **API and webhooks** — a public `/api/v1` REST API with scoped,
   revocable personal tokens and an OpenAPI document; owner-managed
   webhooks signed with HMAC and protected against SSRF. Optional
-  operator SMTP sends invitation mail and a notification digest.
+  operator SMTP sends invitation, email-verification and
+  password-reset mail plus a notification digest.
 - **Mobile and PWA** — the same features on the phone: swipe between
   columns and inside them, bottom-sheet menus, a calendar agenda and
   a sticky first table column on small screens, 40–44 px touch
