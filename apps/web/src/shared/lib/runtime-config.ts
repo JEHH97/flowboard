@@ -68,8 +68,14 @@ export function getApiProxyUrl(requestUrl: string, apiOrigin: string) {
     throw new Error("API_ORIGIN must use HTTP or HTTPS");
   if (origin.username || origin.password)
     throw new Error("API_ORIGIN must not include credentials");
-  const apiPath = request.pathname.replace(/^\/api(?=\/|$)/, "") || "/";
-  return new URL(`${apiPath}${request.search}`, origin.origin).toString();
+  const apiPath =
+    request.pathname.replace(/^\/api(?=\/|$)/, "").replace(/^\/+/, "/") || "/";
+  const target = new URL(`${apiPath}${request.search}`, origin.origin);
+  // Same-origin assertion: a path like /api//evil.example/x must
+  // never turn the proxy into an open relay to another host.
+  if (target.origin !== origin.origin)
+    throw new Error("API proxy target escaped the API origin");
+  return target.toString();
 }
 
 export async function proxyApiRequest(
@@ -93,6 +99,19 @@ export async function proxyApiRequest(
 
   const headers = new Headers(request.headers);
   for (const header of hopByHopHeaders) headers.delete(header);
+  // Never forward client-supplied forwarding headers: with
+  // TRUST_PROXY on, the API keys rate limits on X-Forwarded-For, so
+  // a spoofed value would let a client rotate identities at will.
+  // The web tier has no socket address to overwrite it with, so the
+  // headers are dropped and the API sees the web tier as the peer.
+  for (const header of [
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-forwarded-port",
+    "forwarded",
+  ])
+    headers.delete(header);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const upstream = await fetcher(target, {
     method: request.method,
