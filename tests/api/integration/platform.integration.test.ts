@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { buildApp } from "@api/app";
 import { db } from "@api/platform/db/index";
-import { boardEventLog } from "@api/platform/db/schema";
+import { boardEventLog, jobs } from "@api/platform/db/schema";
 import { enqueueJob, runDueJobs } from "@api/platform/jobs";
 import { runBoardReplay } from "@web/shared/lib/board-replay";
 import {
@@ -19,19 +19,35 @@ suite("platform: jobs, replay, pagination", () => {
   afterAll(async () => app.close());
   it("runs jobs with retry bookkeeping", async () => {
     let calls = 0;
+    // A pending job of a type this worker has no handler for must
+    // not be claimed (or burn attempts) ahead of runnable jobs.
+    const unknown = await enqueueJob(
+      db,
+      "test.unknown",
+      { n: 0 },
+      { dedupeKey: `test-unknown-${crypto.randomUUID()}` },
+    );
+    // Unique type per run: a reused test database may still hold
+    // pending jobs from earlier runs, and they must not count here.
+    const jobType = `test.ok-${crypto.randomUUID()}`;
     await enqueueJob(
       db,
-      "test.ok",
+      jobType,
       { n: 1 },
       { dedupeKey: `test-${crypto.randomUUID()}` },
     );
     const processed = await runDueJobs({
-      "test.ok": async () => {
+      [jobType]: async () => {
         calls += 1;
       },
     });
     expect(processed).toBeGreaterThanOrEqual(1);
     expect(calls).toBe(1);
+    const [unknownAfter] = await db
+      .select({ status: jobs.status, attempts: jobs.attempts })
+      .from(jobs)
+      .where(eq(jobs.id, unknown!.id));
+    expect(unknownAfter).toEqual({ status: "pending", attempts: 0 });
   });
   it("replays events and pages cards", async () => {
     const register = await app.inject({

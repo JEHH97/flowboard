@@ -17,6 +17,12 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    // Integration suites share one Postgres (and Redis): the demo
+    // seed's canonical rows and the job queue are global state, so
+    // test files running concurrently can claim each other's jobs
+    // or deadlock against a concurrent reseed. Serial files keep
+    // the suite deterministic; unit files are fast either way.
+    fileParallelism: false,
     coverage: {
       provider: "v8",
       include: ["packages/shared/src/domain/**/*.ts"],

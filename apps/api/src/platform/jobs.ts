@@ -51,6 +51,12 @@ export async function runDueJobs(
   workerId = randomUUID(),
   limit = 20,
 ): Promise<number> {
+  // Only claim job types this worker can actually handle: claiming
+  // an unknown type would burn its attempts on "No handler" retries
+  // (and, in a backlog, starve the jobs this worker could run).
+  // Unknown types stay pending for a worker that knows them.
+  const types = Object.keys(handlers);
+  if (!types.length) return 0;
   let processed = 0;
   for (let i = 0; i < limit; i += 1) {
     const claimed = await db.execute(sql`
@@ -59,6 +65,10 @@ export async function runDueJobs(
       where id = (
         select id from jobs
         where status='pending' and run_at <= now()
+          and type in (${sql.join(
+            types.map((type) => sql`${type}`),
+            sql`, `,
+          )})
         order by run_at, created_at
         for update skip locked
         limit 1
