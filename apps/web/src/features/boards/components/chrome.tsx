@@ -53,7 +53,7 @@ export function Sidebar({
   const loadBoard = onSelectBoard;
   const setBoardDialog: (dialog: BoardDialog) => void = () => onNewBoard();
   return (
-    <aside className="relative z-[var(--z-topbar)] hidden h-full w-64 shrink-0 flex-col border-r border-line bg-surface px-4 py-6 md:flex">
+    <aside className="app-sidebar relative z-[var(--z-topbar)] hidden h-full w-56 shrink-0 flex-col border-r border-line bg-surface px-3 py-6 md:flex lg:w-64 lg:px-4">
       <a href="#home" className="px-2" aria-label={t("Flowboard home")}>
         <Logo size={34} />
       </a>
@@ -133,7 +133,7 @@ export function TopBar({
 }) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-2 border-b border-line bg-surface/85 px-4 py-3 backdrop-blur sm:gap-3 sm:px-6">
+    <header className="app-topbar sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-1.5 border-b border-line bg-surface/85 px-3 py-2 backdrop-blur sm:gap-3 sm:px-6 sm:py-3">
       <span className="md:hidden">
         <LogoMark size={32} />
       </span>
@@ -146,7 +146,7 @@ export function TopBar({
             key={item.id}
             type="button"
             onClick={() => void onSelectBoard(item.id)}
-            className={`max-w-44 shrink-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+            className={`board-pill max-w-44 shrink-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold transition ${
               board?.id === item.id
                 ? "bg-accent-soft text-accent-strong"
                 : "text-muted hover:bg-hover"
@@ -212,7 +212,7 @@ export function TopBar({
       </div>
       <button
         type="button"
-        className="icon-btn shrink-0 max-sm:hidden"
+        className="icon-btn shrink-0"
         aria-label={t("Search all boards")}
         title={`${t("Search all boards")} (Ctrl/⌘ K)`}
         onClick={onOpenSearch}
@@ -236,7 +236,7 @@ export function TopBar({
       {board && (
         <button
           type="button"
-          className={`btn shrink-0 !px-3.5 ${
+          className={`btn shrink-0 !px-3.5 max-sm:hidden ${
             board.role === "owner" ? "btn-primary" : "btn-soft"
           }`}
           aria-label={
@@ -254,7 +254,7 @@ export function TopBar({
       )}
       <button
         type="button"
-        className="icon-btn shrink-0"
+        className="icon-btn shrink-0 max-sm:hidden"
         aria-label={t("Toggle color theme")}
         onClick={onToggleTheme}
       >
@@ -291,41 +291,43 @@ export function BoardHeading({
   const { t } = useI18n();
   const setFilters = onFiltersChange;
   return (
-    <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="board-heading shrink-0 px-4 pt-3 sm:px-6 lg:pt-6">
+      <div className="flex items-center justify-between gap-3 lg:flex-wrap lg:items-end lg:gap-4">
         <div className="min-w-0">
-          <p className="eyebrow">{todayLabel}</p>
-          <h1 className="font-display mt-1.5 max-w-full text-[2rem] leading-[1.08] font-bold tracking-[-0.032em] break-words">
+          <p className="heading-eyebrow eyebrow hidden lg:block">
+            {todayLabel}
+          </p>
+          <h1 className="board-title font-display max-w-full truncate text-xl leading-[1.15] font-bold tracking-[-0.032em] sm:text-2xl lg:mt-1.5 lg:text-[2rem] lg:leading-[1.08] lg:whitespace-normal lg:break-words">
             {board.name}
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="heading-subtitle mt-1 hidden text-sm text-muted lg:block">
             {t("A little progress adds up. Keep the momentum going.")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-semibold text-muted ring-1 ring-line">
-            <strong className="font-display text-base font-bold text-ink">
+        <div className="heading-stats flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span className="tnum inline-flex h-8 items-center gap-1.5 rounded-xl bg-surface px-2.5 text-xs font-semibold text-muted ring-1 ring-line sm:h-[2.625rem] sm:px-3">
+            <strong className="font-display text-sm font-bold text-ink sm:text-base">
               {stats.total}
             </strong>{" "}
-            {t("cards")}
+            <span className="hidden sm:inline">{t("cards")}</span>
           </span>
-          <span className="tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-semibold text-muted ring-1 ring-line">
-            <strong className="font-display text-base font-bold text-ink">
+          <span className="tnum inline-flex h-8 items-center gap-1.5 rounded-xl bg-surface px-2.5 text-xs font-semibold text-muted ring-1 ring-line sm:h-[2.625rem] sm:px-3">
+            <strong className="font-display text-sm font-bold text-ink sm:text-base">
               {stats.dueToday}
             </strong>{" "}
-            {t("due today")}
+            <span className="hidden sm:inline">{t("due today")}</span>
           </span>
           <span
-            className={`tnum inline-flex h-[2.625rem] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold ring-1 ${
+            className={`tnum inline-flex items-center gap-1.5 rounded-xl text-xs font-semibold ring-1 ${
               stats.overdue
                 ? "bg-danger-soft text-danger ring-danger/20"
                 : "bg-surface text-muted ring-line"
-            }`}
+            } h-8 px-2.5 sm:h-[2.625rem] sm:px-3`}
           >
-            <strong className="font-display text-base font-bold">
+            <strong className="font-display text-sm font-bold sm:text-base">
               {stats.overdue}
             </strong>{" "}
-            {t("overdue")}
+            <span className="hidden sm:inline">{t("overdue")}</span>
           </span>
         </div>
       </div>

@@ -16,6 +16,11 @@ const ES: Record<string, string> = {
   Account: "Cuenta",
   "Account settings": "Configuración de la cuenta",
   "Change password": "Cambiar contraseña",
+  "Change due date": "Cambiar fecha de vencimiento",
+  "No cards due in this period.":
+    "No hay tarjetas con vencimiento en este período.",
+  "Tap a card to open it, or use its calendar button to change the due date.":
+    "Toca una tarjeta para abrirla, o usa su botón de calendario para cambiar la fecha de vencimiento.",
   "Current password": "Contraseña actual",
   "New password": "Contraseña nueva",
   "Profile updated": "Perfil actualizado",

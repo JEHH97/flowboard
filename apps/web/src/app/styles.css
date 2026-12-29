@@ -42,7 +42,7 @@
   --z-menu: 60;
   --z-drawer: 70;
   --z-modal: 80;
-  --z-toast: 90;
+  --z-toast: 54;
   color-scheme: light;
 }
 
@@ -786,7 +786,12 @@
      a scrollbar appears, and keep breathing room from the thumb. */
   .scrollbar-thin {
     scrollbar-gutter: stable;
-    overscroll-behavior: contain;
+    /* Only the vertical axis is contained. Containing both axes on a
+       column body swallowed horizontal touch swipes, so the board
+       could not be swiped sideways starting on a card; with X left
+       to chain, the gesture reaches .board-scroll while vertical
+       column scrolling still never leaks to the page. */
+    overscroll-behavior-y: contain;
   }
 
   /* Checklist (Phase 3c): animated checkbox, soft strike-through and
@@ -899,6 +904,9 @@
   }
   .board-scroll {
     scroll-snap-type: x proximity;
+    /* Snap stops respect the board gutter instead of hugging the
+       viewport edge. */
+    scroll-padding-inline: 1rem;
     /* The board background is a drag handle: horizontal movement
        is a pan, the wheel stays vertical (column under cursor). */
     cursor: grab;
@@ -1034,5 +1042,146 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Touch parity (pointer: coarse only; fine-pointer desktop is
+ * untouched). Targets grow to ~40-44px and text inputs reach 16px
+ * so iOS Safari never auto-zooms on focus. These rules are
+ * deliberately unlayered so they win over Tailwind size utilities
+ * like h-7/w-7 on icon buttons.
+ */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .btn {
+    min-height: 2.75rem;
+  }
+  .input,
+  .select-control {
+    font-size: 1rem;
+  }
+  .input:not(textarea) {
+    height: 2.75rem;
+  }
+  .select-control {
+    height: 2.75rem;
+  }
+  /* Bare inputs (table cells, calendar, inline editors) get the
+     same 16px floor and a tappable height. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+  .table-view input,
+  .table-view select {
+    min-height: 2.5rem;
+  }
+  .table-view th button {
+    min-height: 2.5rem;
+    padding-inline: 0.25rem;
+  }
+  /* Menu rows, language pills and search chips. */
+  [role="menu"] button {
+    min-height: 2.75rem;
+  }
+  [role="menu"] [role="menuitemradio"] {
+    min-height: 2.5rem;
+    padding-inline: 0.9rem;
+  }
+  .lang-pill {
+    min-height: 2.5rem;
+    padding-inline: 0.9rem;
+  }
+  .search-chip,
+  button.label-chip {
+    min-height: 2.5rem;
+    padding-inline: 0.85rem;
+  }
+  [role="tab"] {
+    min-height: 2.5rem;
+  }
+  [role="listbox"] [role="option"] {
+    min-height: 2.75rem;
+  }
+  .board-pill {
+    min-height: 2.5rem;
+  }
+  .avatar-btn {
+    display: grid;
+    place-items: center;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .calendar-chip {
+    min-height: 2.25rem;
+  }
+  .calendar-chip-date {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+  }
+  /* Switches and checkboxes keep their look; the hit area grows. */
+  .switch::after {
+    content: "";
+    position: absolute;
+    inset: -0.55rem -0.3rem;
+  }
+  input[type="checkbox"] {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+  .checklist-check {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+/* Drawers and bottom sheets respect the home-indicator area. */
+.drawer-panel,
+.animate-drawer-in {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * Short landscape phones (e.g. 844x390): width breakpoints alone
+ * would show the tablet sidebar and full heading, leaving the
+ * board a sliver. Compact the chrome by height instead so the
+ * board stays usable; filters (inside the heading) still work.
+ */
+@media (max-height: 500px) and (orientation: landscape) {
+  .app-sidebar {
+    display: none;
+  }
+  .app-topbar {
+    padding-block: 0.375rem;
+  }
+  .board-heading {
+    padding-top: 0.5rem;
+  }
+  .heading-eyebrow,
+  .heading-subtitle,
+  .heading-stats,
+  .board-footer,
+  .onboarding-card {
+    display: none;
+  }
+  .board-title {
+    font-size: 1.125rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .view-row {
+    padding-top: 0.5rem;
+  }
+  .board-scroll {
+    padding-block: 0.5rem;
   }
 }

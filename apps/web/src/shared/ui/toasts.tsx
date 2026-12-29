@@ -14,7 +14,7 @@ export default function Toasts({
   const { t } = useI18n();
   return (
     <div
-      className="pointer-events-none fixed right-4 bottom-4 z-[var(--z-toast)] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
+      className="pointer-events-none fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[var(--z-toast)] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
       aria-live="polite"
     >
       {toasts.map((toast) => (
@@ -34,7 +34,7 @@ export default function Toasts({
           {toast.actionLabel && toast.onAction && (
             <button
               type="button"
-              className="shrink-0 rounded-lg px-2 py-1 text-sm font-bold text-accent transition hover:bg-accent-soft"
+              className="min-h-10 shrink-0 rounded-lg px-3 py-1 text-sm font-bold text-accent transition hover:bg-accent-soft"
               onClick={() => {
                 toast.onAction?.();
                 onDismiss(toast.id);
@@ -60,10 +60,7 @@ export default function Toasts({
 export function BoardSkeleton() {
   const { t } = useI18n();
   return (
-    <div
-      className="flex min-h-screen bg-bg"
-      aria-label={t("Loading your board")}
-    >
+    <div className="flex min-h-dvh bg-bg" aria-label={t("Loading your board")}>
       <div className="hidden w-64 shrink-0 border-r border-line bg-surface p-5 md:block">
         <div className="skeleton h-9 w-36" />
         <div className="skeleton mt-10 h-4 w-24" />

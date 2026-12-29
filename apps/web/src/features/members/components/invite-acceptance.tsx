@@ -113,7 +113,7 @@ export default function InviteAcceptance() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-bg px-4 py-10 text-ink">
+    <main className="grid min-h-dvh place-items-center bg-bg px-4 py-10 text-ink">
       <section className="animate-pop-in w-full max-w-md rounded-3xl border border-line bg-surface p-8 shadow-pop sm:p-10">
         <div className="mb-6">
           <Logo size={40} wordmarkClassName="text-[1.375rem]" />

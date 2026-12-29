@@ -129,7 +129,7 @@ export function UserMenu({
         <button
           ref={buttonRef}
           type="button"
-          className="rounded-full transition hover:ring-2 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          className="avatar-btn rounded-full transition hover:ring-2 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           aria-label={`${t("Account")}: ${user.displayName}`}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -440,7 +440,7 @@ function LanguagePills({
           aria-checked={inMenu ? locale === value : undefined}
           aria-pressed={inMenu ? undefined : locale === value}
           aria-label={name}
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wider transition focus-visible:outline-none ${
+          className={`lang-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wider transition focus-visible:outline-none ${
             locale === value
               ? "bg-surface text-ink shadow-sm ring-1 ring-line"
               : "text-muted hover:text-ink"

@@ -6,6 +6,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  Command,
   Download,
   History,
   LayoutDashboard,
@@ -45,6 +46,7 @@ export function BoardMenu({
   onToggleFilters,
   onOpenAnalytics,
   onOpenSearch,
+  onOpenCommandPalette,
   onOpenMembers,
   onOpenActivity,
   onOpenMyTasks,
@@ -61,6 +63,7 @@ export function BoardMenu({
   onToggleFilters: () => void;
   onOpenAnalytics: () => void;
   onOpenSearch: () => void;
+  onOpenCommandPalette: () => void;
   onOpenMembers: () => void;
   onOpenActivity: () => void;
   onOpenMyTasks: () => void;
@@ -118,6 +121,13 @@ export function BoardMenu({
           label: t("Search all boards"),
           icon: <Search size={15} aria-hidden="true" />,
           run: onOpenSearch,
+        },
+        {
+          // Touch has no Ctrl+K: the palette needs a visible door.
+          id: "command-palette",
+          label: t("Command palette"),
+          icon: <Command size={15} aria-hidden="true" />,
+          run: onOpenCommandPalette,
         },
       ],
     },

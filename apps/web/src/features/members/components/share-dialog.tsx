@@ -78,6 +78,11 @@ export default function ShareDialog({
   onToast: (message: string) => void;
 }) {
   const { t } = useI18n();
+  const emailRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open && window.matchMedia("(pointer: fine)").matches)
+      emailRef.current?.focus({ preventScroll: true });
+  }, [open]);
   const isOwner = currentRole === "owner";
   const [panel, setPanel] = useState<MembersPanelData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -245,10 +250,10 @@ export default function ShareDialog({
                     className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
                   />
                   <input
+                    ref={emailRef}
                     className="input !pl-9"
                     type="email"
                     required
-                    autoFocus
                     value={email}
                     placeholder="teammate@example.com"
                     onChange={(event) => setEmail(event.target.value)}

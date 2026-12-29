@@ -74,6 +74,7 @@ export default function BoardCanvas({
     viewMode,
     setViewMode,
     setSearchOpen,
+    setPaletteOpen,
     setAnalyticsOpen,
     setSettingsOpen,
     setPortabilityOpen,
@@ -234,9 +235,9 @@ export default function BoardCanvas({
                 }).catch(() => undefined);
               }}
             />
-            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
+            <div className="view-row flex shrink-0 flex-nowrap items-center gap-2 px-4 pt-2.5 sm:px-6 lg:pt-4">
               <div
-                className="scrollbar-thin flex max-w-full gap-1 overflow-x-auto rounded-full bg-muted-surface p-1 ring-1 ring-line"
+                className="scrollbar-thin flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-full bg-muted-surface p-1 ring-1 ring-line sm:flex-none"
                 role="tablist"
                 aria-label={t("Board view")}
               >
@@ -280,6 +281,7 @@ export default function BoardCanvas({
                 onToggleFilters={() => setFiltersOpen((value) => !value)}
                 onOpenAnalytics={() => setAnalyticsOpen(true)}
                 onOpenSearch={() => setSearchOpen(true)}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
                 onOpenMembers={() => setInviteOpen(true)}
                 onOpenActivity={() => setActivityOpen(true)}
                 onOpenMyTasks={() => {
@@ -372,7 +374,7 @@ export default function BoardCanvas({
                     ref={boardScrollRef}
                     data-panning={panning || undefined}
                     {...panHandlers}
-                    className="board-scroll scrollbar-thin flex min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 py-5 sm:px-6"
+                    className="board-scroll scrollbar-thin flex min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
                   >
                     <SortableContext
                       items={visibleColumns.map(
@@ -509,7 +511,7 @@ export default function BoardCanvas({
                 </DndContext>
               </>
             )}
-            <footer className="shrink-0 px-4 pb-5 text-xs text-muted sm:px-6">
+            <footer className="board-footer hidden shrink-0 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-xs text-muted sm:block sm:px-6">
               {t("Showing")} {stats.visible} {t("of")} {stats.total}{" "}
               {t("cards · Changes save automatically")}{" "}
             </footer>

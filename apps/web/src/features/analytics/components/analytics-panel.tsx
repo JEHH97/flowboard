@@ -111,7 +111,7 @@ export default function AnalyticsPanel({
       aria-modal="true"
       aria-label={t("Analytics")}
     >
-      <div className="scrollbar-thin max-h-[90vh] w-full max-w-3xl overflow-auto rounded-3xl bg-raised p-6 shadow-pop">
+      <div className="scrollbar-thin max-h-[90dvh] w-full max-w-3xl overflow-auto rounded-3xl bg-raised p-6 shadow-pop">
         <header className="mb-5 flex items-start justify-between gap-4">
           <div>
             <p className="eyebrow">{board.name}</p>

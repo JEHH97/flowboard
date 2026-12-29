@@ -45,7 +45,7 @@ export default function AuthScreen({
   }
 
   return (
-    <main className="relative grid min-h-screen place-items-center overflow-hidden bg-bg px-4 py-10">
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-4 py-10">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-40 -right-40 h-96 w-96 rounded-full bg-accent-soft blur-3xl"

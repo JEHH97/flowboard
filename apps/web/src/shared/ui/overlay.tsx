@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
  *   --z-menu          60  menus / popovers
  *   --z-drawer        70  side panels
  *   --z-modal         80  search palette, command palette, modals
- *   --z-toast         90  toasts
+ *   --z-toast         54  toasts (below menus: never cover one)
  * Native <dialog> showModal() lives in the browser top layer, above
  * all of these, which is what confirm/profile dialogs want.
  *
@@ -65,7 +65,16 @@ export function useAnchoredMenu(
   const compute = useCallback((): CSSProperties => {
     const rect = anchorRef.current?.getBoundingClientRect();
     if (!rect || window.innerWidth < 640) {
-      return { left: 12, right: 12, bottom: 12, top: "auto", width: "auto" };
+      // Bottom sheet: clear the home indicator and never grow past
+      // the dynamic viewport; long menus scroll internally.
+      return {
+        left: 12,
+        right: 12,
+        bottom: "calc(12px + env(safe-area-inset-bottom))",
+        top: "auto",
+        width: "auto",
+        maxHeight: "calc(100dvh - 24px - env(safe-area-inset-bottom))",
+      };
     }
     const left =
       align === "right"

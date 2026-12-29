@@ -72,7 +72,7 @@ export default function CollaborationPanel({
       onClick={onClose}
     >
       <aside
-        className="animate-pop-in flex h-full w-full max-w-md flex-col bg-raised shadow-pop"
+        className="drawer-panel animate-pop-in flex h-full w-full max-w-md flex-col bg-raised shadow-pop"
         role="dialog"
         aria-modal="true"
         aria-label={t(tab === "notifications" ? "Notifications" : "My tasks")}
@@ -251,7 +251,7 @@ export function OnboardingCard({
   if (done === items.length) return null;
   return (
     <section
-      className="mx-4 mt-4 shrink-0 rounded-2xl border border-accent/30 bg-accent-soft/50 p-4 sm:mx-6"
+      className="onboarding-card mx-4 mt-3 shrink-0 rounded-2xl border border-accent/30 bg-accent-soft/50 p-3 sm:mx-6 sm:mt-4 sm:p-4"
       aria-label={t("Getting started")}
     >
       <div className="flex items-center gap-3">
@@ -269,11 +269,11 @@ export function OnboardingCard({
           {t("Dismiss")}
         </button>
       </div>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-2 grid grid-cols-2 gap-1.5 sm:mt-3 sm:gap-2 lg:grid-cols-4">
         {items.map(([key, label]) => (
           <label
             key={key}
-            className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2 text-sm font-medium text-ink-soft ring-1 ring-line"
+            className="flex min-h-10 items-center gap-2 rounded-xl bg-surface px-2.5 py-1.5 text-[13px] font-medium text-ink-soft ring-1 ring-line sm:px-3 sm:py-2 sm:text-sm"
           >
             <input
               type="checkbox"
@@ -331,7 +331,7 @@ export function CommandPalette({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center bg-black/40 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[12dvh]"
       onClick={onClose}
     >
       <div
@@ -375,7 +375,7 @@ export function CommandPalette({
           </kbd>
         </label>
         <div
-          className="scrollbar-thin max-h-[50vh] overflow-y-auto p-2"
+          className="scrollbar-thin max-h-[60dvh] overflow-y-auto p-2"
           role="listbox"
         >
           {filtered.map((command, index) => (

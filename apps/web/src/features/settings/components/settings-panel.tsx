@@ -78,7 +78,7 @@ export default function SettingsPanel({
       onClick={onClose}
     >
       <aside
-        className="animate-pop-in flex h-full w-full max-w-md flex-col bg-raised shadow-pop"
+        className="drawer-panel animate-pop-in flex h-full w-full max-w-md flex-col bg-raised shadow-pop"
         role="dialog"
         aria-modal="true"
         aria-label={t("Settings")}

@@ -119,7 +119,7 @@ export default function GlobalSearch({
       key={item.id}
       type="button"
       data-search-item
-      className="block w-full rounded-xl px-3 py-2 text-left transition hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+      className="block min-h-11 w-full rounded-xl px-3 py-2 text-left transition hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
       onClick={() => onOpen(item)}
     >
       <span className="block font-semibold">{item.title}</span>
@@ -144,7 +144,7 @@ export default function GlobalSearch({
     <button
       type="button"
       data-search-item
-      className="inline-flex items-center gap-1.5 rounded-full bg-muted-surface px-3 py-1.5 text-sm font-semibold text-ink-soft ring-1 ring-line transition hover:bg-hover hover:text-ink focus-visible:outline-none"
+      className="search-chip inline-flex items-center gap-1.5 rounded-full bg-muted-surface px-3 py-1.5 text-sm font-semibold text-ink-soft ring-1 ring-line transition hover:bg-hover hover:text-ink focus-visible:outline-none"
       onClick={() => setFilter({ kind: "scope", scope })}
     >
       <span className="text-muted">{icon}</span>
@@ -157,12 +157,12 @@ export default function GlobalSearch({
 
   return (
     <div
-      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center bg-black/35 px-4 pt-[10vh]"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center bg-black/35 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[10dvh]"
       onClick={onClose}
     >
       <section
         ref={panelRef}
-        className="animate-pop-in w-full max-w-xl rounded-3xl bg-raised p-4 shadow-pop"
+        className="animate-pop-in flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col rounded-3xl bg-raised p-4 shadow-pop sm:max-h-[calc(100dvh-10dvh-2rem)]"
         role="dialog"
         aria-modal="true"
         aria-label={t("Search all boards")}
@@ -213,7 +213,7 @@ export default function GlobalSearch({
               <button
                 type="button"
                 aria-label={t("Clear search filter")}
-                className="rounded-full transition hover:text-ink focus-visible:outline-none"
+                className="grid min-h-8 min-w-8 place-items-center rounded-full transition hover:text-ink focus-visible:outline-none"
                 onClick={() => {
                   setFilter(null);
                   inputRef.current?.focus();
@@ -227,7 +227,7 @@ export default function GlobalSearch({
 
         {error && <p className="mt-3 text-sm text-danger">{error}</p>}
 
-        <div className="scrollbar-thin mt-3 max-h-[55vh] overflow-y-auto pr-1">
+        <div className="scrollbar-thin mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
           {showingSuggestions ? (
             <div className="space-y-4 px-1 pb-1">
               <p className="text-sm text-muted">
