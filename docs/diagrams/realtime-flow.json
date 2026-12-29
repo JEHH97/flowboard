@@ -1,0 +1,87 @@
+{
+  "components": [
+    {
+      "id": "mutation",
+      "label": "A mutation",
+      "pos": [56, 210],
+      "size": [216, 140],
+      "sublabel": "Move, comment, edit",
+      "type": "external"
+    },
+    {
+      "id": "tx",
+      "label": "API transaction",
+      "pos": [352, 210],
+      "size": [248, 140],
+      "sublabel": "Sequence allocated here",
+      "type": "backend"
+    },
+    {
+      "id": "publish",
+      "label": "After commit",
+      "pos": [680, 210],
+      "size": [216, 140],
+      "sublabel": "Publish sequenced event",
+      "type": "backend"
+    },
+    {
+      "id": "room",
+      "label": "Board room",
+      "pos": [936, 210],
+      "size": [216, 140],
+      "sublabel": "Clients apply incrementally",
+      "type": "frontend"
+    },
+    {
+      "id": "gap",
+      "label": "Gap detected?",
+      "pos": [352, 448],
+      "size": [248, 122],
+      "sublabel": "Replay log first",
+      "type": "backend"
+    },
+    {
+      "id": "snapshot",
+      "label": "Snapshot resync",
+      "pos": [680, 448],
+      "size": [216, 122],
+      "sublabel": "Fresh board state",
+      "type": "backend"
+    },
+    {
+      "id": "presence",
+      "label": "Presence",
+      "pos": [56, 448],
+      "size": [216, 122],
+      "sublabel": "Ephemeral, 45 s TTL",
+      "type": "messagebus"
+    }
+  ],
+  "connections": [
+    { "from": "mutation", "id": "m-tx", "label": "request", "to": "tx" },
+    { "from": "tx", "id": "tx-pub", "label": "commit", "to": "publish" },
+    { "from": "publish", "id": "pub-room", "label": "broadcast", "to": "room" },
+    {
+      "from": "room",
+      "id": "room-gap",
+      "label": "missing seq",
+      "to": "gap",
+      "variant": "dashed"
+    },
+    {
+      "from": "gap",
+      "id": "gap-snap",
+      "label": "log too short",
+      "to": "snapshot"
+    },
+    {
+      "from": "snapshot",
+      "id": "snap-room",
+      "label": "caught up",
+      "to": "room"
+    }
+  ],
+  "diagram_type": "architecture",
+  "meta": { "output": "realtime-flow.html", "title": "Realtime flow" },
+  "schema_version": 1
+}

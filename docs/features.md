@@ -271,6 +271,11 @@ table, filters/search, templates and export/import.
 
 ## The demo sandbox
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/demo-sandbox-dark.svg">
+  <img alt="Demo sandbox lifecycle: each entry clones the canonical Sprint 24 board into a private sandbox; content is free, identity is locked, signing out discards the sandbox, and an abandoned one expires after 2 hours idle or 8 hours at most." src="assets/demo-sandbox-light.svg">
+</picture>
+
 **Try the live demo** gives each device its own ephemeral sandbox: a
 private clone of the canonical Sprint 24 board owned by a throwaway
 demo user. Inside it, content is fully free — create, rename and

@@ -7,6 +7,11 @@ through a same-origin `/api/*` proxy so auth cookies stay first-party;
 realtime uses WebSockets with a short-lived, single-use, board-bound
 ticket issued through the authenticated proxy.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/system-architecture-dark.svg">
+  <img alt="Flowboard system architecture: browser and PWA, Next.js web tier with same-origin proxies, Fastify API, PostgreSQL, uploads volume, optional Redis and shared Zod contracts." src="assets/system-architecture-light.svg">
+</picture>
+
 ## Code organization
 
 The code is feature-sliced by domain, not grouped by file type. The web
@@ -158,6 +163,11 @@ authenticated data is never cached.
 
 ## Realtime
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/realtime-flow-dark.svg">
+  <img alt="Realtime flow: a mutation commits in an API transaction that allocates its sequence, the event publishes after commit to the board room, clients apply incrementally, and a sequence gap heals through the replay log or a snapshot resync; presence is ephemeral." src="assets/realtime-flow-light.svg">
+</picture>
+
 Every board mutation is broadcast as a sequenced event. The sequence
 is allocated inside the mutation transaction, so sequence order
 matches commit order even across API instances. Clients apply events
@@ -239,11 +249,17 @@ backup/restore and load measurement against the stated targets.
 
 ## Demo seed
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/demo-sandbox-dark.svg">
+  <img alt="Demo sandbox lifecycle: entering clones the canonical Sprint 24 board into a private sandbox with free content and locked identity; signing out deletes it whole, an abandoned sandbox expires after 2 hours idle or 8 hours at most, and the next entry starts pristine." src="assets/demo-sandbox-light.svg">
+</picture>
+
 The seeded Sprint 24 board belongs exclusively to the demo account.
 It is never seeded into registered or other users' accounts, other
 users cannot open the demo board, and reruns only refresh canonical
-due dates and restore canonical rows: visitor edits, cards, comments
-and rules are preserved. Each refresh also revokes the demo
+due dates and restore canonical rows. Visitor work never touches the
+canonical board: it lives in the per-session sandbox clone and is
+discarded with it. Each refresh also revokes the demo
 account's API tokens, deletes webhooks and pending invitations on
 demo boards, and revokes seeded accounts' refresh sessions after
 re-syncing their passwords, so no persistent access survives a

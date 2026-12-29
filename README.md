@@ -178,19 +178,10 @@ REDIS_URL=redis://redis:6379 docker compose --profile redis --profile scale up -
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  Member[Team member] -->|HTTPS + HttpOnly cookies| Web[Next.js App Router]
-  Web -->|same-origin /api proxy| API[Fastify API]
-  Web -->|WebSocket + single-use ticket| API
-  API --> Shared[Shared Zod contracts]
-  Web --> Shared
-  API --> ORM[Drizzle ORM]
-  ORM --> DB[(PostgreSQL)]
-  API --> Auth[Argon2 + rotating refresh sessions]
-  API --> Rooms[Board rooms + presence]
-  API -.->|optional pub/sub| Redis[(Redis)]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-architecture-dark.svg">
+  <img alt="Flowboard system architecture: browser and PWA talk same-origin to the Next.js web tier, which proxies REST and WebSocket traffic to the Fastify API; PostgreSQL is the source of truth, uploads live on a volume, Redis is optional pub/sub between API instances, and shared Zod contracts serve both tiers." src="docs/assets/system-architecture-light.svg">
+</picture>
 
 - **Web:** Next.js App Router, React, TypeScript strict, Tailwind CSS,
   dnd-kit. Browser REST calls use the same-origin `/api/*` server proxy

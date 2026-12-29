@@ -1,0 +1,59 @@
+{
+  "diagram_type": "lifecycle",
+  "mainPath": ["canonical", "sandbox", "discarded"],
+  "meta": { "output": "demo-sandbox.html", "title": "Demo sandbox lifecycle" },
+  "schema_version": 3,
+  "states": [
+    {
+      "id": "canonical",
+      "label": "Canonical demo",
+      "step": "01",
+      "sublabel": "Sprint 24, never mutated",
+      "type": "start"
+    },
+    {
+      "id": "sandbox",
+      "label": "Your sandbox",
+      "step": "02",
+      "sublabel": "Private clone, free content, locked identity",
+      "tag": "isolated",
+      "type": "active"
+    },
+    {
+      "id": "discarded",
+      "label": "Sign out",
+      "step": "03",
+      "sublabel": "Deleted whole, files included",
+      "type": "success"
+    },
+    {
+      "id": "expired",
+      "label": "Abandoned",
+      "sublabel": "2 h idle, 8 h maximum, then reaped",
+      "type": "failure"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "canonical",
+      "id": "clone",
+      "label": "clone on entry",
+      "to": "sandbox"
+    },
+    { "from": "sandbox", "id": "leave", "label": "leave", "to": "discarded" },
+    {
+      "from": "sandbox",
+      "id": "expire",
+      "label": "expire",
+      "to": "expired",
+      "variant": "dashed"
+    },
+    {
+      "from": "expired",
+      "id": "pristine",
+      "label": "next entry starts pristine",
+      "to": "canonical",
+      "variant": "dashed"
+    }
+  ]
+}

@@ -23,6 +23,11 @@ PostgreSQL is built locally from the pinned `postgres:17.12-alpine3.24` base
 The small derivative applies available Alpine security patches and omits the
 unused `gosu` binary (the service runs as the `postgres` UID).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/deployment-dark.svg">
+  <img alt="Flowboard deployment: pinned GHCR web and API images behind an HTTPS reverse proxy, the only public door; web and API containers bind loopback by default, PostgreSQL and uploads live on named volumes, and Redis is an optional profile for scaling." src="docs/assets/deployment-light.svg">
+</picture>
+
 ## Start with Compose
 
 Install Docker Engine and the Compose plugin. Copy the example environment file
@@ -53,8 +58,9 @@ disabled instance-wide; a private deployment that wants attachments sets
 `RUN_SEED=false`. The seed adopts an existing legacy demo board ("Product Launch") in
 place on first run — no volume reset needed — and on later runs only refreshes
 the canonical cards' relative due dates and restores deleted canonical
-columns/cards/labels/members. Visitor edits and extra cards or columns on the
-demo board are preserved, other boards and real users' data are never touched,
+columns/cards/labels/members. Visitors never edit the canonical board:
+each demo session works in its own ephemeral sandbox clone, discarded on
+sign-out or expiry, and other boards and real users' data are never touched,
 and the seeded teammates have random unknown passwords (they exist only as
 assignees). **The demo seed is available only to the Flowboard demo account**
 (`demo@flowboard.dev`): it is never seeded into newly registered or other

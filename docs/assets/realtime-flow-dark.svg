@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="Realtime flow. Sequenced events, applied incrementally, with snapshot resync on gaps">
+<defs><filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="rgba(0,0,0,0.35)"/></filter><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#7fae94"/></marker></defs>
+<rect width="1200" height="680" rx="36" fill="#101613"/>
+<path d="M-60,120 C180,20 420,60 620,10 C860,-50 1120,30 1260,120 L1260,-60 L-60,-60 Z" fill="#1d3328" opacity="0.75"/>
+<path d="M-60,640 C240,560 480,660 760,600 C980,555 1140,610 1260,560 L1260,740 L-60,740 Z" fill="#1a221d" opacity="0.9"/>
+<circle cx="1085" cy="96" r="52" fill="#1d3328"/><circle cx="96" cy="590" r="34" fill="#1d3328"/>
+<g transform="translate(56,44)"><rect width="46" height="46" rx="14" fill="#6fd3a3"/><rect x="10" y="14" width="6" height="18" rx="3" fill="#ffffff" opacity="0.92"/><rect x="20" y="10" width="6" height="26" rx="3" fill="#ffffff"/><circle cx="34" cy="15" r="3.4" fill="#6fd3a3"/><rect x="31" y="22" width="6" height="12" rx="3" fill="#ffffff" opacity="0.65"/></g>
+<text x="118" y="72" font-family="'Sora','Inter',system-ui,sans-serif" font-size="30" font-weight="700" fill="#e8efe9" text-anchor="start">Realtime flow</text>
+<text x="118" y="100" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#9db0a2" text-anchor="start">Sequenced events, applied incrementally, with snapshot resync on gaps</text>
+<g filter="url(#soft)"><rect x="56" y="210" width="216" height="140" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="82" cy="240" r="7" fill="#4cc38a"/>
+<text x="100" y="248" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">A mutation</text>
+<text x="82" y="276" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">move, comment, edit…</text>
+<text x="82" y="299" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">optimistic in the UI</text>
+<g filter="url(#soft)"><rect x="352" y="210" width="248" height="140" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="378" cy="240" r="7" fill="#4cc38a"/>
+<text x="396" y="248" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">API transaction</text>
+<text x="378" y="276" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">permission + version check</text>
+<text x="378" y="299" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">sequence allocated here</text>
+<text x="378" y="322" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">activity + automations</text>
+<g filter="url(#soft)"><rect x="680" y="210" width="216" height="140" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="706" cy="240" r="7" fill="#4cc38a"/>
+<text x="724" y="248" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">After commit</text>
+<text x="706" y="276" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">publish sequenced</text>
+<text x="706" y="299" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">event, never before</text>
+<g filter="url(#soft)"><rect x="936" y="210" width="216" height="140" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="962" cy="240" r="7" fill="#4cc38a"/>
+<text x="980" y="248" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Board room</text>
+<text x="962" y="276" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">every open client</text>
+<text x="962" y="299" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">applies incrementally</text>
+<path d="M272,280 Q309.0,280.0 346,280" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="273.4" y="251.0" width="71.19999999999999" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="309.0" y="268.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">request</text>
+<path d="M600,280 Q637.0,280.0 674,280" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="605.2" y="251.0" width="63.599999999999994" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="637.0" y="268.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">commit</text>
+<path d="M896,280 Q913.0,280.0 930,280" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="869.8" y="251.0" width="86.39999999999999" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="913.0" y="268.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">broadcast</text>
+<g filter="url(#soft)"><rect x="352" y="448" width="248" height="122" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="378" cy="478" r="7" fill="#4cc38a"/>
+<text x="396" y="486" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Gap detected?</text>
+<text x="378" y="514" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">replay log first</text>
+<text x="378" y="537" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">(newest 1000 events)</text>
+<g filter="url(#soft)"><rect x="680" y="448" width="216" height="122" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="706" cy="478" r="7" fill="#4cc38a"/>
+<text x="724" y="486" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Snapshot resync</text>
+<text x="706" y="514" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">fresh board state,</text>
+<text x="706" y="537" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">then keep applying</text>
+<g filter="url(#soft)"><rect x="56" y="448" width="216" height="122" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="82" cy="478" r="7" fill="#4cc38a"/>
+<text x="100" y="486" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Presence</text>
+<text x="82" y="514" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">ephemeral, 45 s TTL</text>
+<text x="82" y="537" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">15 s heartbeat</text>
+<path d="M1044,350 Q802.0,486.0 560,442" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="751.2" y="412.0" width="101.6" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="802.0" y="429.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">missing seq</text>
+<path d="M600,509 Q637.0,509.0 674,509" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="578.6" y="480.0" width="116.8" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="637.0" y="497.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">log too short</text>
+<path d="M788,448 Q889.0,342.0 990,356" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="845.8" y="343.0" width="86.39999999999999" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
+<text x="889.0" y="360.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">caught up</text>
+<path d="M164,448 Q164.0,402.0 164,356" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="7 6" marker-end="url(#arrow)"/>
+<text x="600" y="640" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14.5" font-weight="400" fill="#9db0a2" text-anchor="middle">Duplicates and stale echoes are ignored; a fan-out failure heals by resync.</text>
+</svg>

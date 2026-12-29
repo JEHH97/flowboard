@@ -1,0 +1,83 @@
+{
+  "components": [
+    {
+      "id": "ghcr",
+      "label": "GHCR images",
+      "pos": [56, 232],
+      "size": [228, 150],
+      "sublabel": "Exact release tag pinned",
+      "type": "cloud"
+    },
+    {
+      "id": "proxy",
+      "label": "Reverse proxy",
+      "pos": [372, 232],
+      "size": [228, 150],
+      "sublabel": "HTTPS, only public door",
+      "type": "cloud"
+    },
+    {
+      "id": "web",
+      "label": "Web container",
+      "pos": [688, 168],
+      "size": [220, 122],
+      "sublabel": "Next.js, loopback bind",
+      "type": "frontend"
+    },
+    {
+      "id": "api",
+      "label": "API container",
+      "pos": [688, 340],
+      "size": [220, 122],
+      "sublabel": "Fastify, migrations on startup",
+      "type": "backend"
+    },
+    {
+      "id": "db",
+      "label": "PostgreSQL",
+      "pos": [962, 168],
+      "size": [196, 122],
+      "sublabel": "Named volume",
+      "type": "database"
+    },
+    {
+      "id": "uploads",
+      "label": "Uploads",
+      "pos": [962, 340],
+      "size": [196, 122],
+      "sublabel": "Named volume",
+      "type": "database"
+    },
+    {
+      "id": "redis",
+      "label": "Redis",
+      "pos": [688, 514],
+      "size": [220, 96],
+      "sublabel": "Profile, for scaling",
+      "tag": "optional",
+      "type": "messagebus"
+    }
+  ],
+  "connections": [
+    {
+      "from": "ghcr",
+      "id": "pull",
+      "label": "pull",
+      "to": "proxy",
+      "variant": "dashed"
+    },
+    { "from": "proxy", "id": "proxy-web", "label": "web", "to": "web" },
+    {
+      "from": "proxy",
+      "id": "proxy-api",
+      "label": "api + sockets",
+      "to": "api"
+    },
+    { "from": "api", "id": "api-db", "label": "SQL", "to": "db" },
+    { "from": "api", "id": "api-uploads", "label": "files", "to": "uploads" },
+    { "from": "api", "id": "api-redis", "to": "redis", "variant": "dashed" }
+  ],
+  "diagram_type": "architecture",
+  "meta": { "output": "deployment.html", "title": "Deployment" },
+  "schema_version": 1
+}
