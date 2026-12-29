@@ -7,6 +7,7 @@ import {
   parseBody,
   userId,
 } from "../../platform/http/helpers.js";
+import { badRequest } from "../../platform/errors.js";
 
 /**
  * Global search across the boards the user belongs to.
@@ -152,12 +153,29 @@ export function registerSearchRoutes(app: FastifyInstance) {
     }
 
     const pattern = `%${parsed.q.replace(/[%_\\]/g, "\\$&")}%`;
-    const cursor = parsed.cursor
-      ? (JSON.parse(Buffer.from(parsed.cursor, "base64url").toString()) as {
-          score: number;
-          id: string;
-        })
-      : null;
+    // A malformed cursor is a client error (400), never a JSON.parse
+    // or Postgres cast failure (500).
+    let cursor: { score: number; id: string } | null = null;
+    if (parsed.cursor) {
+      try {
+        const decoded: unknown = JSON.parse(
+          Buffer.from(parsed.cursor, "base64url").toString(),
+        );
+        const candidate = decoded as { score?: unknown; id?: unknown };
+        if (
+          typeof candidate?.score !== "number" ||
+          !Number.isFinite(candidate.score) ||
+          typeof candidate.id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            candidate.id,
+          )
+        )
+          throw new Error("bad cursor");
+        cursor = { score: candidate.score, id: candidate.id };
+      } catch {
+        throw badRequest("Invalid search cursor");
+      }
+    }
     const rows = await db.execute(sql`
       select c.id, c.title, c.description, c.priority, c.due_date as "dueDate",
              b.id as "boardId", b.name as "boardName", col.name as "columnName",

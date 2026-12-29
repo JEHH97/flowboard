@@ -11,6 +11,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { updatePreferencesSchema, type MyTask } from "@flowboard/shared";
 import { DEMO_EMAIL } from "../../platform/demo-account.js";
 import { db } from "../../platform/db/index.js";
@@ -36,6 +37,7 @@ import {
 import {
   authenticate,
   parseBody,
+  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -192,6 +194,9 @@ export function registerCollaborationRoutes(
     "/notifications/:notificationId/read",
     authenticate,
     async (request) => {
+      // Shared demo inbox: one visitor marking read would hide
+      // notifications from every other visitor.
+      await requireNotDemoAccount(userId(request));
       const { notificationId } = request.params as { notificationId: string };
       const record = await markNotificationRead(
         userId(request),
@@ -202,6 +207,7 @@ export function registerCollaborationRoutes(
     },
   );
   app.post("/notifications/read-all", authenticate, async (request) => {
+    await requireNotDemoAccount(userId(request));
     await markAllNotificationsRead(userId(request));
     return { ok: true };
   });
@@ -221,6 +227,10 @@ export function registerCollaborationRoutes(
     };
   });
   app.patch("/preferences", authenticate, async (request) => {
+    // Locale/onboarding are per-account: the demo visitor's choice
+    // must not become every visitor's. The web UI keeps the demo
+    // language in localStorage only.
+    await requireNotDemoAccount(userId(request));
     const parsed = parseBody(
       updatePreferencesSchema,
       request.body,
@@ -261,8 +271,11 @@ export function registerCollaborationRoutes(
       const { boardId } = request.params as { boardId: string };
       const actor = userId(request);
       await requireRole(actor, boardId, "manage-members");
-      const body = request.body as { toUserId?: string };
-      if (!body.toUserId) throw badRequest("toUserId is required");
+      const body = parseBody(
+        z.object({ toUserId: z.string().uuid() }),
+        request.body,
+        "Invalid ownership transfer",
+      );
       const result = await db.transaction(async (tx) => {
         const [actorUser] = await tx
           .select({ email: users.email })
@@ -283,7 +296,7 @@ export function registerCollaborationRoutes(
           .where(
             and(
               eq(memberships.boardId, boardId),
-              eq(memberships.userId, body.toUserId as string),
+              eq(memberships.userId, body.toUserId),
             ),
           )
           .limit(1);
@@ -409,6 +422,7 @@ export function registerCollaborationRoutes(
         transferId: string;
       };
       const actor = userId(request);
+      await requireNotDemoAccount(actor);
       const result = await db.transaction(async (tx) => {
         const [transfer] = await tx
           .select()
@@ -437,16 +451,36 @@ export function registerCollaborationRoutes(
           .for("update");
         if (owners.length !== 1 || owners[0]?.userId !== transfer.fromUserId)
           throw conflict("Board ownership changed");
-        await tx
+        // The recipient must still be a member at accept time: an
+        // offer made before they were removed/left must not demote
+        // the owner and leave the board ownerless (the membership
+        // update below would silently match zero rows).
+        const [recipient] = await tx
+          .select({ role: memberships.role })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.boardId, boardId),
+              eq(memberships.userId, actor),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!recipient || recipient.role === "owner")
+          throw conflict("Ownership offer is no longer available");
+        const demoted = await tx
           .update(memberships)
           .set({ role: "editor" })
           .where(
             and(
               eq(memberships.boardId, boardId),
               eq(memberships.userId, transfer.fromUserId),
+              eq(memberships.role, "owner"),
             ),
-          );
-        await tx
+          )
+          .returning({ userId: memberships.userId });
+        if (demoted.length !== 1) throw conflict("Board ownership changed");
+        const promoted = await tx
           .update(memberships)
           .set({ role: "owner" })
           .where(
@@ -454,7 +488,10 @@ export function registerCollaborationRoutes(
               eq(memberships.boardId, boardId),
               eq(memberships.userId, actor),
             ),
-          );
+          )
+          .returning({ userId: memberships.userId });
+        if (promoted.length !== 1)
+          throw conflict("Ownership offer is no longer available");
         await tx
           .update(ownershipTransfers)
           .set({ status: "accepted", resolvedAt: new Date() })

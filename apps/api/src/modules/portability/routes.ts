@@ -26,6 +26,7 @@ import { badRequest, notFound } from "../../platform/errors.js";
 import {
   authenticate,
   parseBody,
+  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -38,6 +39,40 @@ const MAX_IMPORT_BYTES = 5_000_000;
 /** ZIP export ceilings: bounded work and response size per request. */
 export const MAX_EXPORT_ZIP_FILES = 500;
 export const MAX_EXPORT_ZIP_BYTES = 100 * 1024 * 1024;
+/**
+ * CSV formula injection guard: a cell starting with =, +, -, @, tab
+ * or CR is executed as a formula by spreadsheet apps when the export
+ * is opened. Prefixing a single quote forces text interpretation.
+ */
+export function escapeCsvCell(value: unknown): string {
+  const text = String(value ?? "");
+  const guarded =
+    /^[=+\-@\t\r]/.test(text) || /^ +[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${guarded.replace(/"/g, '""')}"`;
+}
+
+/** Import anti-abuse: at most 10 board imports per user per hour. */
+const importAttempts = new Map<string, number[]>();
+function assertImportRate(user: string): void {
+  const now = Date.now();
+  const windowMs = 60 * 60 * 1000;
+  if (importAttempts.size > 1000)
+    for (const [key, stamps] of importAttempts)
+      if (!stamps.some((stamp) => stamp > now - windowMs))
+        importAttempts.delete(key);
+  const recent = (importAttempts.get(user) ?? []).filter(
+    (stamp) => stamp > now - windowMs,
+  );
+  if (recent.length >= 10)
+    throw new ApiError(
+      429,
+      "RATE_LIMITED",
+      "Too many board imports; try again later",
+    );
+  recent.push(now);
+  importAttempts.set(user, recent);
+}
+
 const linkSchema = z.object({
   url: z
     .string()
@@ -130,6 +165,28 @@ async function exportBoard(boardId: string) {
     .orderBy(asc(columns.order), asc(cards.order));
   const columnName = new Map(cols.map((c) => [c.id, c.name]));
   const labelName = new Map(labels.map((l) => [l.id, l.name]));
+  // Group per card once instead of filtering every collection for
+  // every card (was O(cards x comments/checks/links/…)).
+  const groupBy = <T>(rows: T[], key: (row: T) => string) => {
+    const map = new Map<string, T[]>();
+    for (const row of rows) {
+      const bucket = map.get(key(row));
+      if (bucket) bucket.push(row);
+      else map.set(key(row), [row]);
+    }
+    return map;
+  };
+  const checksByCard = groupBy(checks, (i) => i.cardId);
+  const checksByGroup = groupBy(
+    checks.filter((i) => i.checklistId),
+    (i) => i.checklistId as string,
+  );
+  const commentsByCard = groupBy(comments, (c) => c.comment.cardId);
+  const linksByCard = groupBy(links, (l) => l.cardId);
+  const groupsByCard = groupBy(groups, (g) => g.cardId);
+  const valuesByCard = groupBy(values, (v) => v.cardId);
+  const attachmentsByCard = groupBy(attachments, (a) => a.cardId);
+  const fieldName = new Map(fields.map((f) => [f.id, f.name]));
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of cardRows) {
     if (!byId.has(row.card.id)) {
@@ -143,44 +200,39 @@ async function exportBoard(boardId: string) {
         startDate: row.card.startDate?.toISOString() ?? null,
         dueDate: row.card.dueDate?.toISOString() ?? null,
         assigneeName: row.assigneeName,
-        checklist: checks
-          .filter((i) => i.cardId === row.card.id)
-          .map((i) => ({ title: i.title, done: i.done })),
-        comments: comments
-          .filter((c) => c.comment.cardId === row.card.id)
-          .map((c) => ({
-            authorName: c.authorName,
-            body: c.comment.body,
-            createdAt: c.comment.createdAt.toISOString(),
+        checklist: (checksByCard.get(row.card.id) ?? []).map((i) => ({
+          title: i.title,
+          done: i.done,
+        })),
+        comments: (commentsByCard.get(row.card.id) ?? []).map((c) => ({
+          authorName: c.authorName,
+          body: c.comment.body,
+          createdAt: c.comment.createdAt.toISOString(),
+        })),
+        links: (linksByCard.get(row.card.id) ?? []).map((l) => ({
+          url: l.url,
+          title: l.title,
+        })),
+        checklists: (groupsByCard.get(row.card.id) ?? []).map((g) => ({
+          title: g.title,
+          items: (checksByGroup.get(g.id) ?? []).map((i) => ({
+            title: i.title,
+            done: i.done,
           })),
-        links: links
-          .filter((l) => l.cardId === row.card.id)
-          .map((l) => ({ url: l.url, title: l.title })),
-        checklists: groups
-          .filter((g) => g.cardId === row.card.id)
-          .map((g) => ({
-            title: g.title,
-            items: checks
-              .filter((i) => i.checklistId === g.id)
-              .map((i) => ({ title: i.title, done: i.done })),
-          })),
+        })),
         customValues: Object.fromEntries(
-          values
-            .filter((v) => v.cardId === row.card.id)
-            .flatMap((v) => {
-              const f = fields.find((x) => x.id === v.fieldId);
-              return f ? [[f.name, v.value]] : [];
-            }),
+          (valuesByCard.get(row.card.id) ?? []).flatMap((v) => {
+            const name = fieldName.get(v.fieldId);
+            return name ? [[name, v.value]] : [];
+          }),
         ),
         blockedByTitles: [] as string[],
-        attachments: attachments
-          .filter((a) => a.cardId === row.card.id)
-          .map((a) => ({
-            fileName: a.fileName,
-            contentType: a.contentType,
-            sizeBytes: a.sizeBytes,
-            sha256: a.sha256,
-          })),
+        attachments: (attachmentsByCard.get(row.card.id) ?? []).map((a) => ({
+          fileName: a.fileName,
+          contentType: a.contentType,
+          sizeBytes: a.sizeBytes,
+          sha256: a.sha256,
+        })),
       });
     }
     if (row.label) (byId.get(row.card.id)?.labels as string[]).push(row.label);
@@ -571,7 +623,9 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireRole(userId(request), boardId, "read");
+      await requireNotDemoAccount(userId(request));
+      // Export exfiltrates the whole board: editor or above.
+      await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
       reply.header(
         "content-disposition",
@@ -585,7 +639,8 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireRole(userId(request), boardId, "read");
+      await requireNotDemoAccount(userId(request));
+      await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
       const rows = await db
         .select()
@@ -686,9 +741,10 @@ export function registerPortabilityRoutes(
     authenticate,
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
-      await requireRole(userId(request), boardId, "read");
+      await requireNotDemoAccount(userId(request));
+      await requireRole(userId(request), boardId, "update");
       const data = await exportBoard(boardId);
-      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const esc = escapeCsvCell;
       const fieldNames = (data.customFields as Array<{ name: string }>).map(
         (f) => f.name,
       );
@@ -735,6 +791,7 @@ export function registerPortabilityRoutes(
     },
   );
   app.post("/boards/import", authenticate, async (request, reply) => {
+    assertImportRate(userId(request));
     try {
       const board = await importBoard(userId(request), request.body);
       return reply.code(201).send(board);
@@ -772,6 +829,15 @@ export function registerPortabilityRoutes(
       const user = userId(request);
       await requireRole(user, boardId, "update");
       const parsed = parseBody(linkSchema, request.body, "Invalid link");
+      // The card must belong to this board: otherwise a member of
+      // board A could attach links to a card on board B.
+      const [card] = await db
+        .select({ id: cards.id })
+        .from(cards)
+        .innerJoin(columns, eq(cards.columnId, columns.id))
+        .where(and(eq(cards.id, cardId), eq(columns.boardId, boardId)))
+        .limit(1);
+      if (!card) throw notFound("Card not found");
       const [row] = await db
         .insert(cardLinks)
         .values({ boardId, cardId, ...parsed, createdBy: user })

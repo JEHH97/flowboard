@@ -141,7 +141,10 @@ export async function buildApp(
   await app.register(jwt, {
     secret: config.jwtSecret,
     cookie: { cookieName: "access_token", signed: false },
-    sign: { expiresIn: "15m" },
+    // Pin HS256 on both sides: never accept alg confusion (none/RS256
+    // with the HMAC secret as a public key) from a crafted token.
+    sign: { expiresIn: "15m", algorithm: "HS256" },
+    verify: { algorithms: ["HS256"] },
   });
   // Generous global ceiling: a realtime board legitimately makes several
   // requests per remote event and per client, and demo visitors may share
@@ -200,7 +203,7 @@ export async function buildApp(
   });
 
   registerAuthRoutes(app, config);
-  registerBoardRoutes(app, realtime);
+  registerBoardRoutes(app, config, realtime);
   registerArchiveRoutes(app, realtime);
   registerColumnRoutes(app, realtime);
   registerCardRoutes(app, realtime);

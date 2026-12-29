@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -23,7 +23,7 @@ import {
   memberships,
   userTemplates,
 } from "../../platform/db/schema.js";
-import { badRequest, notFound } from "../../platform/errors.js";
+import { badRequest, conflict, notFound } from "../../platform/errors.js";
 import {
   authenticate,
   parseBody,
@@ -33,6 +33,33 @@ import {
 import { createBoardForUser } from "../boards/service.js";
 
 const MAX_TEMPLATES_PER_USER = 200;
+
+/**
+ * Insert with the per-user cap enforced inside the transaction
+ * (advisory lock per owner), not just as a list limit: otherwise a
+ * user could create unbounded 1 MB template payloads.
+ */
+async function insertTemplateCapped(
+  user: string,
+  values: typeof userTemplates.$inferInsert,
+) {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`templates:${user}`}))`,
+    );
+    const [countRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(userTemplates)
+      .where(eq(userTemplates.ownerId, user));
+    if ((countRow?.count ?? 0) >= MAX_TEMPLATES_PER_USER)
+      throw conflict(
+        `You already have ${MAX_TEMPLATES_PER_USER} templates (the maximum). Delete one before creating more.`,
+      );
+    const [row] = await tx.insert(userTemplates).values(values).returning();
+    if (!row) throw new Error("Could not create template");
+    return row;
+  });
+}
 
 async function visibleTemplate(user: string, id: string) {
   const [row] = await db
@@ -58,16 +85,20 @@ export function registerTemplateRoutes(app: FastifyInstance) {
       .from(memberships)
       .where(eq(memberships.userId, user));
     const ids = memberBoards.map((row) => row.boardId);
+    // Intersect the requested board with the caller's memberships:
+    // a foreign boardId must never widen the result to that board's
+    // templates (it simply matches no board scope).
+    const scopedIds = boardId ? ids.filter((id) => id === boardId) : ids;
     const rows = await db
       .select()
       .from(userTemplates)
       .where(
         or(
           eq(userTemplates.ownerId, user),
-          ids.length
+          scopedIds.length
             ? and(
                 eq(userTemplates.scope, "board"),
-                inArray(userTemplates.boardId, boardId ? [boardId] : ids),
+                inArray(userTemplates.boardId, scopedIds),
               )
             : eq(userTemplates.scope, "__none__"),
         ),
@@ -90,18 +121,15 @@ export function registerTemplateRoutes(app: FastifyInstance) {
       if (!parsed.boardId) throw badRequest("Board template needs a board");
       await requireRole(user, parsed.boardId, "update");
     }
-    const [row] = await db
-      .insert(userTemplates)
-      .values({
-        ownerId: user,
-        boardId: parsed.scope === "board" ? parsed.boardId : null,
-        scope: parsed.scope,
-        kind: parsed.payload.kind,
-        name: parsed.payload.name,
-        description: parsed.payload.description,
-        payload: parsed.payload as unknown as Record<string, unknown>,
-      })
-      .returning();
+    const row = await insertTemplateCapped(user, {
+      ownerId: user,
+      boardId: parsed.scope === "board" ? parsed.boardId : null,
+      scope: parsed.scope,
+      kind: parsed.payload.kind,
+      name: parsed.payload.name,
+      description: parsed.payload.description,
+      payload: parsed.payload as unknown as Record<string, unknown>,
+    });
     return reply.code(201).send(row);
   });
 
@@ -111,13 +139,14 @@ export function registerTemplateRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const { boardId } = request.params as { boardId: string };
       const user = userId(request);
-      await requireRole(user, boardId, "read");
+      // Saving a board as a template exfiltrates its structure and
+      // (optionally) cards: editor or above, never a viewer.
+      await requireRole(user, boardId, "update");
       const parsed = parseBody(
         saveBoardTemplateSchema,
         request.body,
         "Invalid template",
       );
-      if (parsed.scope === "board") await requireRole(user, boardId, "update");
       const [boardColumns, labels, rules, fields] = await Promise.all([
         db
           .select()
@@ -319,18 +348,15 @@ export function registerTemplateRoutes(app: FastifyInstance) {
           automations,
         },
       });
-      const [row] = await db
-        .insert(userTemplates)
-        .values({
-          ownerId: user,
-          boardId: parsed.scope === "board" ? boardId : null,
-          scope: parsed.scope,
-          kind: "board",
-          name: parsed.name,
-          description: parsed.description,
-          payload: payload as unknown as Record<string, unknown>,
-        })
-        .returning();
+      const row = await insertTemplateCapped(user, {
+        ownerId: user,
+        boardId: parsed.scope === "board" ? boardId : null,
+        scope: parsed.scope,
+        kind: "board",
+        name: parsed.name,
+        description: parsed.description,
+        payload: payload as unknown as Record<string, unknown>,
+      });
       return reply.code(201).send(row);
     },
   );

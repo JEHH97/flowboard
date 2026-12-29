@@ -2,8 +2,9 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import { can, type BoardAction, type BoardRole } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
-import { memberships, refreshSessions } from "../db/schema.js";
-import { badRequest, forbidden, unauthorized } from "../errors.js";
+import { memberships, refreshSessions, users } from "../db/schema.js";
+import { DEMO_EMAIL } from "../demo-account.js";
+import { ApiError, badRequest, forbidden, unauthorized } from "../errors.js";
 
 /**
  * Verifies the access cookie AND that its refresh session is still
@@ -49,6 +50,29 @@ export const authenticate = {
 
 export function userId(request: FastifyRequest): string {
   return (request.user as { sub: string }).sub;
+}
+
+/**
+ * The public demo account is shared by every visitor and its password
+ * is published, so it may collaborate on boards (cards, comments, …)
+ * but must never change account settings or create persistent access:
+ * API tokens, webhooks, invitations, memberships, exports, board
+ * deletion, preferences or notification read state would otherwise
+ * outlive one visitor and affect all the others. Reads stay allowed
+ * so the settings UI can be shown read-only instead of hidden.
+ */
+export async function requireNotDemoAccount(user: string): Promise<void> {
+  const [row] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, user))
+    .limit(1);
+  if (row?.email === DEMO_EMAIL)
+    throw new ApiError(
+      403,
+      "DEMO_READ_ONLY",
+      "The demo account is read-only for account settings and persistent access",
+    );
 }
 
 export async function getRole(

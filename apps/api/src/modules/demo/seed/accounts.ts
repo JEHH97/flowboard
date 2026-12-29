@@ -1,8 +1,13 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
+  apiTokens,
+  boards,
+  invitations,
   memberships,
   refreshSessions,
   users,
+  webhooks,
+  workspaces,
 } from "../../../platform/db/schema.js";
 import { DEMO_EMAIL } from "../data/identity.js";
 import { DEMO_TEAM, type DemoTeamMember } from "../data/team.js";
@@ -123,4 +128,30 @@ export async function seedMemberships(ctx: SeedContext): Promise<void> {
         sql`${refreshSessions.revokedAt} is null`,
       ),
     );
+
+  // Persistent access created by a demo visitor must not survive a
+  // restore: API tokens of the demo account, webhooks on demo boards
+  // and pending invitations to demo boards are revoked/deleted.
+  // Visitor content (cards, comments, memberships) is untouched.
+  await tx
+    .update(apiTokens)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(apiTokens.userId, demoUserId),
+        sql`${apiTokens.revokedAt} is null`,
+      ),
+    );
+  const demoBoards = await tx
+    .select({ id: boards.id })
+    .from(boards)
+    .innerJoin(workspaces, eq(workspaces.id, boards.workspaceId))
+    .where(eq(workspaces.ownerId, demoUserId));
+  const demoBoardIds = demoBoards.map((board) => board.id);
+  if (demoBoardIds.length) {
+    await tx.delete(webhooks).where(inArray(webhooks.boardId, demoBoardIds));
+    await tx
+      .delete(invitations)
+      .where(inArray(invitations.boardId, demoBoardIds));
+  }
 }

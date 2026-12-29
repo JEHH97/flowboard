@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   inviteSchema,
   MEMBER_MAX_PENDING_INVITATIONS,
@@ -16,14 +16,18 @@ import {
   users,
 } from "../../platform/db/schema.js";
 import {
+  ApiError,
   badRequest,
   conflict,
+  forbidden,
   notFound,
   unauthorized,
 } from "../../platform/errors.js";
+import { DEMO_EMAIL } from "../../platform/demo-account.js";
 import {
   authenticate,
   parseBody,
+  requireNotDemoAccount,
   requireRole,
   userId,
   verifyAccessSession,
@@ -38,6 +42,37 @@ import {
   type RealtimeHub,
 } from "../../platform/realtime/hub.js";
 
+/**
+ * Invitation anti-spam: at most 3 invitations per board+recipient
+ * per hour. Re-inviting replaces the link, so without this an owner
+ * (or a compromised owner session) could flood one inbox with mail.
+ * In-memory is enough for the single-instance deployment; the map
+ * is pruned opportunistically so it cannot grow without bound.
+ */
+const inviteAttempts = new Map<string, number[]>();
+const INVITE_LIMIT = 3;
+const INVITE_WINDOW_MS = 60 * 60 * 1000;
+
+function assertInviteRate(boardId: string, email: string): void {
+  const now = Date.now();
+  if (inviteAttempts.size > 1000)
+    for (const [key, stamps] of inviteAttempts)
+      if (!stamps.some((stamp) => stamp > now - INVITE_WINDOW_MS))
+        inviteAttempts.delete(key);
+  const key = `${boardId}:${email}`;
+  const recent = (inviteAttempts.get(key) ?? []).filter(
+    (stamp) => stamp > now - INVITE_WINDOW_MS,
+  );
+  if (recent.length >= INVITE_LIMIT)
+    throw new ApiError(
+      429,
+      "RATE_LIMITED",
+      "Too many invitations to this email for this board; try again later",
+    );
+  recent.push(now);
+  inviteAttempts.set(key, recent);
+}
+
 export function registerInviteRoutes(
   app: FastifyInstance,
   config: ApiConfig,
@@ -46,6 +81,9 @@ export function registerInviteRoutes(
   app.post("/boards/:boardId/invites", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
+    await requireNotDemoAccount(userId(request));
+    if (parsed.email.toLowerCase() === DEMO_EMAIL)
+      throw forbidden("The demo account cannot be invited to a board");
     await requireRole(
       userId(request),
       boardId,
@@ -55,6 +93,7 @@ export function registerInviteRoutes(
     const token = randomBytes(32).toString("base64url");
     const tokenHash = sha256(token);
     const email = parsed.email.toLowerCase();
+    assertInviteRate(boardId, email);
     // Built once, before the transaction, from operator configuration
     // (APP_PUBLIC_URL, else first WEB_ORIGIN) — never the Host header —
     // so the emailed link and the response link are identical.
@@ -133,111 +172,131 @@ export function registerInviteRoutes(
     return reply.code(201).send({ inviteUrl });
   });
 
-  app.post("/invites/:token/accept", async (request, reply) => {
-    const { token } = request.params as { token: string };
-    if (token.length > 128) throw badRequest("Invalid invitation");
-    try {
-      await verifyAccessSession(request);
-    } catch {
-      // Anonymous invitee is the normal first step, not a console 401.
-      // With a refresh cookie, answer 401 so the client refreshes first.
-      if (!request.cookies.refresh_token)
-        return reply.send({ accepted: false, needsAuth: true });
-      throw unauthorized("Authentication required");
-    }
-    const user = userId(request);
-    const result = await db.transaction(async (tx) => {
-      const [account] = await tx
-        .select()
-        .from(users)
-        .where(eq(users.id, user))
-        .limit(1);
-      // Lock the invitation so concurrent accepts cannot both consume it.
-      const [invite] = await tx
-        .select()
-        .from(invitations)
-        .where(eq(invitations.tokenHash, sha256(token)))
-        .limit(1)
-        .for("update");
-      if (
-        !account ||
-        !invite ||
-        invite.expiresAt < new Date() ||
-        account.email !== invite.email
-      )
-        throw notFound("Invitation is invalid or expired");
-      // Accepting an invite must never downgrade an existing membership
-      // (an owner opening their own viewer invite stays owner).
-      const [existing] = await tx
-        .select({ role: memberships.role })
-        .from(memberships)
-        .where(
-          and(
-            eq(memberships.userId, user),
-            eq(memberships.boardId, invite.boardId),
-          ),
-        )
-        .limit(1);
-      const rank = { viewer: 0, editor: 1, owner: 2 } as const;
-      const role =
-        existing &&
-        rank[existing.role as keyof typeof rank] >
-          rank[invite.role as keyof typeof rank]
-          ? existing.role
-          : invite.role;
-      await tx
-        .insert(memberships)
-        .values({ userId: user, boardId: invite.boardId, role })
-        .onConflictDoUpdate({
-          target: [memberships.userId, memberships.boardId],
-          set: { role },
-        });
-      await tx.delete(invitations).where(eq(invitations.id, invite.id));
-      // Re-accepting as an existing member is not a new join: no
-      // activity entry, and only the member.joined seq is reserved.
-      const seq = await allocateBoardSeq(tx, invite.boardId, existing ? 1 : 2);
-      const activity =
-        seq !== null && !existing
-          ? await recordActivity(tx, {
-              boardId: invite.boardId,
-              actorId: user,
-              entityType: "member",
-              entityId: user,
-              action: "member.joined",
-              metadata: {
-                memberName: account.displayName,
-                role,
-              },
-              seq: seq + 1,
-            })
-          : null;
-      return {
-        accepted: true,
-        boardId: invite.boardId,
-        role,
-        seq,
-        activity,
-        member: {
-          id: account.id,
-          email: account.email,
-          displayName: account.displayName.slice(0, 100),
-          role: role as "owner" | "editor" | "viewer",
+  app.post(
+    "/invites/:token/accept",
+    {
+      config: {
+        rateLimit: {
+          // Specific ceiling for token redemption attempts.
+          max: 30,
+          timeWindow: "5 minutes",
+          keyGenerator: (request: FastifyRequest) => request.ip,
         },
+      },
+    },
+    async (request, reply) => {
+      const { token } = request.params as { token: string };
+      if (token.length > 128) throw badRequest("Invalid invitation");
+      try {
+        await verifyAccessSession(request);
+      } catch {
+        // Anonymous invitee is the normal first step, not a console 401.
+        // With a refresh cookie, answer 401 so the client refreshes first.
+        if (!request.cookies.refresh_token)
+          return reply.send({ accepted: false, needsAuth: true });
+        throw unauthorized("Authentication required");
+      }
+      const user = userId(request);
+      // The shared demo account must never join other boards: every
+      // visitor would gain that membership.
+      await requireNotDemoAccount(user);
+      const result = await db.transaction(async (tx) => {
+        const [account] = await tx
+          .select()
+          .from(users)
+          .where(eq(users.id, user))
+          .limit(1);
+        // Lock the invitation so concurrent accepts cannot both consume it.
+        const [invite] = await tx
+          .select()
+          .from(invitations)
+          .where(eq(invitations.tokenHash, sha256(token)))
+          .limit(1)
+          .for("update");
+        if (
+          !account ||
+          !invite ||
+          invite.expiresAt < new Date() ||
+          account.email !== invite.email
+        )
+          throw notFound("Invitation is invalid or expired");
+        // Accepting an invite must never downgrade an existing membership
+        // (an owner opening their own viewer invite stays owner).
+        const [existing] = await tx
+          .select({ role: memberships.role })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.userId, user),
+              eq(memberships.boardId, invite.boardId),
+            ),
+          )
+          .limit(1);
+        const rank = { viewer: 0, editor: 1, owner: 2 } as const;
+        const role =
+          existing &&
+          rank[existing.role as keyof typeof rank] >
+            rank[invite.role as keyof typeof rank]
+            ? existing.role
+            : invite.role;
+        await tx
+          .insert(memberships)
+          .values({ userId: user, boardId: invite.boardId, role })
+          .onConflictDoUpdate({
+            target: [memberships.userId, memberships.boardId],
+            set: { role },
+          });
+        await tx.delete(invitations).where(eq(invitations.id, invite.id));
+        // Re-accepting as an existing member is not a new join: no
+        // activity entry, and only the member.joined seq is reserved.
+        const seq = await allocateBoardSeq(
+          tx,
+          invite.boardId,
+          existing ? 1 : 2,
+        );
+        const activity =
+          seq !== null && !existing
+            ? await recordActivity(tx, {
+                boardId: invite.boardId,
+                actorId: user,
+                entityType: "member",
+                entityId: user,
+                action: "member.joined",
+                metadata: {
+                  memberName: account.displayName,
+                  role,
+                },
+                seq: seq + 1,
+              })
+            : null;
+        return {
+          accepted: true,
+          boardId: invite.boardId,
+          role,
+          seq,
+          activity,
+          member: {
+            id: account.id,
+            email: account.email,
+            displayName: account.displayName.slice(0, 100),
+            role: role as "owner" | "editor" | "viewer",
+          },
+        };
+      });
+      if (result.seq !== null)
+        await publishMutationWithActivity(
+          realtime,
+          result.boardId,
+          result.seq,
+          user,
+          { type: "member.joined", member: result.member },
+          result.activity,
+        );
+      return {
+        accepted: result.accepted,
+        boardId: result.boardId,
+        role: result.role,
       };
-    });
-    if (result.seq !== null)
-      await publishMutationWithActivity(
-        realtime,
-        result.boardId,
-        result.seq,
-        user,
-        { type: "member.joined", member: result.member },
-        result.activity,
-      );
-    return {
-      accepted: result.accepted,
-      boardId: result.boardId,
-      role: result.role,
-    };
-  });
+    },
+  );
 }

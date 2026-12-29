@@ -23,10 +23,13 @@ export function createAuthTokens(
     // The access token carries its refresh-session id (`sid`) so the
     // API can revoke it immediately on logout or rotation instead of
     // honouring a captured token until its 15-minute expiry.
-    access: app.jwt.sign({ sub: userId, kind: "access", sid: sessionId }),
+    access: app.jwt.sign(
+      { sub: userId, kind: "access", sid: sessionId },
+      { algorithm: "HS256" },
+    ),
     refresh: app.jwt.sign(
       { sub: userId, jti: sessionId, kind: "refresh" },
-      { key: config.refreshTokenSecret, expiresIn: "30d" },
+      { key: config.refreshTokenSecret, expiresIn: "30d", algorithm: "HS256" },
     ),
     sessionId,
     refreshExpiresAt,

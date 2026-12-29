@@ -81,10 +81,27 @@ export const onboardingStateSchema = z.object({
 });
 export type OnboardingState = z.infer<typeof onboardingStateSchema>;
 
+/** The only onboarding steps the UI knows; anything else is rejected
+ * instead of being stored forever in the preferences blob. */
+export const ONBOARDING_STEP_KEYS = [
+  "card",
+  "invite",
+  "template",
+  "due",
+] as const;
+
 export const updatePreferencesSchema = z
   .object({
     locale: z.enum(["en", "es"]).optional(),
     onboardingDismissed: z.boolean().optional(),
-    onboardingSteps: z.record(z.string(), z.boolean()).optional(),
+    onboardingSteps: z
+      .object({
+        card: z.boolean().optional(),
+        invite: z.boolean().optional(),
+        template: z.boolean().optional(),
+        due: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .refine((value) => Object.keys(value).length > 0);

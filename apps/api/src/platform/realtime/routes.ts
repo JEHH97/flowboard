@@ -26,7 +26,7 @@ export function registerLiveRoutes(
       exp?: number;
     };
     try {
-      claims = app.jwt.verify(ticket);
+      claims = app.jwt.verify(ticket, { algorithms: ["HS256"] });
     } catch {
       return socket.close();
     }

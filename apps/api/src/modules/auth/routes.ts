@@ -12,9 +12,10 @@ import {
   users,
   workspaces,
 } from "../../platform/db/schema.js";
-import { conflict, forbidden, unauthorized } from "../../platform/errors.js";
+import { conflict, unauthorized } from "../../platform/errors.js";
 import {
   parseBody,
+  requireNotDemoAccount,
   userId,
   verifyAccessSession,
 } from "../../platform/http/helpers.js";
@@ -63,6 +64,16 @@ function credentialRateLimit(config: ApiConfig) {
   };
 }
 
+/**
+ * Dummy hash verified when the login email does not exist, so the
+ * response time does not reveal whether an account is registered
+ * (argon2 dominates the handler; skipping it was a timing oracle).
+ * Computed once at module load, never awaited until needed.
+ */
+const dummyPasswordHash = argon2.hash(
+  "flowboard-dummy-password-for-timing-parity",
+);
+
 function isUniqueViolation(error: unknown): boolean {
   const candidate = error as { code?: string; cause?: { code?: string } };
   return candidate.code === "23505" || candidate.cause?.code === "23505";
@@ -81,6 +92,10 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         "Invalid registration details",
       );
       const email = parsed.email.toLowerCase();
+      // The demo address is reserved even before the seed creates it:
+      // registering it first would hijack the public demo identity
+      // (and the seed would then reset that account's password).
+      if (email === DEMO_EMAIL) throw conflict("Email is already registered");
       const displayName = (
         parsed.displayName ??
         email.split("@")[0] ??
@@ -142,6 +157,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         id: created.user.id,
         email: created.user.email,
         displayName: created.user.displayName,
+        isDemo: false,
       });
     },
   );
@@ -160,10 +176,22 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .from(users)
         .where(eq(users.email, parsed.email.toLowerCase()))
         .limit(1);
-      if (!user || !(await argon2.verify(user.passwordHash, parsed.password)))
+      if (!user) {
+        // Timing parity with the wrong-password path (see above).
+        await argon2
+          .verify(await dummyPasswordHash, parsed.password)
+          .catch(() => false);
+        throw unauthorized("Email or password is incorrect");
+      }
+      if (!(await argon2.verify(user.passwordHash, parsed.password)))
         throw unauthorized("Email or password is incorrect");
       await issueTokens(app, reply, config, user.id);
-      return { id: user.id, email: user.email, displayName: user.displayName };
+      return {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        isDemo: user.email === DEMO_EMAIL,
+      };
     },
   );
 
@@ -187,44 +215,64 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       .where(eq(users.id, userId(request)))
       .limit(1);
     if (!user) throw unauthorized("Authentication required");
-    return user;
+    // isDemo lets the web UI render account/settings read-only for
+    // the shared demo account instead of hiding them.
+    return { ...user, isDemo: user.email === DEMO_EMAIL };
   });
 
-  app.post("/auth/refresh", async (request, reply) => {
-    const token = request.cookies.refresh_token;
-    if (!token) throw unauthorized("Refresh session is missing");
-    let payload: { sub: string; jti: string; kind: string };
-    try {
-      payload = app.jwt.verify(token, { key: config.refreshTokenSecret });
-    } catch {
-      throw unauthorized("Refresh session is invalid");
-    }
-    if (payload.kind !== "refresh" || !payload.jti || !payload.sub)
-      throw unauthorized("Refresh session is invalid");
+  app.post(
+    "/auth/refresh",
+    {
+      config: {
+        rateLimit: {
+          // Specific ceiling for session rotation: generous enough
+          // for many demo visitors behind one IP refreshing every
+          // 15 minutes, far below token-guessing volume.
+          max: 60,
+          timeWindow: "5 minutes",
+          keyGenerator: (request: FastifyRequest) => request.ip,
+        },
+      },
+    },
+    async (request, reply) => {
+      const token = request.cookies.refresh_token;
+      if (!token) throw unauthorized("Refresh session is missing");
+      let payload: { sub: string; jti: string; kind: string };
+      try {
+        payload = app.jwt.verify(token, {
+          key: config.refreshTokenSecret,
+          algorithms: ["HS256"],
+        });
+      } catch {
+        throw unauthorized("Refresh session is invalid");
+      }
+      if (payload.kind !== "refresh" || !payload.jti || !payload.sub)
+        throw unauthorized("Refresh session is invalid");
 
-    const tokens = createAuthTokens(app, config, payload.sub);
-    await db.transaction(async (tx) => {
-      // Atomic rotation: only the first concurrent request can revoke the
-      // old session; reusing the same refresh token always loses.
-      const revoked = await tx
-        .update(refreshSessions)
-        .set({ revokedAt: new Date() })
-        .where(
-          and(
-            eq(refreshSessions.id, payload.jti),
-            eq(refreshSessions.tokenHash, sha256(token)),
-            eq(refreshSessions.userId, payload.sub),
-            isNull(refreshSessions.revokedAt),
-            gt(refreshSessions.expiresAt, new Date()),
-          ),
-        )
-        .returning({ id: refreshSessions.id });
-      if (!revoked.length) throw unauthorized("Refresh session is invalid");
-      await insertRefreshSession(tx, payload.sub, tokens);
-    });
-    setAuthCookies(reply, config, tokens);
-    return { refreshed: true };
-  });
+      const tokens = createAuthTokens(app, config, payload.sub);
+      await db.transaction(async (tx) => {
+        // Atomic rotation: only the first concurrent request can revoke the
+        // old session; reusing the same refresh token always loses.
+        const revoked = await tx
+          .update(refreshSessions)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(
+              eq(refreshSessions.id, payload.jti),
+              eq(refreshSessions.tokenHash, sha256(token)),
+              eq(refreshSessions.userId, payload.sub),
+              isNull(refreshSessions.revokedAt),
+              gt(refreshSessions.expiresAt, new Date()),
+            ),
+          )
+          .returning({ id: refreshSessions.id });
+        if (!revoked.length) throw unauthorized("Refresh session is invalid");
+        await insertRefreshSession(tx, payload.sub, tokens);
+      });
+      setAuthCookies(reply, config, tokens);
+      return { refreshed: true };
+    },
+  );
 
   app.post("/auth/logout", async (request, reply) => {
     const token = request.cookies.refresh_token;
@@ -268,14 +316,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       request.body,
       "Invalid profile details",
     );
-    const [current] = await db
-      .select({ email: users.email })
-      .from(users)
-      .where(eq(users.id, userId(request)))
-      .limit(1);
-    if (!current) throw unauthorized("Authentication required");
-    if (current.email === DEMO_EMAIL)
-      throw forbidden("The demo account profile cannot be changed");
+    await requireNotDemoAccount(userId(request));
     const [user] = await db
       .update(users)
       .set({ displayName: parsed.displayName })
@@ -285,7 +326,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         email: users.email,
         displayName: users.displayName,
       });
-    return user;
+    return user ? { ...user, isDemo: false } : user;
   });
 
   // Password change verifies the current password, revokes every
@@ -310,8 +351,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         .where(eq(users.id, userId(request)))
         .limit(1);
       if (!user) throw unauthorized("Authentication required");
-      if (user.email === DEMO_EMAIL)
-        throw forbidden("The demo account password cannot be changed");
+      await requireNotDemoAccount(user.id);
       if (!(await argon2.verify(user.passwordHash, parsed.currentPassword)))
         throw unauthorized("Current password is incorrect");
       const passwordHash = await argon2.hash(parsed.newPassword);

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
@@ -9,10 +11,12 @@ import {
   updateBoardSchema,
 } from "@flowboard/shared";
 import { db } from "../../platform/db/index.js";
+import type { ApiConfig } from "../../platform/config.js";
 import {
   boardEventLog,
   boardLabels,
   boards,
+  cardAttachments,
   cardLabels,
   cards,
   columns,
@@ -22,6 +26,7 @@ import { notFound } from "../../platform/errors.js";
 import {
   authenticate,
   parseBody,
+  requireNotDemoAccount,
   requireRole,
   userId,
 } from "../../platform/http/helpers.js";
@@ -39,6 +44,7 @@ import {
 
 export function registerBoardRoutes(
   app: FastifyInstance,
+  config: ApiConfig,
   realtime: RealtimeHub,
 ) {
   app.post(
@@ -52,7 +58,7 @@ export function registerBoardRoutes(
       return {
         ticket: app.jwt.sign(
           { sub: user, boardId, kind: "socket", jti: randomUUID() },
-          { expiresIn: "60s" },
+          { expiresIn: "60s", algorithm: "HS256" },
         ),
         expiresIn: 60,
       };
@@ -380,19 +386,42 @@ export function registerBoardRoutes(
   app.delete("/boards/:boardId", authenticate, async (request, reply) => {
     const { boardId } = request.params as { boardId: string };
     const actor = userId(request);
+    await requireNotDemoAccount(actor);
     await requireRole(actor, boardId, "delete-board");
-    const seq = await db.transaction(async (tx) => {
+    const { seq, storageKeys } = await db.transaction(async (tx) => {
       // Allocate before the row disappears so the deletion event still
       // carries the next sequence for connected clients.
       const seq = await allocateBoardSeq(tx, boardId);
       if (seq === null) throw notFound("Board not found");
+      // Attachment rows cascade away with the board; capture their
+      // storage keys first so the files do not orphan in the volume.
+      const attachments = await tx
+        .select({ storageKey: cardAttachments.storageKey })
+        .from(cardAttachments)
+        .where(eq(cardAttachments.boardId, boardId));
       const [board] = await tx
         .delete(boards)
         .where(eq(boards.id, boardId))
         .returning({ id: boards.id });
       if (!board) throw notFound("Board not found");
-      return seq;
+      return { seq, storageKeys: attachments.map((row) => row.storageKey) };
     });
+    // Best-effort file cleanup after commit: the board is gone either
+    // way, a leftover file must not fail the request.
+    const root = resolve(config.uploadDir);
+    for (const storageKey of storageKeys) {
+      const target = resolve(join(root, storageKey));
+      if (target.startsWith(root + sep))
+        await rm(target, { force: true }).catch((error: unknown) =>
+          request.log.warn({ err: error }, "Attachment cleanup failed"),
+        );
+    }
+    const boardDir = resolve(join(root, boardId));
+    if (boardDir.startsWith(root + sep))
+      await rm(boardDir, { recursive: true, force: true }).catch(
+        (error: unknown) =>
+          request.log.warn({ err: error }, "Attachment cleanup failed"),
+      );
     await realtime.publish(
       sequencedEvent(boardId, seq, actor, { type: "board.deleted" }),
     );

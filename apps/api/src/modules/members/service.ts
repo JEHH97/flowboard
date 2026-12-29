@@ -13,6 +13,7 @@ import {
   columns,
   invitations,
   memberships,
+  ownershipTransfers,
   users,
 } from "../../platform/db/schema.js";
 import { conflict, forbidden, notFound } from "../../platform/errors.js";
@@ -280,6 +281,19 @@ async function removeMembership(input: {
         and(
           eq(memberships.boardId, input.boardId),
           eq(memberships.userId, target.userId),
+        ),
+      );
+    // A pending ownership offer to someone who just left/was removed
+    // must die with the membership: accepting it later would
+    // otherwise demote the owner and crown a non-member.
+    await tx
+      .update(ownershipTransfers)
+      .set({ status: "cancelled", resolvedAt: new Date() })
+      .where(
+        and(
+          eq(ownershipTransfers.boardId, input.boardId),
+          eq(ownershipTransfers.toUserId, target.userId),
+          eq(ownershipTransfers.status, "pending"),
         ),
       );
     const unassignedCards = await unassignCards(

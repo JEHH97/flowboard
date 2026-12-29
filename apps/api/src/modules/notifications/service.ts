@@ -3,6 +3,7 @@ import type { NotificationRecord, NotificationType } from "@flowboard/shared";
 import { db, type Executor } from "../../platform/db/index.js";
 import { memberships, notifications, users } from "../../platform/db/schema.js";
 import type { RealtimeHub } from "../../platform/realtime/hub.js";
+import { badRequest } from "../../platform/errors.js";
 
 export interface NotifyInput {
   userId: string;
@@ -162,12 +163,24 @@ export async function listNotifications(
   const bounded = Math.min(100, Math.max(1, limit));
   const conditions = [eq(notifications.userId, userId)];
   if (cursor) {
+    // A malformed cursor is a client error (400), never a Postgres
+    // cast failure (500) or a silently ignored page boundary.
     const decoded = Buffer.from(cursor, "base64url").toString("utf8");
-    const [updatedAt, id] = decoded.split("|");
-    if (updatedAt && id)
-      conditions.push(
-        sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(updatedAt)}, ${id}::uuid)`,
-      );
+    const [updatedAt, id, ...rest] = decoded.split("|");
+    const when = updatedAt ? new Date(updatedAt) : null;
+    if (
+      rest.length ||
+      !when ||
+      Number.isNaN(when.getTime()) ||
+      !id ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id,
+      )
+    )
+      throw badRequest("Invalid notifications cursor");
+    conditions.push(
+      sql`(${notifications.updatedAt}, ${notifications.id}) < (${when}, ${id}::uuid)`,
+    );
   }
   const rows = await db
     .select()

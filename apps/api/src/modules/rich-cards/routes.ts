@@ -17,6 +17,7 @@ import {
 import type { ApiConfig } from "../../platform/config.js";
 import { db, type Executor } from "../../platform/db/index.js";
 import {
+  boards,
   cardAttachments,
   cardCustomValues,
   cardDependencies,
@@ -66,6 +67,63 @@ const ALLOWED_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 ]);
+
+/**
+ * Magic-byte sniffing for the allowlisted types: the declared
+ * Content-Type is client-controlled, so an HTML payload labelled
+ * image/png (or text/plain) must be rejected instead of stored and
+ * later served back. Text types additionally reject markup-looking
+ * bodies and NUL bytes. Office formats are ZIP containers.
+ */
+export function attachmentBodyMatchesType(
+  contentType: string,
+  body: Buffer,
+): boolean {
+  const startsWith = (bytes: number[]) =>
+    body.length >= bytes.length &&
+    bytes.every((byte, index) => body[index] === byte);
+  const ascii = (text: string) =>
+    body.subarray(0, text.length).toString("latin1") === text;
+  switch (contentType) {
+    case "image/png":
+      return startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case "image/jpeg":
+      return startsWith([0xff, 0xd8, 0xff]);
+    case "image/gif":
+      return ascii("GIF87a") || ascii("GIF89a");
+    case "image/webp":
+      return (
+        ascii("RIFF") && body.subarray(8, 12).toString("latin1") === "WEBP"
+      );
+    case "application/pdf":
+      return ascii("%PDF-");
+    case "application/zip":
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+      return (
+        startsWith([0x50, 0x4b, 0x03, 0x04]) ||
+        startsWith([0x50, 0x4b, 0x05, 0x06]) ||
+        startsWith([0x50, 0x4b, 0x07, 0x08])
+      );
+    case "text/plain":
+    case "text/csv":
+    case "text/markdown": {
+      if (body.includes(0)) return false;
+      const head = body
+        .subarray(0, 512)
+        .toString("utf8")
+        .replace(/^\uFEFF/, "")
+        .trimStart()
+        .toLowerCase();
+      return !/^<(?:!doctype|html|head|body|script|svg|iframe|math|\?xml)/.test(
+        head,
+      );
+    }
+    default:
+      return false;
+  }
+}
 
 async function requireCard(
   executor: Executor,
@@ -578,9 +636,16 @@ export function registerRichCardRoutes(
           ?.trim() ?? "";
       if (!ALLOWED_TYPES.has(contentType))
         throw badRequest("That file type is not allowed");
-      const rawName = decodeURIComponent(
-        String(request.headers["x-file-name"] ?? "attachment"),
-      );
+      if (!attachmentBodyMatchesType(contentType, body))
+        throw badRequest("File contents do not match the declared type");
+      let rawName: string;
+      try {
+        rawName = decodeURIComponent(
+          String(request.headers["x-file-name"] ?? "attachment"),
+        );
+      } catch {
+        throw badRequest("Invalid file name encoding");
+      }
       const fileName =
         basename(rawName)
           .split("")
@@ -588,17 +653,6 @@ export function registerRichCardRoutes(
           .join("")
           .slice(0, 255) || "attachment";
       await requireCard(db, boardId, cardId);
-      const [usage] = await db
-        .select({
-          total: sql<number>`coalesce(sum(${cardAttachments.sizeBytes}),0)::bigint`,
-        })
-        .from(cardAttachments)
-        .where(eq(cardAttachments.boardId, boardId));
-      if (
-        Number(usage?.total ?? 0) + body.length >
-        config.attachmentQuotaBytesPerBoard
-      )
-        throw badRequest("Board attachment quota exceeded");
       const id = randomUUID();
       const storageKey = `${boardId}/${cardId}/${id}`;
       const root = resolve(config.uploadDir);
@@ -610,6 +664,27 @@ export function registerRichCardRoutes(
       try {
         const result = await db.transaction(async (tx) => {
           const card = await requireCard(tx, boardId, cardId);
+          // Quota inside the transaction under the board row lock:
+          // concurrent uploads serialise here, so the cap cannot be
+          // raced past by parallel requests checking stale usage.
+          const [board] = await tx
+            .select({ id: boards.id })
+            .from(boards)
+            .where(eq(boards.id, boardId))
+            .limit(1)
+            .for("update");
+          if (!board) throw notFound("Board not found");
+          const [usage] = await tx
+            .select({
+              total: sql<number>`coalesce(sum(${cardAttachments.sizeBytes}),0)::bigint`,
+            })
+            .from(cardAttachments)
+            .where(eq(cardAttachments.boardId, boardId));
+          if (
+            Number(usage?.total ?? 0) + body.length >
+            config.attachmentQuotaBytesPerBoard
+          )
+            throw badRequest("Board attachment quota exceeded");
           const [row] = await tx
             .insert(cardAttachments)
             .values({
