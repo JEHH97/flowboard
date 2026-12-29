@@ -79,6 +79,7 @@ import {
   decideSeq,
   type BoardEventState,
 } from "../../shared/lib/realtime-events";
+import { runBoardReplay } from "../../shared/lib/board-replay";
 import type {
   Board,
   BoardLabel,
@@ -784,110 +785,48 @@ function BoardAppInner({
   }, [dispatchSequenced, scheduleReload]);
   drainQueueRef.current = drainEventQueue;
 
-  // Reconnect replay: an optimisation over the snapshot resync,
-  // never a replacement for it. Pages the bounded event log from
-  // the last applied seq up to the sync.hello seq, validating the
-  // schema, board and an unbroken seq chain for every event, and
-  // applies through the same dispatch as live events (with stale
-  // toasts and per-event rich reloads suppressed; one reload at
-  // the end if any rich.updated was replayed). Live events queue
-  // meanwhile (resyncing) and drain afterwards. Any gap, invalid
-  // page or fetch error falls back to the snapshot resync; a 403
-  // means access was revoked while away and exits the board.
-  // Single-flight: the caller extends replayRef.targetSeq instead
-  // of starting a second replay, and the generation + board +
-  // anchor checks make a superseded replay abort silently without
-  // clearing state its successor (or a snapshot) now owns.
+  // Reconnect replay: the paging/validation loop lives in
+  // shared/lib/board-replay (unit-tested); this wrapper owns the
+  // single-flight refs and what each outcome means for the UI.
+  // Live events queue meanwhile (resyncing) and drain afterwards.
   const replayMissedEvents = useCallback(
     async (boardId: string, fromSeq: number, targetSeq: number) => {
       const generation = ++replayGenerationRef.current;
       replayRef.current = { boardId, generation, targetSeq };
       resyncingRef.current = true;
-      let cursor = fromSeq;
-      let richUpdated = false;
-      const isCurrent = () =>
-        replayRef.current?.generation === generation &&
-        boardRef.current?.id === boardId;
-      const finish = (
-        outcome: "done" | "fallback" | "access-lost" | "superseded",
-      ) => {
-        // A newer replay owns the refs now; touch nothing.
-        if (replayRef.current?.generation !== generation) return;
-        replayRef.current = null;
-        if (outcome === "done") {
-          resyncingRef.current = false;
-          drainEventQueue();
-          if (richUpdated && boardRef.current?.id === boardId)
-            scheduleReload(boardId);
-        } else if (outcome === "fallback") {
-          // Snapshot resync takes over; resyncing stays on until
-          // it anchors (scheduleReload queues behind a drag).
-          resyncingRef.current = true;
+      const { outcome, richUpdated } = await runBoardReplay({
+        boardId,
+        fromSeq,
+        getTargetSeq: () => replayRef.current?.targetSeq ?? fromSeq,
+        fetchPage: (afterSeq) =>
+          request(`/boards/${boardId}/events?afterSeq=${afterSeq}&limit=500`),
+        dispatch: (event) => dispatchSequenced(event, true),
+        isCurrent: () =>
+          replayRef.current?.generation === generation &&
+          boardRef.current?.id === boardId,
+        isDragging: () => draggingRef.current,
+        getAnchor: () => lastSeqRef.current,
+        isAccessLost: (error) =>
+          error instanceof ApiError && error.status === 403,
+      });
+      // A newer replay owns the refs now; touch nothing.
+      if (replayRef.current?.generation !== generation) return;
+      replayRef.current = null;
+      if (outcome === "done") {
+        resyncingRef.current = false;
+        drainEventQueue();
+        if (richUpdated && boardRef.current?.id === boardId)
           scheduleReload(boardId);
-        } else if (outcome === "access-lost") {
-          leaveBoardAfterAccessLoss(boardId);
-        }
-        // "superseded": board switch / snapshot / terminal event
-        // already reset or re-anchored state; leave it alone.
-      };
-      try {
-        while (cursor < (replayRef.current?.targetSeq ?? cursor)) {
-          const page = await request<{
-            events: unknown;
-            hasMore?: unknown;
-          }>(`/boards/${boardId}/events?afterSeq=${cursor}&limit=500`);
-          if (!isCurrent()) return finish("superseded");
-          // Never swap the board under a drag that started while
-          // the page was in flight; the snapshot queues behind it.
-          if (draggingRef.current)
-            throw new Error("Replay interrupted by drag");
-          const anchor = lastSeqRef.current;
-          if (anchor?.boardId !== boardId || anchor.seq !== cursor) {
-            // A snapshot (or board switch) re-anchored meanwhile.
-            // If it already covers the hello seq we are done;
-            // otherwise its owner drives the resync, not us.
-            return finish(
-              anchor?.boardId === boardId &&
-                anchor.seq >= (replayRef.current?.targetSeq ?? cursor)
-                ? "done"
-                : "superseded",
-            );
-          }
-          if (!page || !Array.isArray(page.events))
-            throw new Error("Invalid replay page");
-          let advanced = false;
-          for (const raw of page.events) {
-            if (cursor >= (replayRef.current?.targetSeq ?? cursor)) break;
-            const parsed = boardEventSchema.safeParse(raw);
-            if (
-              !parsed.success ||
-              parsed.data.boardId !== boardId ||
-              parsed.data.type === "presence.snapshot" ||
-              parsed.data.type === "sync.hello" ||
-              parsed.data.seq !== cursor + 1
-            )
-              throw new Error("Replay sequence gap");
-            const result = dispatchSequenced(parsed.data, true);
-            richUpdated = richUpdated || result.rich;
-            if (result.terminal) return finish("superseded");
-            cursor = parsed.data.seq;
-            advanced = true;
-          }
-          if (cursor >= (replayRef.current?.targetSeq ?? cursor)) break;
-          // No progress, or the log ends before the hello seq
-          // (pruned / best-effort insert missed): snapshot.
-          if (!advanced || page.hasMore === false)
-            throw new Error("Replay log incomplete");
-        }
-        return finish("done");
-      } catch (error) {
-        if (!isCurrent()) return finish("superseded");
-        return finish(
-          error instanceof ApiError && error.status === 403
-            ? "access-lost"
-            : "fallback",
-        );
+      } else if (outcome === "fallback") {
+        // Snapshot resync takes over; resyncing stays on until
+        // it anchors (scheduleReload queues behind a drag).
+        resyncingRef.current = true;
+        scheduleReload(boardId);
+      } else if (outcome === "access-lost") {
+        leaveBoardAfterAccessLoss(boardId);
       }
+      // "superseded": board switch / snapshot / terminal event
+      // already reset or re-anchored state; leave it alone.
     },
     [
       dispatchSequenced,
