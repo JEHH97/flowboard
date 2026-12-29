@@ -1,0 +1,476 @@
+"use client";
+
+import { DndContext, DragOverlay, closestCorners } from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { automationReferences } from "@flowboard/shared";
+import { LayoutDashboard, Plus } from "lucide-react";
+import { request } from "../../../shared/lib/board-api";
+import { CardFace } from "../../cards/components/card-item";
+import BoardColumn from "../../columns/components/column";
+import { BoardHeading, Sidebar, TopBar } from "./chrome";
+import { EMPTY_FILTERS } from "../state/use-board-session";
+import GhostColumn from "../../columns/components/ghost-column";
+import CalendarView from "../../views/calendar/components/calendar-view";
+import TableView from "../../views/table/components/table-view";
+import TimelineView, {
+  SwimlanesView,
+} from "../../views/timeline/components/timeline-view";
+import { OnboardingCard } from "../../notifications/components/collaboration-panel";
+import { useI18n } from "../../../shared/lib/i18n";
+import type { Card } from "../../../shared/lib/board-types";
+import type { BoardViewProps } from "./board-view-props";
+
+/**
+ * The board surface: sidebar, top bar, heading, alternate views
+ * (calendar/timeline/swimlanes/table) and the drag-and-drop board
+ * itself. Pure move out of the orchestrator JSX.
+ */
+export default function BoardCanvas({
+  session,
+  actions,
+  realtime,
+  user,
+  locale,
+  setLocale,
+}: BoardViewProps) {
+  const { t, formatDate } = useI18n();
+  const {
+    boards,
+    board,
+    setBoard,
+    members,
+    labels,
+    viewers,
+    connected,
+    dark,
+    filters,
+    setFilters,
+    setSelectedCard,
+    setCardError,
+    activeCard,
+    setActiveCard,
+    activeColumn,
+    setActiveColumn,
+    newColumnId,
+    newCardId,
+    leavingColumnIds,
+    movingIds,
+    setBoardDialog,
+    setInviteOpen,
+    setArchiveColumnTarget,
+    setArchivedOpen,
+    leavingCardIds,
+    boardMenuOpen,
+    setBoardMenuOpen,
+    setActivityOpen,
+    setAutomationsOpen,
+    automations,
+    setCollaborationOpen,
+    setCollaborationTab,
+    unreadNotifications,
+    setPaletteOpen,
+    setTemplatesOpen,
+    viewMode,
+    setViewMode,
+    setSearchOpen,
+    setAnalyticsOpen,
+    onboarding,
+    setOnboarding,
+    boardRef,
+    dragSnapshot,
+    draggingRef,
+    reloadQueuedFor,
+    boardScrollRef,
+    sensors,
+    pushToast,
+  } = session;
+  const {
+    updateCardFromView,
+    selectBoard,
+    logout,
+    createColumn,
+    renameColumn,
+    createCard,
+    archiveCard,
+    onDragStart,
+    onDragOver,
+    onDragEnd,
+    toggleTheme,
+    visibleColumns,
+    stats,
+    readOnly,
+    filtersActive,
+  } = actions;
+  const { loadBoard, scheduleReload } = realtime;
+  const todayLabel = formatDate(new Date(), {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).toUpperCase();
+  const activeViewers = viewers.length
+    ? viewers
+    : [{ userId: user.id, displayName: user.displayName }];
+
+  return (
+    <main className="flex min-h-screen bg-bg text-ink">
+      <Sidebar
+        boards={boards}
+        board={board}
+        user={user}
+        onSelectBoard={selectBoard}
+        onNewBoard={() => setBoardDialog("create")}
+        onLogout={() => void logout()}
+      />
+      <section className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          boards={boards}
+          board={board}
+          connected={connected}
+          activeViewers={activeViewers}
+          dark={dark}
+          onSelectBoard={selectBoard}
+          onNewBoard={() => setBoardDialog("create")}
+          onInvite={() => setInviteOpen(true)}
+          onOpenActivity={() => setActivityOpen(true)}
+          onOpenArchived={() => setArchivedOpen(true)}
+          onOpenAutomations={() => setAutomationsOpen(true)}
+          onOpenNotifications={() => {
+            setCollaborationTab("notifications");
+            setCollaborationOpen(true);
+          }}
+          onOpenMyTasks={() => {
+            setCollaborationTab("my-tasks");
+            setCollaborationOpen(true);
+          }}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenTemplates={() => setTemplatesOpen(true)}
+          unreadNotifications={unreadNotifications}
+          locale={locale}
+          onLocaleChange={setLocale}
+          onToggleTheme={toggleTheme}
+          onLogout={() => void logout()}
+        />
+        {!board ? (
+          <div className="grid flex-1 place-items-center px-4 py-16">
+            <div className="animate-pop-in max-w-md text-center">
+              <span className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-accent">
+                <LayoutDashboard size={26} aria-hidden="true" />
+              </span>
+              <h1 className="font-display text-[1.625rem] leading-tight font-bold tracking-[-0.03em]">
+                {t("No boards yet")}{" "}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                {t(
+                  "Create your first board and give your work a place to flow.",
+                )}{" "}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary mt-6"
+                onClick={() => setBoardDialog("create")}
+              >
+                <Plus size={15} aria-hidden="true" /> {t("Create a board")}{" "}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <BoardHeading
+              board={board}
+              todayLabel={todayLabel}
+              stats={stats}
+              filters={filters}
+              filtersActive={filtersActive}
+              labels={labels}
+              members={members}
+              boardMenuOpen={boardMenuOpen}
+              onFiltersChange={setFilters}
+              onClearFilters={() => setFilters(EMPTY_FILTERS)}
+              onBoardMenuOpenChange={setBoardMenuOpen}
+              onBoardDialog={setBoardDialog}
+            />
+            <OnboardingCard
+              steps={onboarding.steps}
+              dismissed={onboarding.dismissed}
+              onStep={(step, done) => {
+                const steps = { ...onboarding.steps, [step]: done };
+                setOnboarding((current) => ({ ...current, steps }));
+                void request("/preferences", {
+                  method: "PATCH",
+                  body: JSON.stringify({ onboardingSteps: { [step]: done } }),
+                }).catch(() => undefined);
+              }}
+              onDismiss={() => {
+                setOnboarding((current) => ({ ...current, dismissed: true }));
+                void request("/preferences", {
+                  method: "PATCH",
+                  body: JSON.stringify({ onboardingDismissed: true }),
+                }).catch(() => undefined);
+              }}
+            />
+            <div
+              className="flex gap-2 px-4 pt-4 sm:px-6"
+              role="tablist"
+              aria-label={t("Board view")}
+            >
+              {(
+                ["board", "calendar", "table", "timeline", "swimlanes"] as const
+              ).map((mode) => (
+                <button
+                  key={mode}
+                  role="tab"
+                  aria-selected={viewMode === mode}
+                  className={`btn ${viewMode === mode ? "btn-primary" : "btn-soft"}`}
+                  onClick={() => setViewMode(mode)}
+                >
+                  {t(
+                    mode === "board"
+                      ? "Board"
+                      : mode === "calendar"
+                        ? "Calendar"
+                        : mode === "table"
+                          ? "Table"
+                          : mode === "timeline"
+                            ? "Timeline"
+                            : "Swimlanes",
+                  )}
+                </button>
+              ))}
+              <button
+                className="btn btn-soft ml-auto"
+                onClick={() => setAnalyticsOpen(true)}
+              >
+                {t("Analytics")}
+              </button>
+              <button
+                className="btn btn-soft"
+                onClick={() => setSearchOpen(true)}
+              >
+                {t("Search all boards")}
+              </button>
+            </div>
+            {viewMode === "calendar" ? (
+              <CalendarView
+                columns={visibleColumns}
+                onOpenCard={(card) => {
+                  setCardError("");
+                  setSelectedCard(card);
+                }}
+                onDueDate={(card, dueDate) =>
+                  void updateCardFromView(card, { dueDate })
+                }
+              />
+            ) : viewMode === "timeline" ? (
+              <TimelineView
+                columns={visibleColumns}
+                members={members}
+                onOpenCard={(card) => {
+                  setCardError("");
+                  setSelectedCard(card);
+                }}
+              />
+            ) : viewMode === "swimlanes" ? (
+              <SwimlanesView
+                columns={visibleColumns}
+                members={members}
+                onOpenCard={(card) => {
+                  setCardError("");
+                  setSelectedCard(card);
+                }}
+              />
+            ) : viewMode === "table" ? (
+              <TableView
+                columns={visibleColumns}
+                customFields={board.customFields ?? []}
+                onCustomValue={async (card, fieldId, value) => {
+                  await request(
+                    `/boards/${board.id}/cards/${card.id}/custom-fields/${fieldId}`,
+                    { method: "PUT", body: JSON.stringify({ value }) },
+                  );
+                  await loadBoard(board.id);
+                }}
+                members={members}
+                labels={labels}
+                readOnly={readOnly}
+                onOpenCard={(card) => {
+                  setCardError("");
+                  setSelectedCard(card);
+                }}
+                onUpdateCard={(card, patch) =>
+                  void updateCardFromView(card, patch)
+                }
+              />
+            ) : (
+              <>
+                {/* Board */}
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCorners}
+                  onDragStart={onDragStart}
+                  onDragOver={(event) => onDragOver(event)}
+                  onDragEnd={(event) => void onDragEnd(event)}
+                  onDragCancel={() => {
+                    if (dragSnapshot.current) setBoard(dragSnapshot.current);
+                    setActiveCard(null);
+                    setActiveColumn(null);
+                    dragSnapshot.current = null;
+                    draggingRef.current = false;
+                    const queued = reloadQueuedFor.current;
+                    reloadQueuedFor.current = null;
+                    if (queued) scheduleReload(queued);
+                    else if (boardRef.current)
+                      scheduleReload(boardRef.current.id);
+                  }}
+                >
+                  <div
+                    ref={boardScrollRef}
+                    className="board-scroll scrollbar-thin flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6"
+                  >
+                    <SortableContext
+                      items={visibleColumns.map(
+                        (column) => `column:${column.id}`,
+                      )}
+                      strategy={horizontalListSortingStrategy}
+                    >
+                      {visibleColumns.map((column, index) => (
+                        <BoardColumn
+                          key={column.id}
+                          column={column}
+                          index={index}
+                          labels={labels}
+                          members={members}
+                          readOnly={readOnly}
+                          dragDisabled={
+                            filtersActive || movingIds.has(column.id)
+                          }
+                          filtersActive={filtersActive}
+                          movingIds={movingIds}
+                          isNew={column.id === newColumnId}
+                          isLeaving={leavingColumnIds.has(column.id)}
+                          newCardId={newCardId}
+                          leavingCardIds={leavingCardIds}
+                          onOpenCard={(card) => {
+                            setCardError("");
+                            setSelectedCard(card);
+                          }}
+                          onArchiveCard={archiveCard}
+                          onCreateCard={createCard}
+                          onRename={renameColumn}
+                          onWipLimit={async (column, wipLimit) => {
+                            if (!board) return;
+                            await request(
+                              `/boards/${board.id}/columns/${column.id}`,
+                              {
+                                method: "PATCH",
+                                body: JSON.stringify({
+                                  wipLimit,
+                                  version: column.version,
+                                }),
+                              },
+                            );
+                            await loadBoard(board.id);
+                            pushToast(
+                              wipLimit
+                                ? `WIP limit set to ${wipLimit}.`
+                                : "WIP limit removed.",
+                            );
+                          }}
+                          onArchiveRequest={setArchiveColumnTarget}
+                          onLoadMoreCards={async (column) => {
+                            if (!board) return;
+                            const last = column.cards.at(-1);
+                            const page = await request<{
+                              items: Card[];
+                              nextAfterOrder: number | null;
+                            }>(
+                              `/boards/${board.id}/cards?columnId=${column.id}&limit=200${last ? `&afterOrder=${last.order}` : ""}`,
+                            );
+                            setBoard((current) =>
+                              current
+                                ? {
+                                    ...current,
+                                    columns: current.columns.map((item) =>
+                                      item.id === column.id
+                                        ? {
+                                            ...item,
+                                            cards: [
+                                              ...item.cards,
+                                              ...page.items.filter(
+                                                (card) =>
+                                                  !item.cards.some(
+                                                    (c) => c.id === card.id,
+                                                  ),
+                                              ),
+                                            ],
+                                            hasMoreCards:
+                                              page.nextAfterOrder !== null,
+                                          }
+                                        : item,
+                                    ),
+                                  }
+                                : current,
+                            );
+                          }}
+                          automationCount={
+                            automations.filter(
+                              (rule) =>
+                                rule.enabled &&
+                                automationReferences(rule).columnIds.includes(
+                                  column.id,
+                                ),
+                            ).length
+                          }
+                        />
+                      ))}
+                    </SortableContext>
+                    {!readOnly && <GhostColumn onCreate={createColumn} />}
+                    {board.columns.length === 0 && (
+                      <p className="w-64 shrink-0 pt-2 text-sm leading-relaxed text-muted sm:max-w-xs">
+                        {t(
+                          "This board has no columns yet. Add the first one with the framed box — “To do”, “Doing”, “Done” is a classic start.",
+                        )}{" "}
+                      </p>
+                    )}
+                  </div>
+                  <DragOverlay
+                    dropAnimation={{
+                      duration: 220,
+                      easing: "cubic-bezier(0.22,1,0.36,1)",
+                    }}
+                  >
+                    {activeCard ? (
+                      <div className="w-[17.5rem]">
+                        <CardFace
+                          card={activeCard}
+                          labels={labels}
+                          members={members}
+                          overlay
+                        />
+                      </div>
+                    ) : activeColumn ? (
+                      <div className="w-[19rem] rotate-2 rounded-2xl border border-accent/50 bg-muted-surface p-4 shadow-pop">
+                        <p className="text-sm font-bold text-ink">
+                          {activeColumn.name}
+                        </p>
+                        <p className="mt-1 text-xs text-muted">
+                          {activeColumn.cards.length} {t("cards")}{" "}
+                        </p>
+                      </div>
+                    ) : null}
+                  </DragOverlay>
+                </DndContext>
+              </>
+            )}
+            <footer className="px-4 pb-5 text-xs text-muted sm:px-6">
+              {t("Showing")} {stats.visible} {t("of")} {stats.total}{" "}
+              {t("cards · Changes save automatically")}{" "}
+            </footer>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
