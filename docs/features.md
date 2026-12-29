@@ -11,11 +11,29 @@ Cards and columns drag with mouse, touch long-press or keyboard.
 Ordering is fractional and server-computed with optimistic-concurrency
 versions, so simultaneous moves conflict cleanly instead of losing
 updates. Search is accent-insensitive and combines with label,
-assignee, priority and overdue filters. Labels are board-scoped and coloured;
-cards carry priority, start date and due date, and columns can carry a
-soft WIP limit that warns without blocking work. The interface is
-available in English and Spanish, with a command palette (Ctrl/⌘ K),
-an onboarding checklist and a personal My tasks view across boards.
+assignee, priority and overdue filters. Labels are board-scoped and
+coloured; cards carry priority, start date and due date, and columns
+can carry a soft WIP limit that warns without blocking work. The
+interface is available in English and Spanish, with an onboarding
+checklist and a personal My tasks view across boards.
+
+## Navigation
+
+The topbar stays minimal: board identity, live status, presence,
+search, notifications, Share/Members and the user menu. Everything
+board-scoped lives in one **Board** menu grouped by intent — View
+(filters, analytics, search, command palette), Collaborate (members,
+activity, My tasks), Automate (automations, templates) and Data
+(archived, export/import, settings). Language and theme live in the
+user menu, not the topbar. The command palette opens with Ctrl/⌘ K
+or from the Board menu, so touch devices have a visible door to it.
+
+On desktop the mouse wheel scrolls the column under the cursor
+vertically and never slides the board sideways by accident;
+Shift+wheel and trackpad sideways swipes scroll the board
+horizontally, and dragging the board background (or empty column
+space) pans it. Cards, buttons and inputs keep their own drag,
+click and text-selection behaviour.
 
 ## Views and global search
 
@@ -25,18 +43,43 @@ with inline title/priority/due/custom-field editing), Timeline
 (start/due bars, no critical path) and Swimlanes grouped by
 assignee. Lightweight Analytics summarizes cards by column,
 assignee, label and priority, plus overdue/blocked counts and recent
-activity. Global search looks
-across only the boards you belong to, using PostgreSQL trigram indexes
-over card titles and descriptions, with cursor pagination.
+activity. Global search looks across only the boards you belong to,
+using PostgreSQL trigram indexes over card titles and descriptions,
+with cursor pagination. Before you type, it offers suggestions that
+are real queries with counts — assigned to me, overdue, recent cards
+and the labels actually in use — so a suggestion always delivers
+what it promises.
+
+## Mobile and PWA
+
+The phone gets the same features, not a reduced subset. Columns
+swipe horizontally (a swipe starting on a card still moves the
+board) and scroll vertically inside; menus become bottom sheets;
+below 640 px the calendar is an agenda list grouped by day instead
+of a squeezed grid, and the table keeps its first column sticky
+while the rest scrolls sideways. Touch targets grow to roughly
+40–44 px on coarse pointers, text inputs reach 16 px so iOS Safari
+does not auto-zoom on focus, and drawers, sheets and toasts respect
+the safe-area insets.
+
+Flowboard is an installable PWA (manifest, 192/512 px and maskable
+icons, standalone display). The service worker caches only the app
+shell — the start page, manifest and icons — and serves it as an
+offline fallback for navigation. It never caches `/api/` traffic,
+auth, realtime or attachments, so board data is always live or
+absent, never stale.
 
 ## Export, import and links
 
-A board exports as versioned `flowboard-board/v1` JSON (columns, WIP,
+Export requires editor or owner; viewers cannot take a copy of the
+board out. A board exports as versioned `flowboard-board/v1` JSON
+(columns, WIP,
 labels, custom fields and values, cards with priority/dates,
 checklist groups, dependencies, comments, links, attachment metadata
 (not file bytes) and automations) or as a cards CSV with custom-field
-columns. Import validates size and counts,
-runs transactionally through board creation, and also accepts a basic
+columns, with cells guarded against spreadsheet formula injection.
+Import validates size and counts, is rate-limited per user, runs
+transactionally through board creation, and also accepts a basic
 Trello JSON export (lists, cards, labels, checklists and due dates;
 Trello attachments are not imported). Cards can carry safe http(s)
 link attachments with a title.
@@ -49,13 +92,24 @@ uploads volume (`/data/uploads`) alongside the database dump.
 
 ## API, webhooks, email and card buttons
 
-Personal API tokens (read/write scopes, revocable, rate-limited,
-shown once) authenticate the public `/api/v1` REST API; an OpenAPI
-document lives at `/api/v1/openapi.json`. Board webhooks POST signed
-(`x-flowboard-signature: sha256=…`) HTTPS payloads for activity
-events, with private-address SSRF blocking, delivery pinned to the
-validated DNS answer (no rebinding window), no redirect following,
-timeouts and job-queue retries; `WEBHOOKS_ENABLED=false` disables them per instance.
+Personal API tokens authenticate the public `/api/v1` REST API; an
+OpenAPI document lives at `/api/v1/openapi.json`. Tokens carry `read`
+and/or `write` scopes, are shown once and stored hashed, are capped
+at 10 active per user, are rate-limited per token, and accept an
+expiry of up to 365 days chosen at creation (a token created without
+one does not expire until revoked). Board membership still applies:
+a token sees only its owner's boards, at the owner's role.
+
+Board webhooks are managed by the board owner only, because a
+webhook sends board activity out. They POST signed
+(`x-flowboard-signature: sha256=…`, HMAC-SHA256) HTTPS payloads for
+activity events, with private-address SSRF blocking, delivery pinned
+to the validated DNS answer (no rebinding window), no redirect
+following, timeouts and job-queue retries;
+`WEBHOOKS_ENABLED=false` disables them per instance. The signing
+secret is shown once and stored in the database, where it must stay
+readable to sign deliveries — database or backup access therefore
+implies webhook-secret access.
 Optional operator SMTP (`SMTP_URL`, `MAIL_FROM`, and `SMTP_CA_FILE`
 for a relay chaining to a private CA) sends invitation
 mail and a daily unread-notification digest through the job queue;
@@ -137,20 +191,22 @@ it reads as one sentence and behaves predictably.
 > When a checklist is completed and it is in In progress, move it to
 > the bottom of In review.
 
-| Slot       | Options                                                                 |
-| ---------- | ----------------------------------------------------------------------- |
-| Trigger    | Checklist completed · Checklist reopened · Card enters a column         |
-| Conditions | Card is in column X (optional) · Card has label Y (optional)            |
-| Action     | Move to column Z (top/bottom) · Assign a person · Add a label · Archive |
+| Slot       | Options                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| Trigger    | Checklist completed · Checklist reopened · Card enters a column · Due soon · Due overdue |
+| Conditions | Card is in column X (optional) · Card has label Y (optional)                             |
+| Action     | Move to column Z (top/bottom) · Assign a person · Add a label · Archive                  |
 
 Triggers are transitions, not states: _checklist completed_ fires
 when the list crosses from incomplete to complete, _checklist
 reopened_ on the way back, and _card enters a column_ when a card
 arrives by drag, creation or another rule's move. Reordering inside a
 column is not an entry, and restoring from the trash does not count
-as entering. At most 25 rules per board; references to columns,
-labels and people are validated against the board on create and edit.
-Owners and editors manage rules; viewers can read them.
+as entering. Due-soon and due-overdue triggers are scanned hourly
+and fire once per due-date crossing. At most 25 rules per board;
+references to columns, labels and people are validated against the
+board on create and edit. Owners and editors manage rules; viewers
+can read them.
 
 ### Execution: same transaction, never silent
 
@@ -195,17 +251,40 @@ destination.
 ## Rich cards
 
 Cards can carry file attachments stored on the instance volume
-(`UPLOAD_DIR`, `/data/uploads` in Compose), served only to board
-members with type/size/per-board quota limits; `ATTACHMENTS_ENABLED=false`
-disables uploads and the demo never accepts files. Operators are
-responsible for scanning/backing up uploaded content. Dependencies
+(`UPLOAD_DIR`, `/data/uploads` in Compose). Uploading requires editor
+or owner; only an allowlist of types is accepted (PNG/JPEG/GIF/WebP,
+PDF, plain text/CSV/Markdown, ZIP and Office documents) and the file
+bytes must match the declared type, so markup disguised as an image
+is rejected. Per-file and per-board quota limits apply (10 MB and
+100 MB by default). Downloads require board membership and are
+served as `Content-Disposition: attachment` with `nosniff`.
+`ATTACHMENTS_ENABLED=false` disables uploads, and uploads are also
+disabled while the demo seed mode is on (`RUN_SEED=true`). There is
+no antivirus scanning and no object storage: operators are
+responsible for scanning and backing up the uploads volume.
+Dependencies
 mark a card as blocked by another card on the same board, reject
 cycles, and surface open blockers on the card face, timeline and
 analytics without shifting dates. Custom fields (text, number,
 select, date) are board-scoped and integrated into the card dialog,
-table, filters/search, templates and export/import. Flowboard is an
-installable PWA; its service worker caches only the shell and never
-API or authenticated data.
+table, filters/search, templates and export/import.
+
+## The demo account
+
+The seeded Sprint 24 board belongs to one shared public account,
+`demo@flowboard.dev`, reached with **Try the live demo**. Visitors
+collaborate on that board for real — cards, comments, checklists,
+automations — while account and board settings stay read-only: the
+UI shows them disabled and the API answers `403` for profile or
+password changes, preferences, notification read state, API tokens,
+webhooks, invitations, membership changes, exports and board
+deletion. The demo email is reserved: it cannot be registered or
+invited, and the account can neither offer nor receive ownership
+transfer. The seed refreshes every six hours (and on restart),
+restoring canonical content, revoking demo tokens, webhooks and
+pending invitations, and preserving visitor cards and comments. No
+other account ever receives the seed or can open the demo board.
+See [SECURITY.md](../SECURITY.md#security-model) for the full model.
 
 ## Current scope
 
@@ -215,6 +294,10 @@ operator demand, because each adds identity, permission and support
 surface. Deliberately not part of the product today: docs/wiki/chat,
 CRM/OKR/portfolio, critical-path Gantt, configurable workflow
 engines, integration marketplaces and outbound telemetry.
+Registration does not verify email ownership, and there is no
+password-reset flow or two-factor authentication; the limits that
+matter for operators are listed in
+[SECURITY.md](../SECURITY.md#known-limits).
 
 ## Ownership transfer
 

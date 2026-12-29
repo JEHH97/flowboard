@@ -28,19 +28,25 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
   with backoff. One API instance needs no extra services; Redis is
   optional and only fans events out across multiple API instances.
 - **Card conversations** — comments with @mentions (highlighted in
-  place), editing, owner moderation, cursor pagination and an anti-spam
-  rate limit. Viewers can join the conversation without gaining edits.
-- **Checklists** — one acceptance-criteria list per card, drag to
-  reorder, live progress on the card face (`2/3`) in every open client.
+  place), editing, owner moderation, cursor pagination, an anti-spam
+  rate limit and a safe Markdown subset (raw HTML stays inert text).
+  Viewers can join the conversation without gaining edits. Mentions,
+  assignments and due dates feed grouped in-app notifications and a
+  personal My tasks view.
+- **Checklists** — multiple named lists per card, drag to reorder,
+  live progress on the card face (`2/3`) in every open client.
 - **Activity log** — every mutation recorded in the same transaction,
   readable per board and per card, paginated and live. Nothing happens
   silently: automation effects are explained in toasts and in the log.
 - **Archive with trash** — archiving is the primary, reversible action
   for cards and columns, with undo toasts and a searchable trash to
   restore or permanently delete.
-- **Board templates** — predefined starting points (Simple Kanban,
-  Sprint, Bug triage, Product launch, Personal) with or without sample
-  cards; a new account's first board starts from Simple Kanban.
+- **Board templates** — thirteen predefined starting points (Simple
+  Kanban, Software sprint, Bug triage, Product launch, Personal,
+  Content calendar, Hiring pipeline, and more) with or without sample
+  cards; a new account's first board starts from Simple Kanban. Any
+  board can be saved as a template, and card/checklist templates
+  travel as versioned JSON.
 - **Automations, both ways** — per-board "when X, do Y" rules: checklist
   completed/reopened, card moved into a column →
   move, assign, label or archive. Rules run on the server inside the
@@ -53,12 +59,36 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
   membership. The Share dialog lists members with live presence and
   pending invitations; the owner changes roles, removes members and
   revokes invitations with immediate effect (open windows included),
-  and members can leave. Viewers can view and comment. Details:
+  members can leave, and ownership transfers only when the recipient
+  accepts. Viewers can view and comment. Details:
   [docs/member-management.md](docs/member-management.md).
-- **Filters and search** — accent-insensitive text search plus label,
-  assignee and overdue filters, with honest empty states.
-- **Polished everywhere** — light/dark themes, responsive mobile layout,
-  focus-trapped drawers, native dialogs, reduced-motion respect.
+- **Views, filters and search** — Board, Calendar, Table, Timeline
+  and Swimlanes over the same snapshot; accent-insensitive search
+  plus label, assignee, priority and overdue filters. Global search
+  covers only boards you belong to and opens with suggestions:
+  assigned to me, overdue, recent cards and labels in use.
+- **Rich cards and portability** — file attachments (allowlisted,
+  type-verified, quota-limited), card dependencies with blocker
+  badges, custom fields, priority and start/due dates, soft column
+  WIP limits, versioned JSON/ZIP/CSV export and validated Flowboard
+  or Trello JSON import.
+- **API and webhooks** — a public `/api/v1` REST API with scoped,
+  revocable personal tokens and an OpenAPI document; owner-managed
+  webhooks signed with HMAC and protected against SSRF. Optional
+  operator SMTP sends invitation mail and a notification digest.
+- **Mobile and PWA** — the same features on the phone: swipe between
+  columns and inside them, bottom-sheet menus, a calendar agenda and
+  a sticky first table column on small screens, 40–44 px touch
+  targets and safe-area padding. Flowboard installs as a PWA; its
+  service worker caches only the app shell, never `/api/` data.
+- **Polished everywhere** — light/dark themes, English/Spanish
+  interface (language lives in the user menu, not the topbar), a
+  minimal topbar, one Board menu grouped by intent, a command
+  palette (Ctrl/⌘ K or the Board menu), focus-trapped drawers,
+  native dialogs, reduced-motion respect. On desktop the wheel
+  scrolls the column under the cursor vertically, Shift+wheel (or a
+  trackpad sideways swipe) moves the board, and dragging the board
+  background pans it.
 
 ![Flowboard card details dialog](docs/assets/card-details.png)
 
@@ -66,8 +96,13 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
 
 ## Quickstart (local)
 
-Prerequisites: Docker Compose. One command starts PostgreSQL, applies
-migrations, seeds the demo workspace and starts web + API:
+Prerequisites: Docker Compose. The root `docker-compose.yml` is a
+**local development stack only**: known credentials, the demo seed,
+and web/API ports reachable from your LAN for phone testing, while
+PostgreSQL and Redis bind to loopback only. Never deploy it to the
+internet; production uses [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). One
+command starts PostgreSQL, applies migrations, seeds the demo
+workspace and starts web + API:
 
 ```sh
 docker compose up --build
@@ -88,6 +123,11 @@ the demo board, and reruns only refresh canonical due dates and restore
 deleted canonical rows — visitor edits and extra content are preserved.
 While the API runs with `RUN_SEED=true` the seed also refreshes every
 six hours, so overdue/due-today stats stay current without restarts.
+The demo account is shared, so its account and board settings are
+read-only: visitors can look, but the API rejects changes to profile,
+password, preferences, tokens, webhooks, invitations, membership and
+exports with `403`. File uploads are disabled while the seed mode is
+on. The security model is documented in [SECURITY.md](SECURITY.md).
 
 ### From your phone (LAN / Tailscale)
 
@@ -158,7 +198,11 @@ flowchart LR
 - **API:** Fastify REST + WebSockets, Zod validation shared with the
   browser, rate limiting, Argon2 password hashing, 15-minute access
   cookies bound to revocable, rotating refresh sessions (logout and
-  rotation kill captured access tokens immediately).
+  rotation kill captured access tokens immediately). Cookies are
+  `HttpOnly`/`SameSite=Lax` and `Secure` on HTTPS; the web app sends
+  CSP and related security headers, with HSTS opt-in for HTTPS
+  deployments. Board permissions are checked on every request, so
+  ids from another board grant nothing.
 - **Data:** PostgreSQL with checked-in SQL migrations applied
   transactionally under an advisory lock, checksum-verified.
 - **Realtime:** per-board sequenced events, incremental client apply,
@@ -185,13 +229,20 @@ fail fast instead of silently degrading. Details:
 | Comment and mention                  |  yes  |  yes   |  yes   |
 | Create/edit/move cards and columns   |  yes  |  yes   |   —    |
 | Checklists, archive/restore          |  yes  |  yes   |   —    |
-| Manage automations                   |  yes  |  yes   |   —    |
+| Manage automations and card buttons  |  yes  |  yes   |   —    |
+| Export board (JSON/ZIP/CSV)          |  yes  |  yes   |   —    |
 | Invite members, delete board         |  yes  |   —    |   —    |
 | Change roles, remove, revoke invites |  yes  |   —    |   —    |
+| Manage webhooks, offer ownership     |  yes  |   —    |   —    |
 | View member list, leave board        |   —   |  yes   |  yes   |
 | Delete others' comments (moderation) |  yes  |   —    |   —    |
 
 The API enforces this on every request; the UI only mirrors it.
+Personal API tokens belong to the user, not the board, and still
+respect board membership. The shared demo account is the exception
+that proves the rule: it owns the demo board, yet settings,
+membership, invitations, tokens, webhooks and exports stay read-only
+for it (see [SECURITY.md](SECURITY.md#security-model)).
 
 ## Tests and checks
 
@@ -208,8 +259,9 @@ containers). All tests are centralised under [`tests/`](tests/README.md)
 (`api/unit`, `api/integration`, `web/unit`, `web/e2e`, `shared/unit`),
 out of the runtime code and out of the production images. The Playwright
 flow signs in with two browser contexts, proves realtime sync, drag,
-comments, checklists, archive, templates and automations both ways, and
-regenerates the screenshots in `docs/assets/`.
+comments, checklists, archive, templates and automations both ways,
+covers the mobile touch experience, and regenerates the screenshots
+in `docs/assets/`.
 
 ## Deployment
 
@@ -221,10 +273,11 @@ regenerates the screenshots in `docs/assets/`.
   and host checklist: [docs/RELEASE.md](docs/RELEASE.md).
 
 Production refuses to start with missing, short (< 32 chars),
-placeholder or identical signing secrets. Back up the database before
-upgrading: migrations are one-way (one drops the legacy
-`cards.labels` JSON column) and are not reversible by pinning the
-previous image alone —
+placeholder or identical signing secrets, binds its ports to
+loopback by default behind an HTTPS reverse proxy, and keeps
+PostgreSQL and attachments on named volumes. Back up the database
+(`pg_dump`) and the uploads volume before upgrading: migrations are
+one-way and are not reversible by pinning the previous image alone —
 rollback means restoring the backup. See
 [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md#backup-upgrade-and-rollback).
 
@@ -241,12 +294,15 @@ deploy           Production Compose stack and environment template
 
 ## Documentation
 
-- [Features](docs/features.md) — behaviour of boards, comments,
-  checklists, archive, templates and automations.
-- [Architecture](docs/architecture.md) — data, auth, realtime and
-  why Redis is optional.
-- [Member management](docs/member-management.md) — roles, invites and
-  their immediate effects.
+- [Features](docs/features.md) — behaviour of boards, views, search,
+  comments, checklists, archive, templates, automations, mobile/PWA
+  and the demo account.
+- [Architecture](docs/architecture.md) — data, auth and security,
+  realtime and why Redis is optional.
+- [Member management](docs/member-management.md) — roles, invites,
+  ownership transfer and their immediate effects.
+- [Security policy](SECURITY.md) — the security model, its limits,
+  and how to report a vulnerability.
 - [Deployment](DEPLOY-DOCKER.md) and
   [release procedure](docs/RELEASE.md).
 - [Changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md).
