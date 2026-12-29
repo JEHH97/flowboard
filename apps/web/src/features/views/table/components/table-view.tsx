@@ -79,8 +79,14 @@ export default function TableView({
       return (av < bv ? -1 : av > bv ? 1 : 0) * direction;
     });
   }, [columns, members, sort, direction]);
-  const header = (key: SortKey, label: string) => (
-    <th className="px-3 py-2 text-left">
+  const header = (key: SortKey, label: string, sticky = false) => (
+    <th
+      className={`px-3 py-2 text-left ${
+        sticky
+          ? "sticky left-0 z-[2] bg-muted-surface shadow-[1px_0_0_var(--line)]"
+          : ""
+      }`}
+    >
       <button
         className="font-bold"
         onClick={() => {
@@ -98,14 +104,14 @@ export default function TableView({
   );
   return (
     <section
-      className="scrollbar-thin min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6"
+      className="table-view scrollbar-thin min-h-0 flex-1 overflow-auto px-4 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6"
       aria-label={t("Table")}
     >
       <div className="scrollbar-thin overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-muted-surface text-muted">
             <tr>
-              {header("title", t("Card"))}
+              {header("title", t("Card"), true)}
               {header("column", t("Column"))}
               {header("assignee", t("Assignee"))}
               <th className="px-3 py-2 text-left">{t("Labels")}</th>
@@ -122,7 +128,7 @@ export default function TableView({
           <tbody>
             {rows.map(({ card, column }) => (
               <tr key={card.id} className="border-t border-line hover:bg-hover">
-                <td className="px-3 py-2">
+                <td className="sticky left-0 z-[1] bg-surface px-3 py-2 shadow-[1px_0_0_var(--line)]">
                   <input
                     className="w-full min-w-48 bg-transparent font-semibold outline-none focus:underline"
                     defaultValue={card.title}
