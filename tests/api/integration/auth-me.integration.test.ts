@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "@api/app";
+import { loadConfig } from "@api/platform/config";
+import { DEMO_EMAIL } from "@api/platform/demo-account";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -298,5 +300,37 @@ suite("GET /auth/me", () => {
       headers: { cookie: accessOnly },
     });
     expect(meAfter.json()).toBeNull();
+  });
+  it("does not lock the public demo account out in demo mode, but keeps real accounts strict", async () => {
+    const demoApp = await buildApp({
+      config: loadConfig({ ...process.env, DEMO_MODE: "true" }),
+    });
+    try {
+      // More demo logins than the strict credential limit (10/5min):
+      // the demo password is public, so these must not 429. Wrong
+      // password keeps the test independent of seed state.
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const response = await demoApp.inject({
+          method: "POST",
+          url: "/auth/login",
+          payload: { email: DEMO_EMAIL, password: "wrong-password" },
+        });
+        expect(response.statusCode).not.toBe(429);
+      }
+      // A real account in the same demo-mode app stays strict.
+      const email = `strict-${crypto.randomUUID()}@example.com`;
+      let limited = false;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const response = await demoApp.inject({
+          method: "POST",
+          url: "/auth/login",
+          payload: { email, password: "wrong-password" },
+        });
+        if (response.statusCode === 429) limited = true;
+      }
+      expect(limited).toBe(true);
+    } finally {
+      await demoApp.close();
+    }
   });
 });

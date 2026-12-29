@@ -1,7 +1,9 @@
 import { buildApp } from "./app.js";
-import { loadConfig } from "./config.js";
-import { closeDatabase } from "./db/index.js";
-import { seedDemoSprint } from "./demo-seed.js";
+import { loadConfig } from "./platform/config.js";
+import { closeDatabase } from "./platform/db/index.js";
+import { startJobWorker } from "./platform/jobs.js";
+import { jobHandlers, scheduleRecurringJobs } from "./modules/jobs/handlers.js";
+import { seedDemoSprint } from "./modules/demo/seed.js";
 
 const config = loadConfig();
 const app = await buildApp({ config });
@@ -30,12 +32,19 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
 await app.listen({ port: config.port, host: "0.0.0.0" });
+await scheduleRecurringJobs().catch((error: unknown) =>
+  app.log.error({ err: error }, "Could not schedule recurring jobs"),
+);
+startJobWorker(
+  jobHandlers(config, (app as unknown as { realtime?: never }).realtime),
+  app.log,
+);
 
 // Demo freshness without restarts: the seed's relative due dates
 // (overdue / due today) used to age until the API restarted. When
 // seeding is enabled, refresh the demo workspace every six hours;
 // the seed is advisory-locked and only ever touches the demo
-// account, preserving visitor edits and extra content.
+// account, keeping the canonical board pristine.
 if (process.env.RUN_SEED === "true") {
   const demoPassword = process.env.DEMO_PASSWORD;
   if (demoPassword) {

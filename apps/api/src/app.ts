@@ -7,22 +7,35 @@ import jwt from "@fastify/jwt";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
 import { sql } from "drizzle-orm";
-import { loadConfig, type ApiConfig } from "./config.js";
-import { db } from "./db/index.js";
-import { ApiError, errorHandler, notFoundHandler } from "./errors.js";
-import { loggerOptions } from "./logger.js";
-import { registerArchiveRoutes } from "./routes/archive.js";
-import { registerAutomationRoutes } from "./routes/automations.js";
-import { registerAuthRoutes } from "./routes/auth.js";
-import { registerBoardRoutes } from "./routes/boards.js";
-import { registerCardRoutes } from "./routes/cards.js";
-import { registerChecklistRoutes } from "./routes/checklists.js";
-import { registerCommentRoutes } from "./routes/comments.js";
-import { registerColumnRoutes } from "./routes/columns.js";
-import { registerInviteRoutes } from "./routes/invites.js";
-import { registerLiveRoutes } from "./routes/live.js";
-import { registerMemberRoutes } from "./routes/members.js";
-import { RealtimeHub } from "./services/realtime.js";
+import {
+  isAllowedOrigin,
+  loadConfig,
+  type ApiConfig,
+} from "./platform/config.js";
+import { db } from "./platform/db/index.js";
+import { ApiError, errorHandler, notFoundHandler } from "./platform/errors.js";
+import { loggerOptions } from "./platform/logging.js";
+import { registerArchiveRoutes } from "./modules/archive/routes.js";
+import { registerAutomationRoutes } from "./modules/automations/routes.js";
+import { registerAuthRoutes } from "./modules/auth/routes.js";
+import { registerBoardRoutes } from "./modules/boards/routes.js";
+import { registerCardRoutes } from "./modules/cards/routes.js";
+import { registerChecklistRoutes } from "./modules/checklists/routes.js";
+import { registerCommentRoutes } from "./modules/comments/routes.js";
+import { registerColumnRoutes } from "./modules/columns/routes.js";
+import { registerInviteRoutes } from "./modules/members/invite-routes.js";
+import { registerLiveRoutes } from "./platform/realtime/routes.js";
+import { registerMemberRoutes } from "./modules/members/routes.js";
+import { registerCollaborationRoutes } from "./modules/notifications/routes.js";
+import { recordRequest, renderMetrics } from "./platform/metrics.js";
+import { jobs } from "./platform/db/schema.js";
+import { registerApiPublicRoutes } from "./modules/api-public/routes.js";
+import { registerPortabilityRoutes } from "./modules/portability/routes.js";
+import { registerRichCardRoutes } from "./modules/rich-cards/routes.js";
+import { registerSearchRoutes } from "./modules/search/routes.js";
+import { registerTemplateRoutes } from "./modules/templates/routes.js";
+import { RealtimeHub } from "./platform/realtime/hub.js";
+import { requestClientIp } from "./platform/client-ip.js";
 
 export interface BuildAppOptions {
   config?: ApiConfig;
@@ -38,7 +51,13 @@ export async function buildApp(
   const config = options.config ?? loadConfig();
   const app = Fastify({
     logger: loggerOptions(config),
-    trustProxy: config.trustProxy,
+    // Never trust forwarding headers from arbitrary peers: only a
+    // loopback/private hop (the web tier, or the operator's reverse
+    // proxy when TRUST_PROXY=true) may speak for the client. Rate
+    // limits key on requestClientIp, which applies the same rule.
+    trustProxy: config.trustProxy
+      ? ["loopback", "linklocal", "uniquelocal"]
+      : false,
     requestIdHeader: "x-request-id",
     genReqId: () => randomUUID(),
   });
@@ -65,6 +84,7 @@ export async function buildApp(
 
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
+    recordRequest(reply.statusCode, reply.elapsedTime);
   });
 
   // CSRF defense for cookie-authenticated mutations: browsers always send
@@ -82,6 +102,17 @@ export async function buildApp(
     "automationId",
     "userId",
     "invitationId",
+    "notificationId",
+    "transferId",
+    "templateId",
+    "linkId",
+    "tokenId",
+    "webhookId",
+    "buttonId",
+    "fieldId",
+    "attachmentId",
+    "dependsOnCardId",
+    "groupId",
   ];
   const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,7 +128,7 @@ export async function buildApp(
   app.addHook("preHandler", async (request) => {
     if (!MUTATING_METHODS.has(request.method)) return;
     const origin = request.headers.origin;
-    if (origin && !config.webOrigins.includes(origin))
+    if (origin && !isAllowedOrigin(config, origin))
       throw new ApiError(403, "FORBIDDEN_ORIGIN", "Origin is not allowed");
     if (request.headers["sec-fetch-site"] === "cross-site")
       throw new ApiError(403, "FORBIDDEN_ORIGIN", "Origin is not allowed");
@@ -109,19 +140,27 @@ export async function buildApp(
   });
   await app.register(cookie);
   await app.register(cors, {
-    origin: config.webOrigins,
+    origin: (origin, callback) =>
+      callback(null, !origin || isAllowedOrigin(config, origin)),
     credentials: true,
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
   });
   await app.register(jwt, {
     secret: config.jwtSecret,
     cookie: { cookieName: "access_token", signed: false },
-    sign: { expiresIn: "15m" },
+    // Pin HS256 on both sides: never accept alg confusion (none/RS256
+    // with the HMAC secret as a public key) from a crafted token.
+    sign: { expiresIn: "15m", algorithm: "HS256" },
+    verify: { algorithms: ["HS256"] },
   });
   // Generous global ceiling: a realtime board legitimately makes several
   // requests per remote event and per client, and demo visitors may share
   // an IP. Credential endpoints keep their own strict limit (10/5min).
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  await app.register(rateLimit, {
+    max: config.rateLimitMax,
+    timeWindow: "1 minute",
+    keyGenerator: (request) => requestClientIp(request, config),
+  });
   await app.register(websocket);
 
   // Realtime hub: in-memory single-instance by default, Redis pub/sub +
@@ -134,6 +173,18 @@ export async function buildApp(
   });
 
   app.get("/health", async () => ({ status: "ok" }));
+  if (config.metricsEnabled)
+    app.get("/metrics", async (_request, reply) => {
+      const [jobRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(jobs)
+        .where(sql`${jobs.status} in ('pending','running','failed')`);
+      reply.header("content-type", "text/plain; version=0.0.4");
+      return renderMetrics({
+        realtime_sockets: realtime.socketCount(),
+        jobs_active: jobRow?.count ?? 0,
+      });
+    });
   app.get("/ready", async (_request, reply) => {
     try {
       await db.execute(sql`select 1`);
@@ -160,16 +211,23 @@ export async function buildApp(
   });
 
   registerAuthRoutes(app, config);
-  registerBoardRoutes(app, realtime);
+  registerBoardRoutes(app, config, realtime);
   registerArchiveRoutes(app, realtime);
-  registerColumnRoutes(app, realtime);
-  registerCardRoutes(app, realtime);
+  registerColumnRoutes(app, config, realtime);
+  registerCardRoutes(app, config, realtime);
   registerCommentRoutes(app, realtime);
   registerChecklistRoutes(app, realtime);
   registerAutomationRoutes(app, realtime);
   registerInviteRoutes(app, config, realtime);
   registerMemberRoutes(app, realtime);
+  registerCollaborationRoutes(app, realtime);
+  registerTemplateRoutes(app);
+  registerSearchRoutes(app);
+  registerPortabilityRoutes(app, config);
+  registerRichCardRoutes(app, config, realtime);
+  registerApiPublicRoutes(app, config, realtime);
   registerLiveRoutes(app, config, realtime);
+  (app as unknown as { realtime: RealtimeHub }).realtime = realtime;
 
   return app;
 }

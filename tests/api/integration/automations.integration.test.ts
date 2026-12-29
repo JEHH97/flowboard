@@ -2,21 +2,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
+import { db } from "@api/platform/db/index";
 import {
   boardActivity,
   boardAutomations,
   cards,
   checklistItems,
   columns,
-} from "@api/db/schema";
+} from "@api/platform/db/schema";
 import {
   DEMO_AUTOMATIONS,
   DEMO_CARDS,
   DEMO_COLUMNS,
   seedDemoSprint,
-} from "@api/demo-seed";
-import { runAutomations } from "@api/services/automations";
+} from "@api/modules/demo/seed";
+import { runAutomations } from "@api/modules/automations/service";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -80,7 +80,7 @@ suite("board automations (phase 3f)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `automations-${crypto.randomUUID()}@flowboard.dev`,
+        email: `automations-${crypto.randomUUID()}@example.com`,
         password: "safe-test-password",
         displayName,
       },

@@ -34,6 +34,8 @@ export const automationTriggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("checklist.completed") }),
   z.object({ type: z.literal("checklist.reopened") }),
   z.object({ type: z.literal("card.entered_column"), columnId: uuid }),
+  z.object({ type: z.literal("card.due_soon") }),
+  z.object({ type: z.literal("card.due_overdue") }),
 ]);
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
 
@@ -139,7 +141,9 @@ export function automationReferences(rule: {
 export type AutomationEvent =
   | { type: "checklist.completed" }
   | { type: "checklist.reopened" }
-  | { type: "card.entered_column"; columnId: string };
+  | { type: "card.entered_column"; columnId: string }
+  | { type: "card.due_soon" }
+  | { type: "card.due_overdue" };
 
 /** The card state conditions are checked against. */
 export interface AutomationCardState {
@@ -210,43 +214,88 @@ export function describeAutomation(
     action: AutomationAction;
   },
   names: AutomationNames,
+  locale: "en" | "es" = "en",
 ): string {
-  const column = (id: string) => lookup(names.columns, id, "a missing column");
-  const label = (id: string) => lookup(names.labels, id, "a missing label");
-  const member = (id: string) => lookup(names.members, id, "a former member");
+  const es = locale === "es";
+  const L = (en: string, spanish: string) => (es ? spanish : en);
+  const column = (id: string) =>
+    lookup(names.columns, id, L("a missing column", "una columna ausente"));
+  const label = (id: string) =>
+    lookup(names.labels, id, L("a missing label", "una etiqueta ausente"));
+  const member = (id: string) =>
+    lookup(names.members, id, L("a former member", "un exmiembro"));
 
   let when: string;
   switch (rule.trigger.type) {
     case "checklist.completed":
-      when = "When a checklist is completed";
+      when = L(
+        "When a checklist is completed",
+        "Cuando se complete una lista de verificación",
+      );
       break;
     case "checklist.reopened":
-      when = "When a checklist is reopened";
+      when = L(
+        "When a checklist is reopened",
+        "Cuando se reabra una lista de verificación",
+      );
       break;
     case "card.entered_column":
-      when = `When a card enters ${column(rule.trigger.columnId)}`;
+      when = L(
+        `When a card enters ${column(rule.trigger.columnId)}`,
+        `Cuando una tarjeta entre en ${column(rule.trigger.columnId)}`,
+      );
+      break;
+    case "card.due_soon":
+      when = L(
+        "When a card is due within 24 hours",
+        "Cuando una tarjeta venza en 24 horas",
+      );
+      break;
+    case "card.due_overdue":
+      when = L("When a card becomes overdue", "Cuando una tarjeta venza");
       break;
   }
   const guards: string[] = [];
   if (rule.conditions.columnId)
-    guards.push(`it is in ${column(rule.conditions.columnId)}`);
+    guards.push(
+      L(
+        `it is in ${column(rule.conditions.columnId)}`,
+        `está en ${column(rule.conditions.columnId)}`,
+      ),
+    );
   if (rule.conditions.labelId)
-    guards.push(`it has the ${label(rule.conditions.labelId)} label`);
-  const condition = guards.length ? ` and ${guards.join(" and ")}` : "";
+    guards.push(
+      L(
+        `it has the ${label(rule.conditions.labelId)} label`,
+        `tiene la etiqueta ${label(rule.conditions.labelId)}`,
+      ),
+    );
+  const condition = guards.length
+    ? ` ${L("and", "y")} ${guards.join(` ${L("and", "y")} `)}`
+    : "";
 
   let then: string;
   switch (rule.action.type) {
     case "move":
-      then = `move it to the ${rule.action.position} of ${column(rule.action.columnId)}`;
+      then = L(
+        `move it to the ${rule.action.position} of ${column(rule.action.columnId)}`,
+        `muévela al ${rule.action.position === "top" ? "inicio" : "final"} de ${column(rule.action.columnId)}`,
+      );
       break;
     case "assign":
-      then = `assign it to ${member(rule.action.userId)}`;
+      then = L(
+        `assign it to ${member(rule.action.userId)}`,
+        `asígnala a ${member(rule.action.userId)}`,
+      );
       break;
     case "add_label":
-      then = `add the ${label(rule.action.labelId)} label`;
+      then = L(
+        `add the ${label(rule.action.labelId)} label`,
+        `añade la etiqueta ${label(rule.action.labelId)}`,
+      );
       break;
     case "archive":
-      then = "archive it";
+      then = L("archive it", "archívala");
       break;
   }
   return `${when}${condition}, ${then}.`;
@@ -266,6 +315,8 @@ export const templateAutomationSchema = z.object({
       type: z.literal("card.entered_column"),
       column: z.string().trim().min(1).max(80),
     }),
+    z.object({ type: z.literal("card.due_soon") }),
+    z.object({ type: z.literal("card.due_overdue") }),
   ]),
   conditions: z
     .object({
@@ -285,5 +336,6 @@ export const templateAutomationSchema = z.object({
     }),
     z.object({ type: z.literal("archive") }),
   ]),
+  enabled: z.boolean().default(true),
 });
 export type TemplateAutomation = z.infer<typeof templateAutomationSchema>;

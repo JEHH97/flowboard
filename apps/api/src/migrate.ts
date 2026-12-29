@@ -1,6 +1,6 @@
-import { loadConfig } from "./config.js";
-import { closeDatabase, pool } from "./db/index.js";
-import { runMigrations } from "./db/migrate.js";
+import { loadConfig } from "./platform/config.js";
+import { closeDatabase, pool } from "./platform/db/index.js";
+import { runMigrations } from "./platform/db/migrate.js";
 
 try {
   loadConfig();

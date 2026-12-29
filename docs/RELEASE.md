@@ -69,13 +69,18 @@ floating tag.
     exec -T postgres pg_dump -U flowboard -d flowboard -Fc \
     > flowboard-backup-$(date +%F-%H%M).dump
   ls -lh flowboard-backup-*.dump   # non-trivial size, keep it off-host too
+  docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml \
+    exec -T api tar czf - -C /data uploads \
+    > flowboard-uploads-$(date +%F-%H%M).tar.gz   # attachment files
   ```
 
 - [ ] **Verify secrets** in `deploy/.env`: `JWT_SECRET` and
       `REFRESH_TOKEN_SECRET` are different, each at least 32 chars of
       real randomness (`openssl rand -hex 32`), `POSTGRES_PASSWORD`
       is its own value, `DEMO_PASSWORD` is the intended public demo
-      password, `WEB_ORIGIN`/`WS_PUBLIC_URL` match the public domains,
+      password, `WEB_ORIGIN` matches the public domain and `WS_PUBLIC_URL` is
+      empty (same-origin realtime) unless the API is deliberately
+      published on its own host,
       `TRUST_PROXY=true` only behind the trusted reverse proxy. The
       API refuses to start on placeholder secrets — that is a feature.
 - [ ] **Pin and pull the exact tag:**
@@ -98,7 +103,10 @@ floating tag.
       and `/ready` (reports the realtime mode), open the web app, use
       **Try the live demo**, confirm the Sprint 24 board loads with
       live presence, move a card in one browser and watch it move in
-      another, open Activity and Automations once.
+      another, open Activity and Automations once, and confirm demo
+      account settings render read-only. If
+      `FLOWBOARD_ENABLE_HSTS=true`, confirm the
+      `Strict-Transport-Security` header on the web origin.
 - [ ] **Keep the backup** until the new version has run cleanly for a
       few days.
 

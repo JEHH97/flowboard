@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
-import { boardActivity, invitations } from "@api/db/schema";
+import { db } from "@api/platform/db/index";
+import { boardActivity, invitations, jobs } from "@api/platform/db/schema";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -53,7 +53,7 @@ suite("member management", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `members-${crypto.randomUUID()}@flowboard.dev`,
+        email: `members-${crypto.randomUUID()}@example.com`,
         password: "safe-test-password",
         displayName,
       },
@@ -185,6 +185,23 @@ suite("member management", () => {
       });
       expect(response.statusCode).toBe(403);
     }
+  });
+
+  it("never stores the invite token in clear in the mail job", async () => {
+    const { boardId } = await setupBoard();
+    const email = `pending-${crypto.randomUUID()}@example.com`;
+    const token = await inviteToken(boardId, email, "viewer");
+    const rows = await db
+      .select({ payload: jobs.payload })
+      .from(jobs)
+      .where(eq(jobs.type, "mail.send"))
+      .orderBy(desc(jobs.createdAt))
+      .limit(50);
+    expect(rows.length).toBeGreaterThan(0);
+    // Pending payloads hold the text encrypted; terminal ones are
+    // redacted. Either way the live token is never at rest in clear.
+    for (const row of rows)
+      expect(JSON.stringify(row.payload)).not.toContain(token);
   });
 
   it("revokes a pending invitation: link dies, activity has no email", async () => {

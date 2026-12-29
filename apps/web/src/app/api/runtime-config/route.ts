@@ -1,15 +1,14 @@
-import { getWebSocketBaseUrl } from "../../../lib/runtime-config";
+import { getWebSocketBaseUrl } from "../../../shared/lib/runtime-config";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export function GET(request: Request) {
+export function GET() {
   return Response.json(
     {
-      webSocketUrl: getWebSocketBaseUrl(
-        process.env,
-        new URL(request.url).origin,
-      ),
+      // Null means: derive from window.location in the browser, so
+      // LAN/Tailscale hosts reach the API on their own host.
+      webSocketUrl: getWebSocketBaseUrl(process.env),
     },
     { headers: { "cache-control": "no-store" } },
   );

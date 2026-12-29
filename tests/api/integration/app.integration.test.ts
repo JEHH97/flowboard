@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
-import { db } from "@api/db/index";
-import { users } from "@api/db/schema";
+import { db } from "@api/platform/db/index";
+import { users } from "@api/platform/db/schema";
 import { buildApp } from "@api/app";
-import { upsertDemoUser } from "@api/demo-user";
+import { upsertDemoUser } from "@api/modules/demo/user";
 
 const databaseReady = Boolean(process.env.DATABASE_URL);
 const suite = databaseReady ? describe : describe.skip;
@@ -22,7 +22,7 @@ suite("API integration with PostgreSQL", () => {
   });
 
   it("registers, creates a board, and enforces board roles", async () => {
-    const identity = `member-${crypto.randomUUID()}@flowboard.dev`;
+    const identity = `member-${crypto.randomUUID()}@example.com`;
     const registration = await app.inject({
       method: "POST",
       url: "/auth/register",
@@ -166,21 +166,31 @@ suite("API integration with PostgreSQL", () => {
     expect(reused.statusCode).toBe(401);
 
     // Rotation also revokes the previous access token: it is bound to
-    // the refresh session that just died. The rotated pair works.
+    // the refresh session that just died. Reuse of the rotated token
+    // above revokes the whole family, so sign in again for the rest.
     const staleAccess = await app.inject({
       method: "GET",
       url: "/boards",
       headers: { cookie },
     });
     expect(staleAccess.statusCode).toBe(401);
+    void newCookies;
+    const relogin = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: identity, password: "safe-test-password" },
+    });
+    expect(relogin.statusCode).toBe(200);
     const rotatedCookie = (
-      Array.isArray(newCookies) ? newCookies : [newCookies]
+      Array.isArray(relogin.headers["set-cookie"])
+        ? relogin.headers["set-cookie"]
+        : [relogin.headers["set-cookie"]]
     )
       .filter((value): value is string => Boolean(value))
       .map((value) => value.split(";")[0])
       .join("; ");
 
-    const guestEmail = `guest-${crypto.randomUUID()}@flowboard.dev`;
+    const guestEmail = `guest-${crypto.randomUUID()}@example.com`;
     const invitation = await app.inject({
       method: "POST",
       url: `/boards/${board.id}/invites`,
@@ -290,7 +300,7 @@ suite("API integration with PostgreSQL", () => {
       expect(response.statusCode).toBe(201);
       return (response.json() as { id: string }).id;
     };
-    const owner = await register(`owner-${crypto.randomUUID()}@flowboard.dev`);
+    const owner = await register(`owner-${crypto.randomUUID()}@example.com`);
     const boardA = await createBoard(owner.cookie, "Board A");
     const boardB = await createBoard(owner.cookie, "Board B");
     const columnA = await createColumn(owner.cookie, boardA, "A column");
@@ -348,7 +358,7 @@ suite("API integration with PostgreSQL", () => {
     expect(foreignColumnDelete.statusCode).toBe(404);
 
     const noRole = await register(
-      `outsider-${crypto.randomUUID()}@flowboard.dev`,
+      `outsider-${crypto.randomUUID()}@example.com`,
     );
     const foreignAssigneeCardCreate = await app.inject({
       method: "POST",
@@ -369,7 +379,7 @@ suite("API integration with PostgreSQL", () => {
     });
     expect(outsiderMove.statusCode).toBe(403);
 
-    const viewerEmail = `viewer-${crypto.randomUUID()}@flowboard.dev`;
+    const viewerEmail = `viewer-${crypto.randomUUID()}@example.com`;
     const invite = await app.inject({
       method: "POST",
       url: `/boards/${boardA}/invites`,
@@ -425,7 +435,7 @@ suite("API integration with PostgreSQL", () => {
   }, 30000);
 
   it("updates a seeded user's password without creating a duplicate", async () => {
-    const identity = `seed-${crypto.randomUUID()}@flowboard.dev`;
+    const identity = `seed-${crypto.randomUUID()}@example.com`;
     try {
       const first = await upsertDemoUser(
         identity,
@@ -439,10 +449,10 @@ suite("API integration with PostgreSQL", () => {
       );
       expect(second.id).toBe(first.id);
       expect(
-        await argon2.verify(second.passwordHash, "first-test-password"),
+        await argon2.verify(second.passwordHash!, "first-test-password"),
       ).toBe(false);
       expect(
-        await argon2.verify(second.passwordHash, "second-test-password"),
+        await argon2.verify(second.passwordHash!, "second-test-password"),
       ).toBe(true);
     } finally {
       await db.delete(users).where(eq(users.email, identity));

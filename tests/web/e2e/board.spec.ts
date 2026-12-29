@@ -10,6 +10,20 @@ async function enterDemo(page: Page) {
   });
 }
 
+/**
+ * Realtime sync is proven inside one demo sandbox: the second
+ * context shares the first context's session cookies (same device),
+ * because separate demo entries are isolated sandboxes by design.
+ */
+async function enterSameDemo(page: Page, second: Page) {
+  const cookies = await page.context().cookies("http://localhost:3001");
+  await second.context().addCookies(cookies);
+  await second.goto("/");
+  await expect(second.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
+}
+
 /** Permanent deletion only happens from the trash: archive, then delete. */
 async function purge(
   page: Page,
@@ -37,7 +51,7 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   const columnName = "E2E Review";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -133,6 +147,9 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(page.getByText("Due tomorrow").first()).toBeVisible();
 
   // Label, assignee and overdue filters find real seeded work.
+  // Proposal A: the filter bar lives behind Board menu > View > Filters.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
   await page.getByLabel("Filter by label").selectOption("Bug");
   await expect(
     page.getByText("Fix drag preview jitter on Safari"),
@@ -161,6 +178,10 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
     page.getByText("Ship design tokens and dark-mode theme swap"),
   ).toBeHidden();
   await page.getByRole("button", { name: /Clear/ }).click();
+
+  // Close the filter bar so docs captures show the clean Proposal A chrome.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
 
   // Docs captures of the pristine seeded sprint, before this test adds its
   // own column/card: light, dark, mobile and a rich seeded card dialog.
@@ -233,6 +254,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(second.getByText(cardTitle)).toBeVisible({ timeout: 15000 });
 
   // Search filter narrows the board, clearing restores it.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
   await page.getByLabel("Search cards").fill("Redis");
   await expect(
     page.getByText("Spike: evaluate Redis pub/sub for multi-instance realtime"),
@@ -261,7 +284,7 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await page.getByLabel("New label name").fill("Launch");
   await page.getByRole("button", { name: "Create label" }).click();
   await expect(page.getByRole("checkbox", { name: "Launch" })).toBeChecked();
-  await page.getByLabel("Due date").fill("2099-12-31");
+  await page.getByRole("textbox", { name: "Due date" }).fill("2099-12-31");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(second.getByText("Launch with confidence")).toBeVisible({
     timeout: 15000,
@@ -361,7 +384,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(
     second.getByRole("button", { name: "Open card: Keyboard probe" }),
   ).toHaveCount(0, { timeout: 15000 });
-  await second.getByRole("button", { name: "Open archived items" }).click();
+  await second.getByRole("button", { name: "Board menu" }).click();
+  await second.getByRole("menuitem", { name: "Open archived items" }).click();
   const trash = second.getByRole("dialog", {
     name: `Archived items on ${DEMO_BOARD}`,
   });
@@ -396,7 +420,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(second.getByRole("heading", { name: columnName })).toBeHidden({
     timeout: 15000,
   });
-  await second.getByRole("button", { name: "Open archived items" }).click();
+  await second.getByRole("button", { name: "Board menu" }).click();
+  await second.getByRole("menuitem", { name: "Open archived items" }).click();
   await expect(trash).toBeVisible();
   await trash.getByLabel("Search archived items").fill(columnName);
   await trash
@@ -449,7 +474,11 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   });
 
   // Real sign-out returns to the auth screen; demo re-enters explicitly.
-  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page
+    .getByRole("button", { name: /^Account:/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(
     page.getByRole("button", { name: /Try the live demo/ }),
   ).toBeVisible({ timeout: 15000 });
@@ -468,13 +497,14 @@ test("activity panel updates live across contexts and filters per card", async (
   const second = await browser.newPage();
   const probeTitle = `Activity probe ${Date.now()}`;
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
 
   // Seeded sprint history is visible in the panel.
-  await page.getByRole("button", { name: "Open board activity" }).click();
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitem", { name: "Open board activity" }).click();
   const panel = page.getByRole("dialog", {
     name: `Activity on ${DEMO_BOARD}`,
   });
@@ -546,7 +576,7 @@ test("comments with mentions update live across contexts", async ({
   const cardTitle = "Build realtime presence avatars with heartbeat";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -658,7 +688,7 @@ test("checklists update live across contexts with chained adds and reorder", asy
   const emptyTitle = "Fix drag preview jitter on Safari";
 
   await enterDemo(page);
-  await enterDemo(second);
+  await enterSameDemo(page, second);
   await expect(page.locator(".live-status.online")).toBeVisible({
     timeout: 15000,
   });
@@ -807,7 +837,7 @@ test("board templates: gallery, keyboard, samples toggle, blank board", async ({
   await page.goto("/");
   await page.getByRole("tab", { name: "Create account" }).click();
   await page.getByLabel("Your name").fill("Template Tester");
-  await page.getByLabel("Email").fill(`e2e-templates-${stamp}@flowboard.dev`);
+  await page.getByLabel("Email").fill(`e2e-templates-${stamp}@example.com`);
   await page.getByLabel("Password").fill("template-e2e-password");
   await page.getByRole("button", { name: /Create my workspace/ }).click();
   await expect(
@@ -1001,7 +1031,8 @@ test("automations: create a rule in the panel, checklist completion moves live w
   }
 
   // The canonical Sprint 24 rules are listed as sentences.
-  await page.getByRole("button", { name: "Open automations" }).click();
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitem", { name: "Open automations" }).click();
   const panel = page.getByRole("dialog", {
     name: `Automations on ${DEMO_BOARD}`,
   });
@@ -1198,7 +1229,7 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
     name: `Share “${boardName}”`,
   });
   await expect(share).toBeVisible();
-  await expect(share.getByText("E2E Editor")).toBeVisible();
+  await expect(share.getByText("E2E Editor", { exact: true })).toBeVisible();
   await expect(share.getByText(editorEmail)).toBeVisible();
   await expect(share.getByText("Online now").first()).toBeVisible({
     timeout: 15000,
@@ -1271,7 +1302,9 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
     removeConfirm.getByText(/immediately lose access/),
   ).toBeVisible();
   await removeConfirm.getByRole("button", { name: "Remove member" }).click();
-  await expect(share.getByText("E2E Editor")).toBeHidden({ timeout: 15000 });
+  await expect(share.getByText("E2E Editor", { exact: true })).toBeHidden({
+    timeout: 15000,
+  });
   await expect(
     editorPage.getByText("You were removed from this board by its owner."),
   ).toBeVisible({ timeout: 15000 });
@@ -1282,4 +1315,152 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
   await ownerPage.keyboard.press("Escape");
   await ownerContext.close();
   await editorContext.close();
+});
+
+test("opening a card does not move the board scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await enterDemo(page);
+  // The shell is viewport-height: the board pans horizontally and
+  // each column scrolls vertically; the page itself does not move.
+  await page.evaluate(() => {
+    document
+      .querySelector(".board-scroll")
+      ?.scrollTo({ left: 320, behavior: "instant" });
+    const body = document.querySelector("[data-column-body]");
+    if (body) body.scrollTop = 240;
+  });
+  await page.waitForTimeout(300);
+  const readScroll = () =>
+    page.evaluate(() => ({
+      boardLeft: document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+      columnTop: document.querySelector("[data-column-body]")?.scrollTop ?? -1,
+      windowY: window.scrollY,
+    }));
+  const before = await readScroll();
+  expect(before.boardLeft).toBeGreaterThan(0);
+  expect(before.columnTop).toBeGreaterThan(0);
+  // JS click: a real user click does not scroll the card into view first.
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[aria-label^="Open card:"]')?.click(),
+  );
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await readScroll()).toEqual(before);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
+  await page.waitForTimeout(400);
+  expect(await readScroll()).toEqual(before);
+});
+
+test("search suggestions, user menu stacking, language home and board scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enterDemo(page);
+
+  // Language no longer lives in the topbar.
+  await expect(page.getByRole("button", { name: /^Language:/ })).toHaveCount(0);
+
+  // Search teaches what can be searched before typing.
+  await page.getByRole("button", { name: "Search all boards" }).first().click();
+  const search = page.getByRole("dialog", { name: "Search all boards" });
+  await expect(search).toBeVisible();
+  await expect(
+    search.getByPlaceholder("Search by title or description…"),
+  ).toBeVisible();
+  await expect(search.getByText(/start from a suggestion/)).toBeVisible();
+  await expect(
+    search.getByRole("button", { name: /Assigned to me/ }),
+  ).toBeVisible();
+  await expect(search.getByRole("button", { name: /Overdue/ })).toBeVisible();
+  await expect(search.getByText("By label")).toBeVisible();
+  await expect(search.getByText("Recent cards").first()).toBeVisible();
+  // A suggestion is a real query: overdue lists overdue cards.
+  await search.getByRole("button", { name: /Overdue/ }).click();
+  await expect(search.getByText(/Due date/).first()).toBeVisible({
+    timeout: 15000,
+  });
+  await search.getByRole("button", { name: "Clear search filter" }).click();
+  await expect(search.getByText(/start from a suggestion/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  // Sidebar user menu paints above board cards (portal), and the
+  // language selector lives inside it.
+  await page
+    .getByRole("button", { name: /^Account:/ })
+    .first()
+    .click();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu).toBeVisible();
+  const covered = await page.evaluate(() => {
+    const el = document.querySelector('[role="menu"]');
+    if (!el) return -1;
+    const r = el.getBoundingClientRect();
+    let bad = 0;
+    for (let y = r.top + 8; y < r.bottom - 8; y += 12)
+      for (let x = r.left + 8; x < r.right - 8; x += 12) {
+        const top = document.elementFromPoint(x, y);
+        if (top && !top.closest('[role="menu"]')) bad += 1;
+      }
+    return bad;
+  });
+  expect(covered).toBe(0);
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Spanish" }),
+  ).toBeVisible();
+  await expect(
+    menu.getByRole("menuitemradio", { name: "English" }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+
+  // Wheel over a column scrolls that column vertically and does
+  // not slide the board sideways.
+  const board = page.locator(".board-scroll");
+  const firstColumn = page.locator("[data-column]").first();
+  const columnBox = await firstColumn.boundingBox();
+  if (!columnBox) throw new Error("Column not visible");
+  await page.mouse.move(columnBox.x + columnBox.width / 2, columnBox.y + 260);
+  await page.mouse.wheel(0, 700);
+  await page.waitForTimeout(600);
+  const afterWheel = await page.evaluate(() => ({
+    boardLeft: document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    columnTop: document.querySelector("[data-column-body]")?.scrollTop ?? -1,
+  }));
+  expect(afterWheel.columnTop).toBeGreaterThan(0);
+  expect(afterWheel.boardLeft).toBe(0);
+
+  // Shift+wheel moves the board horizontally.
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 600);
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(600);
+  expect(
+    await page.evaluate(
+      () => document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    ),
+  ).toBeGreaterThan(0);
+
+  // Dragging the board background pans horizontally.
+  await board.evaluate((el) => el.scrollTo({ left: 0 }));
+  await page.waitForTimeout(300);
+  const gap = await page.evaluate(() => {
+    const columns = [...document.querySelectorAll("[data-column]")];
+    const a = columns[0]?.getBoundingClientRect();
+    const b = columns[1]?.getBoundingClientRect();
+    if (!a || !b) return null;
+    return { x: (a.right + b.left) / 2, y: a.top + 200 };
+  });
+  if (!gap) throw new Error("No board gap found");
+  await page.mouse.move(gap.x, gap.y);
+  await page.mouse.down();
+  await page.mouse.move(gap.x - 320, gap.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  expect(
+    await page.evaluate(
+      () => document.querySelector(".board-scroll")?.scrollLeft ?? -1,
+    ),
+  ).toBeGreaterThan(100);
 });

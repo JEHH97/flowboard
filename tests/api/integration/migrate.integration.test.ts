@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { runMigrations } from "@api/db/migrate";
+import { runMigrations } from "@api/platform/db/migrate";
 
 const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
@@ -52,10 +52,20 @@ suite("database migrations", () => {
         "0008_phase3_templates.sql",
         "0009_phase3_automations.sql",
         "0010_member_management.sql",
+        "0011_collaboration.sql",
+        "0012_user_templates.sql",
+        "0013_search.sql",
+        "0014_portability_links.sql",
+        "0015_platform.sql",
+        "0016_api_webhooks.sql",
+        "0017_rich_cards.sql",
+        "0018_demo_sandbox.sql",
+        "0019_demo_sandbox_idle_expiry.sql",
+        "0020_email_verification_password_reset.sql",
       ]);
       const second = await runMigrations(pool, migrationsDir);
       expect(second.applied).toEqual([]);
-      expect(second.skipped).toHaveLength(10);
+      expect(second.skipped).toHaveLength(20);
 
       const columns = await pool.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
@@ -90,7 +100,7 @@ suite("database migrations", () => {
       await pool.query(init);
       const user = await pool.query<{ id: string }>(
         `INSERT INTO users (email, password_hash, display_name)
-         VALUES ('legacy@flowboard.dev', 'hash', 'Legacy') RETURNING id`,
+         VALUES ('legacy@example.com', 'hash', 'Legacy') RETURNING id`,
       );
       const workspace = await pool.query<{ id: string }>(
         `INSERT INTO workspaces (name, owner_id) VALUES ('Legacy', $1)

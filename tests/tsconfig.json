@@ -17,5 +17,5 @@
     { "path": "../apps/api" },
     { "path": "../apps/web" }
   ],
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "../apps/web/next.config.ts"]
 }

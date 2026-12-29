@@ -1,0 +1,149 @@
+{
+  "components": [
+    {
+      "col": 0,
+      "icon": "globe",
+      "id": "browser",
+      "label": "Browser / PWA",
+      "row": 1,
+      "sublabel": "Desktop and phone, HttpOnly cookies",
+      "type": "external"
+    },
+    {
+      "col": 1,
+      "icon": "frontend",
+      "id": "web",
+      "label": "Web \u00b7 Next.js",
+      "row": 1,
+      "sublabel": "Same-origin /api and socket proxy",
+      "type": "frontend"
+    },
+    {
+      "col": 2,
+      "icon": "server",
+      "id": "api",
+      "label": "API \u00b7 Fastify",
+      "row": 1,
+      "sublabel": "REST + WebSockets, roles per request",
+      "type": "backend"
+    },
+    {
+      "col": 3,
+      "icon": "database",
+      "id": "db",
+      "label": "PostgreSQL",
+      "row": 0,
+      "sublabel": "Source of truth",
+      "type": "database"
+    },
+    {
+      "col": 3,
+      "icon": "bucket",
+      "id": "uploads",
+      "label": "Uploads",
+      "row": 1,
+      "sublabel": "Attachments volume",
+      "type": "database"
+    },
+    {
+      "col": 2,
+      "icon": "queue",
+      "id": "redis",
+      "label": "Redis",
+      "row": 2,
+      "sublabel": "Optional pub/sub between API instances",
+      "tag": "optional",
+      "type": "messagebus"
+    },
+    {
+      "col": 1,
+      "icon": "doc",
+      "id": "shared",
+      "label": "Shared Zod",
+      "row": 2,
+      "sublabel": "Contracts and domain rules",
+      "type": "backend"
+    },
+    {
+      "col": 3,
+      "icon": "cloud",
+      "id": "smtp",
+      "label": "SMTP relay",
+      "row": 2,
+      "sublabel": "Optional messenger for email links",
+      "tag": "optional",
+      "type": "cloud"
+    }
+  ],
+  "connections": [
+    {
+      "from": "browser",
+      "id": "browser-web",
+      "to": "web",
+      "variant": "emphasis"
+    },
+    {
+      "from": "web",
+      "id": "web-api",
+      "label": "/api proxy",
+      "to": "api"
+    },
+    {
+      "from": "web",
+      "id": "web-socket",
+      "label": "WebSocket ticket",
+      "to": "api"
+    },
+    {
+      "from": "api",
+      "id": "api-db",
+      "to": "db"
+    },
+    {
+      "from": "api",
+      "id": "api-uploads",
+      "to": "uploads"
+    },
+    {
+      "from": "api",
+      "id": "api-redis",
+      "label": "only when scaled",
+      "to": "redis",
+      "variant": "dashed"
+    },
+    {
+      "from": "web",
+      "id": "web-shared",
+      "to": "shared",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "id": "api-shared",
+      "to": "shared",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "id": "api-smtp",
+      "label": "mail jobs",
+      "to": "smtp",
+      "variant": "dashed"
+    }
+  ],
+  "diagram_type": "architecture",
+  "layout": {
+    "mode": "grid"
+  },
+  "meta": {
+    "legend": {
+      "mode": "hidden"
+    },
+    "locale": "en",
+    "output": "system-architecture.html",
+    "quality_profile": "showcase",
+    "title": "System architecture",
+    "visual_preset": "editorial"
+  },
+  "schema_version": 1
+}

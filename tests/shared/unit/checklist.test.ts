@@ -12,7 +12,7 @@ import {
   moveChecklistItemSchema,
   updateChecklistItemSchema,
   type ActivityEntry,
-} from "@shared/schemas";
+} from "@shared/contracts/board";
 
 describe("checklist progress", () => {
   it("counts done/total and rounds the percent", () => {

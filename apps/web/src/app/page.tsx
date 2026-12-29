@@ -1,4 +1,4 @@
-import BoardApp from "../components/board-app";
+import { BoardApp } from "../features/boards";
 
 export default function Home() {
   return <BoardApp />;

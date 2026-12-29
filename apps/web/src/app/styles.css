@@ -31,6 +31,19 @@
     0 1px 2px rgb(23 35 31 / 0.06), 0 4px 14px rgb(23 35 31 / 0.05);
   --shadow-pop: 0 12px 32px rgb(23 35 31 / 0.16), 0 2px 8px rgb(23 35 31 / 0.1);
   --ring: rgb(23 108 82 / 0.35);
+  --scrollbar-thumb: #b9cabd;
+  --scrollbar-thumb-hover: #8fae97;
+  --scrollbar-track: rgb(23 35 31 / 0.04);
+  /* Overlay stacking scale. Menus render in portals (see
+     shared/ui/overlay.tsx) so these values compete in the root
+     stacking context, never trapped inside sticky chrome. */
+  --z-topbar: 30;
+  --z-menu-backdrop: 55;
+  --z-menu: 60;
+  --z-drawer: 70;
+  --z-modal: 80;
+  --z-toast: 54;
+  color-scheme: light;
 }
 
 .dark {
@@ -55,6 +68,10 @@
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
   --ring: rgba(76, 195, 138, 0.45);
+  --scrollbar-thumb: #3d5044;
+  --scrollbar-thumb-hover: #57755f;
+  --scrollbar-track: rgb(232 239 233 / 0.05);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -163,9 +180,15 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    height: 100%;
+    /* Paint the root too: after rotation Safari can expose area
+       outside the body box, which must never be a white box. */
+    background: var(--bg);
   }
   body {
     margin: 0;
+    height: 100%;
+    overscroll-behavior: none;
     font-family: var(--font-sans);
     font-size: 0.9375rem;
     line-height: 1.55;
@@ -196,6 +219,152 @@
   }
   ::selection {
     background: var(--accent-soft);
+  }
+  /* Premium scrollbars everywhere: thin, rounded, token-coloured,
+     no arrow buttons, a whisper of track so the affordance is never
+     hidden. Firefox via scrollbar-*, WebKit via pseudo-elements.
+     The thumb uses a transparent border + padding-box clip so it
+     floats inside its gutter instead of touching content. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+    min-height: 2.5rem;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    border-width: 2px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* Native controls speak the design system in both themes.
+     color-scheme (tokens above) themes the date picker, select
+     dropdown and other UA surfaces; accent-color themes the rest. */
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    accent-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check) {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 0.35rem;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--on-accent);
+    cursor: pointer;
+    vertical-align: -0.2em;
+    transition:
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      transform 0.12s ease;
+  }
+  input[type="checkbox"]:not(.checklist-check):hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check):checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.checklist-check):checked::after {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    background: currentColor;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  }
+  input[type="checkbox"]:not(.checklist-check):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  input[type="radio"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    cursor: pointer;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.55;
+    border-radius: 0.35rem;
+    padding: 0.15rem;
+    transition:
+      opacity 0.16s ease,
+      background-color 0.16s ease;
+  }
+  input[type="date"]:hover::-webkit-calendar-picker-indicator,
+  input[type="date"]:focus::-webkit-calendar-picker-indicator {
+    opacity: 1;
+    background: var(--accent-soft);
+  }
+  /* Colour swatch as a proper control, same 42px height and radius
+     as inputs/buttons instead of the chunky UA block. */
+  .color-input {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 2.625rem;
+    height: 2.625rem;
+    flex-shrink: 0;
+    padding: 0.3rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.65rem;
+    background: var(--surface);
+    cursor: pointer;
+    transition:
+      border-color 0.16s ease,
+      box-shadow 0.16s ease,
+      transform 0.12s ease;
+  }
+  .color-input:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .color-input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+  .color-input:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .color-input::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+  .color-input::-webkit-color-swatch {
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+  }
+  .color-input::-moz-color-swatch {
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+  }
+  textarea.input {
+    scrollbar-gutter: stable;
+    resize: vertical;
   }
 }
 
@@ -405,7 +574,7 @@
     padding: 0;
     max-width: min(34rem, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
+    overflow: hidden;
     width: 100%;
   }
   .dialog-shell-wide {
@@ -619,17 +788,16 @@
     background: var(--surface-muted);
     animation: shimmer 1.4s ease-in-out infinite;
   }
+  /* Scroll regions reserve their gutter so content never jumps when
+     a scrollbar appears, and keep breathing room from the thumb. */
   .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
-  }
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 8px;
-  }
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border-radius: 999px;
+    scrollbar-gutter: stable;
+    /* Only the vertical axis is contained. Containing both axes on a
+       column body swallowed horizontal touch swipes, so the board
+       could not be swiped sideways starting on a card; with X left
+       to chain, the gesture reaches .board-scroll while vertical
+       column scrolling still never leaks to the page. */
+    overscroll-behavior-y: contain;
   }
 
   /* Checklist (Phase 3c): animated checkbox, soft strike-through and
@@ -742,6 +910,21 @@
   }
   .board-scroll {
     scroll-snap-type: x proximity;
+    /* Snap stops respect the board gutter instead of hugging the
+       viewport edge. */
+    scroll-padding-inline: 1rem;
+    /* The board background is a drag handle: horizontal movement
+       is a pan, the wheel stays vertical (column under cursor). */
+    cursor: grab;
+    overscroll-behavior-x: contain;
+  }
+  .board-scroll[data-panning="true"] {
+    cursor: grabbing;
+    scroll-snap-type: none;
+    user-select: none;
+  }
+  .board-scroll article {
+    cursor: pointer;
   }
   .board-scroll > * {
     scroll-snap-align: start;
@@ -866,4 +1049,216 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/*
+ * Touch parity (pointer: coarse only; fine-pointer desktop is
+ * untouched). Targets grow to ~40-44px and text inputs reach 16px
+ * so iOS Safari never auto-zooms on focus. These rules are
+ * deliberately unlayered so they win over Tailwind size utilities
+ * like h-7/w-7 on icon buttons.
+ */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  /* Floating theme control on auth/invite: full 44px, never clipped
+     by the card (it is fixed, above it, with safe-area offsets). */
+  .auth-theme-btn {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .btn {
+    /* !important beats one-off !min-h-9/!py-1.5 utilities that
+       shrank touch targets below 40px (archive, automations). */
+    min-height: 2.75rem !important;
+    min-width: 2.75rem;
+  }
+  .input,
+  .select-control {
+    font-size: 1rem;
+  }
+  .input:not(textarea) {
+    height: 2.75rem;
+  }
+  .select-control {
+    height: 2.75rem;
+  }
+  /* Bare inputs (table cells, calendar, inline editors) get the
+     same 16px floor and a tappable height. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+  .table-view input,
+  .table-view select {
+    min-height: 2.5rem;
+  }
+  .table-view th button {
+    min-height: 2.5rem;
+    padding-inline: 0.25rem;
+  }
+  /* Menu rows, language pills and search chips. */
+  [role="menu"] button {
+    min-height: 2.75rem;
+  }
+  [role="menu"] [role="menuitemradio"] {
+    min-height: 2.5rem;
+    padding-inline: 0.9rem;
+  }
+  .lang-pill {
+    min-height: 2.5rem;
+    padding-inline: 0.9rem;
+  }
+  .search-chip,
+  button.label-chip {
+    min-height: 2.5rem;
+    padding-inline: 0.85rem;
+  }
+  [role="tab"] {
+    min-height: 2.5rem;
+  }
+  [role="listbox"] [role="option"] {
+    min-height: 2.75rem;
+  }
+  .board-pill {
+    min-height: 2.5rem;
+  }
+  .avatar-btn {
+    display: grid;
+    place-items: center;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .calendar-chip {
+    min-height: 2.5rem;
+  }
+  .calendar-chip-date {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .automation-switch::after {
+    content: "";
+    position: absolute;
+    inset: -0.55rem -0.3rem;
+  }
+  .timeline-track {
+    height: 2.75rem;
+  }
+  .timeline-bar {
+    top: 0.375rem;
+    height: 2rem;
+    min-width: 2.75rem;
+  }
+  .timeline-bar::after {
+    content: "";
+    position: absolute;
+    inset: -0.3rem 0;
+  }
+  /* Switches and checkboxes keep their look; the hit area grows. */
+  .switch::after {
+    content: "";
+    position: absolute;
+    inset: -0.55rem -0.3rem;
+  }
+  input[type="checkbox"] {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+  .checklist-check {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+/* Drawers and bottom sheets respect the home-indicator area. */
+.drawer-panel,
+.animate-drawer-in {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * Short landscape phones (e.g. 844x390): width breakpoints alone
+ * would show the tablet sidebar and full heading, leaving the
+ * board a sliver. Compact the chrome by height instead so the
+ * board stays usable; filters (inside the heading) still work.
+ */
+@media (max-height: 500px) and (orientation: landscape) {
+  .app-sidebar {
+    display: none;
+  }
+  /* Width breakpoints would show tablet/desktop chrome on a
+     landscape phone (844px wide, 390 tall): bring back the mobile
+     chrome instead, including the always-visible New board. */
+  .mobile-logo {
+    display: block !important;
+  }
+  .mobile-boards-nav {
+    display: flex !important;
+  }
+  .mobile-new-board {
+    display: inline-flex !important;
+  }
+  .desktop-breadcrumb,
+  .topbar-share,
+  .topbar-theme {
+    display: none !important;
+  }
+  .app-topbar {
+    padding-block: 0.375rem;
+    padding-inline: max(0.75rem, env(safe-area-inset-left))
+      max(0.75rem, env(safe-area-inset-right));
+  }
+  .board-heading,
+  .view-row,
+  .board-scroll {
+    padding-inline: max(1rem, env(safe-area-inset-left))
+      max(1rem, env(safe-area-inset-right));
+  }
+  .heading-stats {
+    display: none;
+  }
+  .board-heading {
+    padding-top: 0.5rem;
+  }
+  .heading-eyebrow,
+  .heading-subtitle,
+  .heading-stats,
+  .board-footer,
+  .onboarding-card {
+    display: none;
+  }
+  .board-title {
+    font-size: 1.125rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .view-row {
+    padding-top: 0.5rem;
+  }
+  .board-scroll {
+    padding-block: 0.5rem;
+  }
+}
+
+/*
+ * App shell height: measured --app-height (see viewport-height.tsx)
+ * with dvh fallback. Safari iOS recalculates dvh late across
+ * rotation and left a white strip; the measured value is exact in
+ * both orientations.
+ */
+.app-shell {
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
+}
+.dialog-shell {
+  max-height: calc(var(--app-height, 100dvh) - 1rem);
 }

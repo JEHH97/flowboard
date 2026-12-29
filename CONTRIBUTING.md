@@ -14,7 +14,11 @@ docker compose up --build   # web :3001, API :4000, demo seeded
 
 Sign in with **Try the live demo** (`demo@flowboard.dev` /
 `flowboard-demo-password`, local only), or register a fresh account —
-its first board starts from the Simple Kanban template.
+its first board starts from the Simple Kanban template. The local
+Compose stack is development-only (known credentials, demo seed,
+LAN-reachable web/API ports); the demo account's settings are
+read-only by design, so use a registered account to exercise
+settings, tokens, webhooks and exports.
 
 ## Before you push
 
@@ -43,6 +47,9 @@ itself without one; CI supplies Postgres and Redis.
   verified at startup).
 - **The demo seed is demo-account-only.** It must never seed into, or
   modify, other users' data, and reruns must preserve visitor content.
+  The demo account's settings stay read-only (`403` in the API, not
+  just disabled UI), and each reseed revokes its tokens, webhooks and
+  pending invitations.
 - **Nothing happens silently:** mutations that affect other people
   (automations, archive, membership) are recorded in the activity log
   and surfaced in the UI.
@@ -53,8 +60,14 @@ itself without one; CI supplies Postgres and Redis.
 
 ## Documentation
 
+- **Authorization lives in the API.** Every board route checks the
+  caller's role and scopes nested resources to the board in the path;
+  the UI only mirrors it. Security-relevant changes update
+  [SECURITY.md](SECURITY.md) in the same change.
+
 User-facing changes update the README feature list and
 [CHANGELOG.md](CHANGELOG.md) (`Unreleased`). Behaviour and design
 decisions belong in the product documentation under `docs/`
 (features, architecture, member management), written in the present
-tense and linked from [docs/README.md](docs/README.md).
+tense — the product as it is, with no history or phase log — and
+linked from [docs/README.md](docs/README.md).

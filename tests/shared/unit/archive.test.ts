@@ -6,7 +6,7 @@ import {
   archivedBoardSchema,
   boardEventSchema,
   type ActivityEntry,
-} from "@shared/schemas";
+} from "@shared/contracts/board";
 
 const entry = (overrides: Partial<ActivityEntry>): ActivityEntry => ({
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

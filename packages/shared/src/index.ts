@@ -1,4 +1,4 @@
-export * from "./schemas.js";
+export * from "./contracts/board.js";
 export * from "./domain/ordering.js";
 export * from "./domain/authorization.js";
 export * from "./domain/card-dates.js";
@@ -9,3 +9,6 @@ export * from "./domain/archive.js";
 export * from "./domain/automations.js";
 export * from "./domain/templates.js";
 export * from "./domain/members.js";
+export * from "./domain/markdown.js";
+export * from "./domain/collaboration.js";
+export * from "./domain/rich-cards.js";

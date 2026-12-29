@@ -3,12 +3,12 @@ import type { FastifyInstance } from "fastify";
 import { eq, inArray } from "drizzle-orm";
 import { BOARD_TEMPLATES, getBoardTemplate } from "@shared/domain/templates";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
-import { boards, memberships, workspaces } from "@api/db/schema";
+import { db } from "@api/platform/db/index";
+import { boards, memberships, workspaces } from "@api/platform/db/schema";
 import {
   BOARD_CREATE_RATE_LIMIT,
   applyBoardTemplate,
-} from "@api/services/boards";
+} from "@api/modules/boards/service";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -68,7 +68,7 @@ suite("board templates (phase 3e)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `templates-${crypto.randomUUID()}@flowboard.dev`,
+        email: `templates-${crypto.randomUUID()}@example.com`,
         password: "template-password-1",
         displayName,
       },
@@ -146,7 +146,7 @@ suite("board templates (phase 3e)", () => {
       expect(board.role).toBe("owner");
       expect(board.realtimeSeq).toBe(1);
       expect(board.columns.map((column) => column.name)).toEqual(
-        template.columns,
+        template.columns.map((c) => (typeof c === "string" ? c : c.name)),
       );
       expect(board.columns.map((column) => column.order)).toEqual(
         template.columns.map((_, index) => (index + 1) * 1024),
@@ -166,7 +166,9 @@ suite("board templates (phase 3e)", () => {
             [...(samples[index]?.labels ?? [])].sort(),
           );
           expect(card.assigneeId).toBeNull();
-          expect(card.dueDate).toBeNull();
+          if (samples[index]?.dueOffsetDays == null)
+            expect(card.dueDate).toBeNull();
+          else expect(card.dueDate).toBeTruthy();
         });
       }
 
@@ -224,7 +226,7 @@ suite("board templates (phase 3e)", () => {
     const { id } = response.json() as { id: string };
     const board = await getBoard(owner, id);
     expect(board.columns.map((column) => column.name)).toEqual(
-      template.columns,
+      template.columns.map((c) => (typeof c === "string" ? c : c.name)),
     );
     expect(board.columns.every((column) => column.cards.length === 0)).toBe(
       true,

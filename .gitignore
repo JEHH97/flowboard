@@ -9,3 +9,12 @@ test-results/
 !.env.example
 *.tsbuildinfo
 .DS_Store
+
+# Internal sampling artifacts (screenshots, audits) — never tracked
+.local-artifacts/
+
+# Local runtime/backup junk — never tracked
+*.log
+*.dump
+*.sql.gz
+uploads/

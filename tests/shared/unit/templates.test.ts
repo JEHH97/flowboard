@@ -13,16 +13,24 @@ import {
   createBoardSchema,
   updateBoardSchema,
   type ActivityEntry,
-} from "@shared/schemas";
+} from "@shared/contracts/board";
 
 describe("board template definitions (phase 3e)", () => {
-  it("ships the five approved templates in gallery order", () => {
+  it("ships the thirteen approved templates in gallery order", () => {
     expect(BOARD_TEMPLATES.map((template) => template.id)).toEqual([
       "software-sprint",
       "simple-kanban",
       "bug-triage",
       "product-launch",
       "personal",
+      "content-calendar",
+      "hiring-pipeline",
+      "employee-onboarding",
+      "support-tickets",
+      "sales-pipeline",
+      "event-planning",
+      "retrospective",
+      "roadmap-now-next-later",
     ]);
     expect(BOARD_TEMPLATES.map((template) => template.name)).toEqual([
       "Software sprint",
@@ -30,6 +38,14 @@ describe("board template definitions (phase 3e)", () => {
       "Bug triage",
       "Product launch",
       "Personal",
+      "Content calendar",
+      "Hiring pipeline",
+      "Employee onboarding",
+      "Support tickets",
+      "Simple sales pipeline",
+      "Event planning",
+      "Retrospective",
+      "Roadmap Now / Next / Later",
     ]);
   });
 
@@ -53,7 +69,9 @@ describe("board template definitions (phase 3e)", () => {
       const labelNames = template.labels.map((label) => label.name);
       expect(new Set(labelNames).size).toBe(labelNames.length);
       for (const card of template.sampleCards) {
-        expect(template.columns).toContain(card.column);
+        expect(
+          template.columns.map((c) => (typeof c === "string" ? c : c.name)),
+        ).toContain(card.column);
         for (const label of card.labels) expect(labelNames).toContain(label);
       }
     }
@@ -192,21 +210,25 @@ describe("template automations (phase 3f)", () => {
         trigger: { type: "checklist.completed" },
         conditions: { column: "In progress", label: null },
         action: { type: "move", column: "In review", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.completed" },
         conditions: { column: "QA", label: null },
         action: { type: "move", column: "Done", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.reopened" },
         conditions: { column: "In review", label: null },
         action: { type: "move", column: "In progress", position: "bottom" },
+        enabled: true,
       },
       {
         trigger: { type: "checklist.reopened" },
         conditions: { column: "Done", label: null },
         action: { type: "move", column: "QA", position: "bottom" },
+        enabled: true,
       },
     ]);
   });

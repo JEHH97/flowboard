@@ -5,6 +5,8 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+name: flowboard
+
 services:
   postgres:
     image: flowboard-postgres:17.12-alpine3.24
@@ -40,7 +42,7 @@ services:
       - flowboard
 
   api:
-    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v2.1.0}
+    image: ghcr.io/jehh97/flowboard-api:${FLOWBOARD_VERSION:-v3.0.0}
     restart: unless-stopped
     logging: *default-logging
     environment:
@@ -50,6 +52,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env}
       REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Set REFRESH_TOKEN_SECRET in deploy/.env}
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN in deploy/.env}
+      # Optional canonical public origin for links sent by email
+      # (invitations). Single https origin; empty falls back to the
+      # first WEB_ORIGIN entry.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in deploy/.env}
       RUN_SEED: ${RUN_SEED:-true}
       # Optional multi-instance realtime; empty keeps the supported
@@ -59,6 +65,29 @@ services:
       # Set true only behind a trusted reverse proxy (rate-limit IPs).
       TRUST_PROXY: ${TRUST_PROXY:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      UPLOAD_DIR: /data/uploads
+      ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-true}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-600}
+      ATTACHMENT_MAX_BYTES: ${ATTACHMENT_MAX_BYTES:-10485760}
+      ATTACHMENT_QUOTA_BYTES_PER_BOARD: ${ATTACHMENT_QUOTA_BYTES_PER_BOARD:-104857600}
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      WEBHOOKS_ENABLED: ${WEBHOOKS_ENABLED:-true}
+      # Optional outbound mail. smtp:// requires STARTTLS, smtps:// is
+      # implicit TLS; credentials are only sent over TLS. Empty = no
+      # email (invitation links are still returned to the inviter).
+      SMTP_URL: ${SMTP_URL:-}
+      # Explicit opt-in for an unencrypted local relay. Never combined
+      # with SMTP credentials (startup fails if it is).
+      SMTP_ALLOW_PLAINTEXT: ${SMTP_ALLOW_PLAINTEXT:-false}
+      # Optional PEM bundle with your own SMTP CA (private relay),
+      # trusted in addition to the system roots for STARTTLS and
+      # smtps. Mount the file into the container read-only and set
+      # this to its in-container path; invalid bundles fail startup.
+      SMTP_CA_FILE: ${SMTP_CA_FILE:-}
+      MAIL_FROM: ${MAIL_FROM:-Flowboard <no-reply@localhost>}
+      AUTH_EMAIL_MODE: ${AUTH_EMAIL_MODE:-auto}
+    volumes:
+      - flowboard-uploads:/data/uploads
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4000}:4000"
     read_only: true
@@ -116,13 +145,21 @@ services:
       - flowboard
 
   web:
-    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v2.1.0}
+    image: ghcr.io/jehh97/flowboard-web:${FLOWBOARD_VERSION:-v3.0.0}
     restart: unless-stopped
     logging: *default-logging
     environment:
       NODE_ENV: production
       API_ORIGIN: ${API_ORIGIN:-http://api:4000}
-      WS_PUBLIC_URL: ${WS_PUBLIC_URL:?Set WS_PUBLIC_URL in deploy/.env}
+      # Empty (default): same-origin realtime through the web tier.
+      # Set only when the API is deliberately on another public origin.
+      WS_PUBLIC_URL: ${WS_PUBLIC_URL:-}
+      # Same trusted-proxy switch as the API: set true only when a
+      # reverse proxy you control fronts the web tier, so the real
+      # client IP it appends is used for rate limiting.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Opt-in HSTS for HTTPS deployments (see DEPLOY-DOCKER.md).
+      FLOWBOARD_ENABLE_HSTS: ${FLOWBOARD_ENABLE_HSTS:-false}
       PORT: 3000
       HOSTNAME: 0.0.0.0
     ports:
@@ -156,11 +193,14 @@ services:
       - flowboard
       - host-access
 
+volumes:
+  flowboard-postgres:
+    name: flowboard-postgres
+  flowboard-uploads:
+    name: flowboard-uploads
+
 networks:
   flowboard:
     internal: true
   host-access:
     driver: bridge
-
-volumes:
-  flowboard-postgres:

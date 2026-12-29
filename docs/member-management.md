@@ -2,7 +2,13 @@
 
 The Share dialog is the board's member panel: who is on the board,
 who is invited, and what each person may do. Invite links are
-7-day, single-use and bound to the invited email.
+7-day, single-use and bound to the invited email. When the operator
+has configured SMTP outside demo mode, the invitation is emailed and
+accepting it requires that same address to be a verified Flowboard
+account — SMTP only delivers the link; accounts and passwords live
+in Flowboard. Without SMTP the owner still gets the link to share
+manually. Setup:
+[DEPLOY-DOCKER.md](../DEPLOY-DOCKER.md#email-verification-and-password-reset).
 
 - **Everyone** on the board sees the member list (avatar, name,
   email, role, live presence) from **Share** (owner) / **Members**
@@ -23,14 +29,15 @@ who is invited, and what each person may do. Invite links are
 - **The owner is protected.** Nobody can remove or demote the owner,
   and the owner cannot leave or remove themselves, so a board is
   never left ownerless. Attempts answer `409` with the reason.
-- **Ownership transfer is out of scope.** It is not a role
-  edit: a safe transfer needs an acceptance step (the new owner
-  should agree), a decision about the old owner's resulting role,
-  and a guard for the public demo (a visitor signed in as the demo
-  owner could transfer the showcase board to themselves, and the
-  reseed — which only restores canonical memberships — would leave
-  two owners). Until that design exists, `owner` is simply not an
-  assignable role; the API rejects it with `400`.
+  `owner` is not an assignable role either; the API rejects it with
+  `400`.
+- **Ownership transfer needs acceptance.** The owner offers
+  ownership to a current member; the offer expires in seven days,
+  either side can cancel it, and ownership changes only when the
+  recipient accepts, at which point the previous owner becomes an
+  editor. The demo account can neither offer nor receive ownership,
+  so a public-demo visitor cannot transfer the showcase board to
+  themselves.
 - **Pending invitations are owner-only data.** The panel payload
   returns an empty invitation list to editors/viewers, realtime
   `invitation.revoked` events carry no email, and the activity entry
@@ -97,12 +104,13 @@ invalid role. Schemas live in `packages/shared` (`membersPanelSchema`,
 ## Demo seed
 
 The seeded team (Maya, Diego, Sofia, Lucas, Ana as editors, Noah as
-viewer) shows in the panel like any real team. The demo account is
-the board owner, so **a public-demo visitor can remove or demote
-seeded teammates and revoke pending invitations** — that is inherent
-to a shared, writable demo account, and it is bounded: the reseed
-(every six hours, and on restart) restores canonical memberships and
-roles exactly, while members a visitor genuinely invited are never
-touched. The showcase therefore self-heals; between reseeds the
-panel may show a visitor's edits, exactly like visitor edits to
-cards. No demo-only special cases were added to the member code.
+viewer) shows in the panel like any real team, and the demo sandbox
+is the board owner. Because a sandbox is disposable, its settings
+are read-only: the panel and account settings render disabled for
+demo sessions, and the API answers 403 for role changes, removal,
+leaving, invitations, revocation and ownership transfer attempted as
+a demo session. Visitors work on the board content inside their own
+sandbox, never on who belongs to it. Signing out discards the
+sandbox; the canonical board and its memberships are never mutated
+by a session. Demo addresses are reserved: they cannot be
+registered or invited to another board.

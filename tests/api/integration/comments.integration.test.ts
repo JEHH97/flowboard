@@ -2,10 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { and, eq, inArray } from "drizzle-orm";
 import { buildApp } from "@api/app";
-import { db } from "@api/db/index";
-import { boardActivity, cardComments, commentMentions } from "@api/db/schema";
-import { DEMO_COMMENTS, seedDemoSprint } from "@api/demo-seed";
-import { COMMENT_RATE_LIMIT } from "@api/services/comments";
+import { db } from "@api/platform/db/index";
+import {
+  boardActivity,
+  cardComments,
+  commentMentions,
+} from "@api/platform/db/schema";
+import { DEMO_COMMENTS, seedDemoSprint } from "@api/modules/demo/seed";
+import { COMMENT_RATE_LIMIT } from "@api/modules/comments/service";
 
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -53,7 +57,7 @@ suite("card comments (phase 3b)", () => {
       method: "POST",
       url: "/auth/register",
       payload: {
-        email: `comments-${crypto.randomUUID()}@flowboard.dev`,
+        email: `comments-${crypto.randomUUID()}@example.com`,
         password: "comments-test-password",
         displayName,
       },
