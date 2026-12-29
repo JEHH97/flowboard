@@ -25,8 +25,8 @@ import {
   cookieSecure,
   issueTokens,
   setAuthCookies,
-  sha256,
 } from "./tokens.js";
+import { sha256 } from "../../platform/hash.js";
 
 /** Stricter limit for credential endpoints, keyed by IP + account. */
 const credentialRateLimit = {

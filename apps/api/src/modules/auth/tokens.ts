@@ -1,11 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { isLocalNetworkHost, type ApiConfig } from "../../platform/config.js";
 import { db, type Executor } from "../../platform/db/index.js";
+import { sha256 } from "../../platform/hash.js";
 import { refreshSessions } from "../../platform/db/schema.js";
-
-export const sha256 = (value: string) =>
-  createHash("sha256").update(value).digest("hex");
 
 export interface AuthTokens {
   access: string;

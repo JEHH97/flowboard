@@ -28,7 +28,7 @@ import {
   userId,
   verifyAccessSession,
 } from "../../platform/http/helpers.js";
-import { sha256 } from "../auth/tokens.js";
+import { sha256 } from "../../platform/hash.js";
 import {
   publishMutationWithActivity,
   recordActivity,
