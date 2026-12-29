@@ -27,20 +27,37 @@ import {
   setAuthCookies,
 } from "./tokens.js";
 import { sha256 } from "../../platform/hash.js";
+import { DEMO_EMAIL } from "../../platform/demo-account.js";
 
-/** Stricter limit for credential endpoints, keyed by IP + account. */
-const credentialRateLimit = {
-  config: {
-    rateLimit: {
-      max: 10,
-      timeWindow: "5 minutes",
-      keyGenerator: (request: FastifyRequest) => {
-        const email = (request.body as { email?: unknown } | null)?.email;
-        return `${request.ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
+/**
+ * Stricter limit for credential endpoints, keyed by IP + account.
+ * The public demo account is the exception in demo mode: its
+ * password is published by design, every visitor shares the same
+ * account (and often an IP), and the strict limit would lock the
+ * demo itself out after a handful of entries. Real accounts keep
+ * the strict limit even in demo mode.
+ */
+function credentialRateLimit(config: ApiConfig) {
+  return {
+    config: {
+      rateLimit: {
+        max: (request: FastifyRequest) => {
+          const email = (request.body as { email?: unknown } | null)?.email;
+          return config.demoMode &&
+            typeof email === "string" &&
+            email.toLowerCase() === DEMO_EMAIL
+            ? 100
+            : 10;
+        },
+        timeWindow: "5 minutes",
+        keyGenerator: (request: FastifyRequest) => {
+          const email = (request.body as { email?: unknown } | null)?.email;
+          return `${request.ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
+        },
       },
     },
-  },
-};
+  };
+}
 
 function isUniqueViolation(error: unknown): boolean {
   const candidate = error as { code?: string; cause?: { code?: string } };
@@ -48,95 +65,103 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
-  app.post("/auth/register", credentialRateLimit, async (request, reply) => {
-    const parsed = parseBody(
-      credentialsSchema.extend({
-        displayName: z.string().trim().min(1).max(100).optional(),
-      }),
-      request.body,
-      "Invalid registration details",
-    );
-    const email = parsed.email.toLowerCase();
-    const displayName = (
-      parsed.displayName ??
-      email.split("@")[0] ??
-      "Member"
-    ).slice(0, 100);
-    const passwordHash = await argon2.hash(parsed.password);
+  app.post(
+    "/auth/register",
+    credentialRateLimit(config),
+    async (request, reply) => {
+      const parsed = parseBody(
+        credentialsSchema.extend({
+          displayName: z.string().trim().min(1).max(100).optional(),
+        }),
+        request.body,
+        "Invalid registration details",
+      );
+      const email = parsed.email.toLowerCase();
+      const displayName = (
+        parsed.displayName ??
+        email.split("@")[0] ??
+        "Member"
+      ).slice(0, 100);
+      const passwordHash = await argon2.hash(parsed.password);
 
-    let created;
-    try {
-      created = await db.transaction(async (tx) => {
-        const [user] = await tx
-          .insert(users)
-          .values({ email, passwordHash, displayName })
-          .returning();
-        if (!user) throw new Error("Could not create account");
-        const [workspace] = await tx
-          .insert(workspaces)
-          .values({ name: `${displayName}'s workspace`, ownerId: user.id })
-          .returning();
-        if (!workspace) throw new Error("Could not create workspace");
-        const [board] = await tx
-          .insert(boards)
-          .values({ workspaceId: workspace.id, name: "My first board" })
-          .returning();
-        if (!board) throw new Error("Could not create board");
-        await tx
-          .insert(memberships)
-          .values({ userId: user.id, boardId: board.id, role: "owner" });
-        // Phase 3e decision: a new account's first board starts as
-        // Simple Kanban with its sample cards instead of an empty
-        // board, so the first screen already shows how Flowboard
-        // flows (columns, labels, cards to drag and open). The name
-        // stays "My first board"; renaming or archiving the samples
-        // takes seconds, and blank boards remain one choice away in
-        // the New board gallery. Seeded in this same transaction, so
-        // registration never leaves a half-made first board.
-        const template = getBoardTemplate("simple-kanban");
-        if (!template) throw new Error("Simple Kanban template missing");
-        await applyBoardTemplate(tx, board.id, template, true, user.id);
-        await recordBoardCreated(tx, {
-          boardId: board.id,
-          actorId: user.id,
-          name: board.name,
-          template,
-          includeSampleCards: true,
+      let created;
+      try {
+        created = await db.transaction(async (tx) => {
+          const [user] = await tx
+            .insert(users)
+            .values({ email, passwordHash, displayName })
+            .returning();
+          if (!user) throw new Error("Could not create account");
+          const [workspace] = await tx
+            .insert(workspaces)
+            .values({ name: `${displayName}'s workspace`, ownerId: user.id })
+            .returning();
+          if (!workspace) throw new Error("Could not create workspace");
+          const [board] = await tx
+            .insert(boards)
+            .values({ workspaceId: workspace.id, name: "My first board" })
+            .returning();
+          if (!board) throw new Error("Could not create board");
+          await tx
+            .insert(memberships)
+            .values({ userId: user.id, boardId: board.id, role: "owner" });
+          // Phase 3e decision: a new account's first board starts as
+          // Simple Kanban with its sample cards instead of an empty
+          // board, so the first screen already shows how Flowboard
+          // flows (columns, labels, cards to drag and open). The name
+          // stays "My first board"; renaming or archiving the samples
+          // takes seconds, and blank boards remain one choice away in
+          // the New board gallery. Seeded in this same transaction, so
+          // registration never leaves a half-made first board.
+          const template = getBoardTemplate("simple-kanban");
+          if (!template) throw new Error("Simple Kanban template missing");
+          await applyBoardTemplate(tx, board.id, template, true, user.id);
+          await recordBoardCreated(tx, {
+            boardId: board.id,
+            actorId: user.id,
+            name: board.name,
+            template,
+            includeSampleCards: true,
+          });
+          const tokens = createAuthTokens(app, config, user.id);
+          await insertRefreshSession(tx, user.id, tokens);
+          return { user, tokens };
         });
-        const tokens = createAuthTokens(app, config, user.id);
-        await insertRefreshSession(tx, user.id, tokens);
-        return { user, tokens };
+      } catch (error) {
+        if (isUniqueViolation(error))
+          throw conflict("Email is already registered");
+        throw error;
+      }
+
+      setAuthCookies(reply, config, created.tokens);
+      return reply.code(201).send({
+        id: created.user.id,
+        email: created.user.email,
+        displayName: created.user.displayName,
       });
-    } catch (error) {
-      if (isUniqueViolation(error))
-        throw conflict("Email is already registered");
-      throw error;
-    }
+    },
+  );
 
-    setAuthCookies(reply, config, created.tokens);
-    return reply.code(201).send({
-      id: created.user.id,
-      email: created.user.email,
-      displayName: created.user.displayName,
-    });
-  });
-
-  app.post("/auth/login", credentialRateLimit, async (request, reply) => {
-    const parsed = parseBody(
-      credentialsSchema,
-      request.body,
-      "Invalid credentials",
-    );
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, parsed.email.toLowerCase()))
-      .limit(1);
-    if (!user || !(await argon2.verify(user.passwordHash, parsed.password)))
-      throw unauthorized("Email or password is incorrect");
-    await issueTokens(app, reply, config, user.id);
-    return { id: user.id, email: user.email, displayName: user.displayName };
-  });
+  app.post(
+    "/auth/login",
+    credentialRateLimit(config),
+    async (request, reply) => {
+      const parsed = parseBody(
+        credentialsSchema,
+        request.body,
+        "Invalid credentials",
+      );
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, parsed.email.toLowerCase()))
+        .limit(1);
+      if (!user || !(await argon2.verify(user.passwordHash, parsed.password)))
+        throw unauthorized("Email or password is incorrect");
+      await issueTokens(app, reply, config, user.id);
+      return { id: user.id, email: user.email, displayName: user.displayName };
+    },
+  );
 
   app.get("/auth/me", async (request, reply) => {
     try {

@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { updatePreferencesSchema, type MyTask } from "@flowboard/shared";
+import { DEMO_EMAIL } from "../../platform/demo-account.js";
 import { db } from "../../platform/db/index.js";
 import {
   boardLabels,
@@ -53,8 +54,6 @@ import {
   allocateBoardSeq,
   type RealtimeHub,
 } from "../../platform/realtime/hub.js";
-
-const DEMO_EMAIL = "demo@flowboard.dev";
 
 async function myTasks(user: string): Promise<MyTask[]> {
   const memberBoards = await db

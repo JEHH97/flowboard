@@ -1,4 +1,6 @@
-export const DEMO_EMAIL = "demo@flowboard.dev";
+import { DEMO_EMAIL } from "../../../platform/demo-account.js";
+
+export { DEMO_EMAIL };
 export const DEMO_BOARD_NAME = "Sprint 24 · Plataforma";
 export const DEMO_WORKSPACE_NAME = "Platform Team";
 export const LEGACY_DEMO_BOARD_NAME = "Product Launch";
