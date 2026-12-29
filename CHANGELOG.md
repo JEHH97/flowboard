@@ -5,7 +5,7 @@ All notable changes to Flowboard are recorded here. The format follows
 follow [Semantic Versioning](https://semver.org/). The release
 procedure lives in [docs/RELEASE.md](docs/RELEASE.md).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-29
 
 ### Added
 

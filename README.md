@@ -3,7 +3,7 @@
 [![CI](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/ci.yml)
 [![Docker build](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml/badge.svg)](https://github.com/JEHH97/flowboard/actions/workflows/docker-build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](CHANGELOG.md)
 
 Flowboard is a real-time collaborative Kanban app for small teams: boards,
 columns and cards that update live for everyone looking at them, with
