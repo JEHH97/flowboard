@@ -133,6 +133,9 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(page.getByText("Due tomorrow").first()).toBeVisible();
 
   // Label, assignee and overdue filters find real seeded work.
+  // Proposal A: the filter bar lives behind Board menu > View > Filters.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
   await page.getByLabel("Filter by label").selectOption("Bug");
   await expect(
     page.getByText("Fix drag preview jitter on Safari"),
@@ -161,6 +164,10 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
     page.getByText("Ship design tokens and dark-mode theme swap"),
   ).toBeHidden();
   await page.getByRole("button", { name: /Clear/ }).click();
+
+  // Close the filter bar so docs captures show the clean Proposal A chrome.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
 
   // Docs captures of the pristine seeded sprint, before this test adds its
   // own column/card: light, dark, mobile and a rich seeded card dialog.
@@ -233,6 +240,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(second.getByText(cardTitle)).toBeVisible({ timeout: 15000 });
 
   // Search filter narrows the board, clearing restores it.
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Filters" }).click();
   await page.getByLabel("Search cards").fill("Redis");
   await expect(
     page.getByText("Spike: evaluate Redis pub/sub for multi-instance realtime"),
@@ -361,7 +370,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(
     second.getByRole("button", { name: "Open card: Keyboard probe" }),
   ).toHaveCount(0, { timeout: 15000 });
-  await second.getByRole("button", { name: "Open archived items" }).click();
+  await second.getByRole("button", { name: "Board menu" }).click();
+  await second.getByRole("menuitem", { name: "Open archived items" }).click();
   const trash = second.getByRole("dialog", {
     name: `Archived items on ${DEMO_BOARD}`,
   });
@@ -396,7 +406,8 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   await expect(second.getByRole("heading", { name: columnName })).toBeHidden({
     timeout: 15000,
   });
-  await second.getByRole("button", { name: "Open archived items" }).click();
+  await second.getByRole("button", { name: "Board menu" }).click();
+  await second.getByRole("menuitem", { name: "Open archived items" }).click();
   await expect(trash).toBeVisible();
   await trash.getByLabel("Search archived items").fill(columnName);
   await trash
@@ -449,7 +460,11 @@ test("demo, ghost column, composer, sync, filters, archive undo, themes", async 
   });
 
   // Real sign-out returns to the auth screen; demo re-enters explicitly.
-  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page
+    .getByRole("button", { name: /^Account:/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(
     page.getByRole("button", { name: /Try the live demo/ }),
   ).toBeVisible({ timeout: 15000 });
@@ -474,7 +489,8 @@ test("activity panel updates live across contexts and filters per card", async (
   });
 
   // Seeded sprint history is visible in the panel.
-  await page.getByRole("button", { name: "Open board activity" }).click();
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitem", { name: "Open board activity" }).click();
   const panel = page.getByRole("dialog", {
     name: `Activity on ${DEMO_BOARD}`,
   });
@@ -1001,7 +1017,8 @@ test("automations: create a rule in the panel, checklist completion moves live w
   }
 
   // The canonical Sprint 24 rules are listed as sentences.
-  await page.getByRole("button", { name: "Open automations" }).click();
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("menuitem", { name: "Open automations" }).click();
   const panel = page.getByRole("dialog", {
     name: `Automations on ${DEMO_BOARD}`,
   });
@@ -1284,4 +1301,27 @@ test("member management: live downgrade, removal exit, invite revoke", async ({
   await ownerPage.keyboard.press("Escape");
   await ownerContext.close();
   await editorContext.close();
+});
+
+test("opening a card does not move the board scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await enterDemo(page);
+  await page.evaluate(() => window.scrollTo({ top: 400, behavior: "instant" }));
+  await page.waitForTimeout(300);
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(0);
+  // JS click: a real user click does not scroll the card into view first.
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[aria-label^="Open card:"]')?.click(),
+  );
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  // Scroll still works after closing.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

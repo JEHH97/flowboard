@@ -13,6 +13,20 @@ import {
 export type Locale = "en" | "es";
 
 const ES: Record<string, string> = {
+  Account: "Cuenta",
+  "Account settings": "Configuración de la cuenta",
+  "Change password": "Cambiar contraseña",
+  "Current password": "Contraseña actual",
+  "New password": "Contraseña nueva",
+  "Profile updated": "Perfil actualizado",
+  "Password changed. Other sessions were signed out.":
+    "Contraseña cambiada. Las demás sesiones se cerraron.",
+  "Board menu": "Menú del tablero",
+  View: "Ver",
+  Collaborate: "Colaborar",
+  Automate: "Automatizar",
+  Data: "Datos",
+  Filters: "Filtros",
   "Your boards": "Tus tableros",
   Boards: "Tableros",
   "New board": "Nuevo tablero",

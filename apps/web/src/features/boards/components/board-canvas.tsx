@@ -10,7 +10,9 @@ import { LayoutDashboard, Plus } from "lucide-react";
 import { request } from "../../../shared/lib/board-api";
 import { CardFace } from "../../cards";
 import { BoardColumn } from "../../columns";
+import { useState } from "react";
 import { BoardHeading, Sidebar, TopBar } from "./chrome";
+import { BoardMenu } from "./board-menu";
 import { EMPTY_FILTERS } from "../state/use-board-session";
 import { GhostColumn } from "../../columns";
 import { CalendarView } from "../../views";
@@ -18,7 +20,7 @@ import { TableView } from "../../views";
 import { TimelineView, SwimlanesView } from "../../views";
 import { OnboardingCard } from "../../notifications";
 import { useI18n } from "../../../shared/lib/i18n";
-import type { Card } from "../../../shared/lib/board-types";
+import type { Card, User } from "../../../shared/lib/board-types";
 import type { BoardViewProps } from "./board-view-props";
 
 /**
@@ -61,20 +63,20 @@ export default function BoardCanvas({
     setArchiveColumnTarget,
     setArchivedOpen,
     leavingCardIds,
-    boardMenuOpen,
-    setBoardMenuOpen,
     setActivityOpen,
     setAutomationsOpen,
     automations,
     setCollaborationOpen,
     setCollaborationTab,
     unreadNotifications,
-    setPaletteOpen,
     setTemplatesOpen,
     viewMode,
     setViewMode,
     setSearchOpen,
     setAnalyticsOpen,
+    setSettingsOpen,
+    setPortabilityOpen,
+    setUser,
     onboarding,
     setOnboarding,
     boardRef,
@@ -108,9 +110,35 @@ export default function BoardCanvas({
     month: "long",
     day: "numeric",
   }).toUpperCase();
-  const activeViewers = viewers.length
-    ? viewers
-    : [{ userId: user.id, displayName: user.displayName }];
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // Presence carries the name from socket join; override our own entry
+  // so a profile rename reflects immediately without reconnecting.
+  const activeViewers = (
+    viewers.length
+      ? viewers
+      : [{ userId: user.id, displayName: user.displayName }]
+  ).map((viewer) =>
+    viewer.userId === user.id
+      ? { ...viewer, displayName: user.displayName }
+      : viewer,
+  );
+
+  const userMenu = {
+    onOpenMyTasks: () => {
+      setCollaborationTab("my-tasks");
+      setCollaborationOpen(true);
+    },
+    onOpenSettings: () => setSettingsOpen(true),
+    onUserChange: (updated: User) => {
+      setUser(updated);
+      if (board) void loadBoard(board.id);
+    },
+    onLogout: () => void logout(),
+    locale,
+    onLocaleChange: setLocale,
+    dark,
+    onToggleTheme: toggleTheme,
+  };
 
   return (
     <main className="flex min-h-screen bg-bg text-ink">
@@ -120,36 +148,30 @@ export default function BoardCanvas({
         user={user}
         onSelectBoard={selectBoard}
         onNewBoard={() => setBoardDialog("create")}
-        onLogout={() => void logout()}
+        onOpenMyTasks={userMenu.onOpenMyTasks}
+        userMenu={userMenu}
       />
       <section className="flex min-w-0 flex-1 flex-col">
         <TopBar
           boards={boards}
           board={board}
+          user={user}
           connected={connected}
           activeViewers={activeViewers}
           dark={dark}
           onSelectBoard={selectBoard}
           onNewBoard={() => setBoardDialog("create")}
           onInvite={() => setInviteOpen(true)}
-          onOpenActivity={() => setActivityOpen(true)}
-          onOpenArchived={() => setArchivedOpen(true)}
-          onOpenAutomations={() => setAutomationsOpen(true)}
           onOpenNotifications={() => {
             setCollaborationTab("notifications");
             setCollaborationOpen(true);
           }}
-          onOpenMyTasks={() => {
-            setCollaborationTab("my-tasks");
-            setCollaborationOpen(true);
-          }}
-          onOpenPalette={() => setPaletteOpen(true)}
-          onOpenTemplates={() => setTemplatesOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
           unreadNotifications={unreadNotifications}
           locale={locale}
           onLocaleChange={setLocale}
           onToggleTheme={toggleTheme}
-          onLogout={() => void logout()}
+          userMenu={userMenu}
         />
         {!board ? (
           <div className="grid flex-1 place-items-center px-4 py-16">
@@ -184,11 +206,9 @@ export default function BoardCanvas({
               filtersActive={filtersActive}
               labels={labels}
               members={members}
-              boardMenuOpen={boardMenuOpen}
+              filtersOpen={filtersOpen}
               onFiltersChange={setFilters}
               onClearFilters={() => setFilters(EMPTY_FILTERS)}
-              onBoardMenuOpenChange={setBoardMenuOpen}
-              onBoardDialog={setBoardDialog}
             />
             <OnboardingCard
               steps={onboarding.steps}
@@ -209,46 +229,66 @@ export default function BoardCanvas({
                 }).catch(() => undefined);
               }}
             />
-            <div
-              className="flex gap-2 px-4 pt-4 sm:px-6"
-              role="tablist"
-              aria-label={t("Board view")}
-            >
-              {(
-                ["board", "calendar", "table", "timeline", "swimlanes"] as const
-              ).map((mode) => (
-                <button
-                  key={mode}
-                  role="tab"
-                  aria-selected={viewMode === mode}
-                  className={`btn ${viewMode === mode ? "btn-primary" : "btn-soft"}`}
-                  onClick={() => setViewMode(mode)}
-                >
-                  {t(
-                    mode === "board"
-                      ? "Board"
-                      : mode === "calendar"
-                        ? "Calendar"
-                        : mode === "table"
-                          ? "Table"
-                          : mode === "timeline"
-                            ? "Timeline"
-                            : "Swimlanes",
-                  )}
-                </button>
-              ))}
-              <button
-                className="btn btn-soft ml-auto"
-                onClick={() => setAnalyticsOpen(true)}
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
+              <div
+                className="scrollbar-thin flex max-w-full gap-1 overflow-x-auto rounded-full bg-muted-surface p-1 ring-1 ring-line"
+                role="tablist"
+                aria-label={t("Board view")}
               >
-                {t("Analytics")}
-              </button>
-              <button
-                className="btn btn-soft"
-                onClick={() => setSearchOpen(true)}
-              >
-                {t("Search all boards")}
-              </button>
+                {(
+                  [
+                    "board",
+                    "calendar",
+                    "table",
+                    "timeline",
+                    "swimlanes",
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode}
+                    role="tab"
+                    aria-selected={viewMode === mode}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${
+                      viewMode === mode
+                        ? "bg-surface text-ink shadow-sm ring-1 ring-line"
+                        : "text-muted hover:text-ink"
+                    }`}
+                    onClick={() => setViewMode(mode)}
+                  >
+                    {t(
+                      mode === "board"
+                        ? "Board"
+                        : mode === "calendar"
+                          ? "Calendar"
+                          : mode === "table"
+                            ? "Table"
+                            : mode === "timeline"
+                              ? "Timeline"
+                              : "Swimlanes",
+                    )}
+                  </button>
+                ))}
+              </div>
+              <BoardMenu
+                board={board}
+                filtersOpen={filtersOpen || filtersActive}
+                onToggleFilters={() => setFiltersOpen((value) => !value)}
+                onOpenAnalytics={() => setAnalyticsOpen(true)}
+                onOpenSearch={() => setSearchOpen(true)}
+                onOpenMembers={() => setInviteOpen(true)}
+                onOpenActivity={() => setActivityOpen(true)}
+                onOpenMyTasks={() => {
+                  setCollaborationTab("my-tasks");
+                  setCollaborationOpen(true);
+                }}
+                onOpenAutomations={() => setAutomationsOpen(true)}
+                onOpenTemplates={() => setTemplatesOpen(true)}
+                onOpenArchived={() => setArchivedOpen(true)}
+                onOpenPortability={() => setPortabilityOpen(true)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onRenameBoard={() => setBoardDialog("rename")}
+                onDeleteBoard={() => setBoardDialog("delete")}
+              />
             </div>
             {viewMode === "calendar" ? (
               <CalendarView
