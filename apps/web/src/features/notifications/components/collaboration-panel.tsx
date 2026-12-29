@@ -323,7 +323,9 @@ export function CommandPalette({
     if (open) {
       setQuery("");
       setActive(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      requestAnimationFrame(() =>
+        inputRef.current?.focus({ preventScroll: true }),
+      );
     }
   }, [open]);
   if (!open) return null;

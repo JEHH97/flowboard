@@ -131,14 +131,25 @@ export default function CardDetailsDialog({
   >("idle");
   const { t } = useI18n();
 
+  const scrollBeforeOpen = useRef(0);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      // Opening the detail must never move the board: remember the
+      // page scroll, focus without scrolling, and restore if the
+      // browser still jumps (native dialog focus behaviour).
+      scrollBeforeOpen.current = window.scrollY;
       dialog.showModal();
-      titleRef.current?.focus();
+      titleRef.current?.focus({ preventScroll: true });
+      if (window.scrollY !== scrollBeforeOpen.current)
+        window.scrollTo({ top: scrollBeforeOpen.current, behavior: "instant" });
     }
-    if (!open && dialog.open) dialog.close();
+    if (!open && dialog.open) {
+      dialog.close();
+      if (window.scrollY !== scrollBeforeOpen.current)
+        window.scrollTo({ top: scrollBeforeOpen.current, behavior: "instant" });
+    }
   }, [open]);
 
   const cardId = card?.id;
@@ -266,10 +277,10 @@ export default function CardDetailsDialog({
     if (!first || !last) return;
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
-      last.focus();
+      last.focus({ preventScroll: true });
     } else if (!event.shiftKey && document.activeElement === last) {
       event.preventDefault();
-      first.focus();
+      first.focus({ preventScroll: true });
     }
   }
 
@@ -327,7 +338,6 @@ export default function CardDetailsDialog({
             <input
               className="input"
               ref={titleRef}
-              autoFocus
               aria-label={t("Card title")}
               value={title}
               onChange={(event) => {

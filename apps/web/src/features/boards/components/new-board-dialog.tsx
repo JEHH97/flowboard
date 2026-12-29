@@ -145,7 +145,8 @@ export default function NewBoardDialog({
       setName(suggested);
       suggestionRef.current = suggested;
     }
-    if (focus) optionRefs.current[options.indexOf(next)]?.focus();
+    if (focus)
+      optionRefs.current[options.indexOf(next)]?.focus({ preventScroll: true });
   };
 
   const onGalleryKeyDown = (event: React.KeyboardEvent) => {

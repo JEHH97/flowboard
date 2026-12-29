@@ -134,7 +134,7 @@ export default function ArchivedPanel({
     setQuery("");
     setDeleteTarget(null);
     void fetchArchived();
-    searchRef.current?.focus();
+    searchRef.current?.focus({ preventScroll: true });
   }, [open, fetchArchived]);
 
   // A teammate archived/restored/deleted something: refresh in place

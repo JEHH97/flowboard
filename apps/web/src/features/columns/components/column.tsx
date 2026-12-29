@@ -256,7 +256,7 @@ export default function BoardColumn({
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       setMenuOpen(false);
-                      menuButtonRef.current?.focus();
+                      menuButtonRef.current?.focus({ preventScroll: true });
                     }
                   }}
                 >

@@ -38,19 +38,19 @@ export function useFocusTrap(
       const active = document.activeElement;
       if (event.shiftKey && (active === first || !container.contains(active))) {
         event.preventDefault();
-        last.focus();
+        last.focus({ preventScroll: true });
       } else if (
         !event.shiftKey &&
         (active === last || !container.contains(active))
       ) {
         event.preventDefault();
-        first.focus();
+        first.focus({ preventScroll: true });
       }
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      previouslyFocused?.focus();
+      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [containerRef, open]);
 }

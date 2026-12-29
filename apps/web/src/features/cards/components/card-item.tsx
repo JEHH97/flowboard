@@ -351,7 +351,7 @@ export default function CardItem({
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 setMenu(null);
-                menuButtonRef.current?.focus();
+                menuButtonRef.current?.focus({ preventScroll: true });
               }
             }}
           >
