@@ -364,3 +364,162 @@ test("PWA shell is served: manifest, service worker and icons", async ({
   expect(meta.themeColors).toContain("#101613");
   expect(meta.appleIcon).toContain("apple-touch-icon");
 });
+
+test("realtime connects same-origin from a non-localhost host", async ({
+  page,
+}) => {
+  // A phone loads the page by LAN IP:3001 while the API port may be
+  // firewalled. The socket must therefore stay on the page origin.
+  // 127.0.0.1 stands in for that non-localhost host here.
+  const socketUrls: string[] = [];
+  page.on("websocket", (socket) => socketUrls.push(socket.url()));
+  await page.goto("http://127.0.0.1:3001/");
+  await page.getByRole("button", { name: /Try the live demo/ }).tap();
+  await expect(page.getByRole("heading", { name: DEMO_BOARD })).toBeVisible({
+    timeout: 30000,
+  });
+  await expect(page.locator(".live-status.online")).toBeVisible({
+    timeout: 30000,
+  });
+  expect(
+    socketUrls.some(
+      (url) =>
+        url.startsWith("ws://127.0.0.1:3001/boards/") && url.includes("/live"),
+    ),
+  ).toBe(true);
+  expect(socketUrls.some((url) => url.includes(":4000"))).toBe(false);
+});
+
+test("New board is visible in the mobile topbar and creates a board", async ({
+  page,
+}) => {
+  const stamp = Date.now();
+  const name = `Mobile board ${stamp}`;
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Create account" }).tap();
+  await page.getByLabel("Your name").fill("Mobile Tester");
+  await page.getByLabel("Email").fill(`e2e-mobile-${stamp}@flowboard.dev`);
+  await page.getByLabel("Password").fill("mobile-e2e-password");
+  await page.getByRole("button", { name: /Create my workspace/ }).tap();
+  await expect(
+    page.getByRole("heading", { name: "My first board" }),
+  ).toBeVisible({ timeout: 30000 });
+
+  const newBoard = page
+    .locator("header")
+    .getByRole("button", { name: "New board" });
+  await expect(newBoard).toBeVisible();
+  await expect(newBoard).toHaveText(/New/);
+  const box = await newBoard.boundingBox();
+  if (!box) throw new Error("New board button missing");
+  expect(box.height).toBeGreaterThanOrEqual(40);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+
+  try {
+    await newBoard.tap();
+    const dialog = page.getByRole("dialog", { name: "Create a board" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Board name").fill(name);
+    await dialog.getByRole("button", { name: "Create board" }).tap();
+    await expect(page.getByRole("heading", { name })).toBeVisible({
+      timeout: 30000,
+    });
+  } finally {
+    const cookies = await page.context().cookies("http://localhost:3001");
+    const cookie = cookies
+      .map((entry) => `${entry.name}=${entry.value}`)
+      .join("; ");
+    const boards = (await (
+      await page.request.get("http://localhost:3001/api/boards", {
+        headers: { cookie },
+      })
+    ).json()) as Array<{ id: string }>;
+    for (const board of boards)
+      await page.request.delete(
+        `http://localhost:3001/api/boards/${board.id}`,
+        { headers: { cookie } },
+      );
+  }
+});
+
+test("rotation portrait-landscape-portrait leaves no white box", async ({
+  page,
+}) => {
+  await enterDemo(page);
+  await page.locator(".avatar-btn").tap();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu).toBeVisible();
+
+  // Landscape phone: mobile chrome returns (no tablet sidebar),
+  // New board stays visible and the board keeps real height.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(600);
+  const landscape = await page.evaluate(() => {
+    const shell = document.querySelector(".app-shell");
+    const board = document.querySelector(".board-scroll");
+    const menuEl = document.querySelector('[role="menu"]');
+    const menuRect = menuEl?.getBoundingClientRect();
+    return {
+      shellHeight: shell?.getBoundingClientRect().height ?? 0,
+      innerHeight: window.innerHeight,
+      boardHeight: board?.getBoundingClientRect().height ?? 0,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      sidebarVisible: Boolean(
+        document.querySelector(".app-sidebar")?.getClientRects().length,
+      ),
+      menuInside: menuRect
+        ? menuRect.left >= 0 &&
+          menuRect.top >= 0 &&
+          menuRect.right <= window.innerWidth + 1 &&
+          menuRect.bottom <= window.innerHeight + 1
+        : false,
+    };
+  });
+  expect(
+    Math.abs(landscape.shellHeight - landscape.innerHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(landscape.boardHeight).toBeGreaterThan(100);
+  expect(landscape.overflowX).toBeLessThanOrEqual(0);
+  expect(landscape.sidebarVisible).toBe(false);
+  expect(landscape.menuInside).toBe(true);
+  await expect(
+    page.locator("header").getByRole("button", { name: "New board" }),
+  ).toBeVisible();
+
+  // Back to portrait with the menu still open: shell refills the
+  // viewport exactly and the root paints the theme background.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(600);
+  const portrait = await page.evaluate(() => {
+    const shell = document.querySelector(".app-shell");
+    const rect = shell?.getBoundingClientRect();
+    const menuEl = document.querySelector('[role="menu"]');
+    const menuRect = menuEl?.getBoundingClientRect();
+    return {
+      shellHeight: rect?.height ?? 0,
+      shellBottom: rect?.bottom ?? 0,
+      innerHeight: window.innerHeight,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      rootBackground: getComputedStyle(document.documentElement)
+        .backgroundColor,
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      menuInside: menuRect
+        ? menuRect.left >= 0 &&
+          menuRect.right <= window.innerWidth + 1 &&
+          menuRect.bottom <= window.innerHeight + 1
+        : false,
+    };
+  });
+  expect(
+    Math.abs(portrait.shellHeight - portrait.innerHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(portrait.shellBottom - portrait.innerHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(portrait.overflowX).toBeLessThanOrEqual(0);
+  expect(portrait.rootBackground).toBe(portrait.bodyBackground);
+  expect(portrait.rootBackground).not.toBe("rgb(255, 255, 255)");
+  expect(portrait.menuInside).toBe(true);
+  await page.keyboard.press("Escape");
+});

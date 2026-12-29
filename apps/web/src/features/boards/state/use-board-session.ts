@@ -70,6 +70,9 @@ export function useBoardSession() {
   const [labels, setLabels] = useState<BoardLabel[]>([]);
   const [viewers, setViewers] = useState<Viewer[]>([]);
   const [connected, setConnected] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<
+    "connecting" | "live" | "reconnecting"
+  >("connecting");
   const [dark, setDark] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -284,6 +287,8 @@ export function useBoardSession() {
     setViewers,
     connected,
     setConnected,
+    liveStatus,
+    setLiveStatus,
     dark,
     setDark,
     toasts,

@@ -3,6 +3,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/sora";
 import "./styles.css";
 import PwaRegister from "./pwa-register";
+import ViewportHeight from "./viewport-height";
 
 export const metadata: Metadata = {
   title: "Flowboard — clear work, together",
@@ -48,6 +49,7 @@ export default function RootLayout({
       </head>
       <body>
         <PwaRegister />
+        <ViewportHeight />
         {children}
       </body>
     </html>

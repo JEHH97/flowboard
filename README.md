@@ -98,8 +98,8 @@ Repository: [github.com/JEHH97/flowboard](https://github.com/JEHH97/flowboard)
 
 Prerequisites: Docker Compose. The root `docker-compose.yml` is a
 **local development stack only**: known credentials, the demo seed,
-and web/API ports reachable from your LAN for phone testing, while
-PostgreSQL and Redis bind to loopback only. Never deploy it to the
+and only the web port reachable from your LAN for phone testing,
+while the API, PostgreSQL and Redis bind to loopback only. Never deploy it to the
 internet; production uses [DEPLOY-DOCKER.md](DEPLOY-DOCKER.md). One
 command starts PostgreSQL, applies migrations, seeds the demo
 workspace and starts web + API:
@@ -132,9 +132,10 @@ on. The security model is documented in [SECURITY.md](SECURITY.md).
 ### From your phone (LAN / Tailscale)
 
 The local stack accepts browser origins on private, loopback and
-Tailscale (`100.64.0.0/10`) addresses on the web port, and the browser
-derives the realtime endpoint from the host it loaded
-(`ws://<same-host>:4000`), so no per-IP configuration is needed:
+Tailscale (`100.64.0.0/10`) addresses on the web port, and realtime
+connects same-origin on that very port (the web tier proxies the
+socket upgrade to the API), so the phone only ever needs port 3001
+and no per-IP configuration:
 
 - **Tailscale:** open `http://<tailscale-ip>:3001` (for example
   `http://100.x.y.z:3001`) from any device on the tailnet.
@@ -147,10 +148,10 @@ derives the realtime endpoint from the host it loaded
 If the page does not load from the phone, Windows Firewall is almost
 certainly dropping the inbound connection (Docker/WSL only forwards
 localhost by default). In an **administrator** PowerShell, allow the
-two ports on the **Private** profile only:
+web port on the **Private** profile only:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Flowboard local (3001,4000)" -Direction Inbound -Protocol TCP -LocalPort 3001,4000 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "Flowboard local (3001)" -Direction Inbound -Protocol TCP -LocalPort 3001 -Action Allow -Profile Private
 ```
 
 Also make sure the network is classified Private
@@ -162,7 +163,7 @@ then `wsl --shutdown`), which shares the Windows interfaces with WSL —
 heavier change, and the firewall rule is still required.
 
 This local mode is for your own network only: never port-forward
-3001/4000 from the router, and never set `ALLOW_LOCAL_ORIGINS=true`
+3001 from the router, and never set `ALLOW_LOCAL_ORIGINS=true`
 on an internet deployment, where `WEB_ORIGIN` must stay the exact
 public origin.
 

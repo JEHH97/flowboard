@@ -180,9 +180,15 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    height: 100%;
+    /* Paint the root too: after rotation Safari can expose area
+       outside the body box, which must never be a white box. */
+    background: var(--bg);
   }
   body {
     margin: 0;
+    height: 100%;
+    overscroll-behavior: none;
     font-family: var(--font-sans);
     font-size: 0.9375rem;
     line-height: 1.55;
@@ -1158,8 +1164,36 @@
   .app-sidebar {
     display: none;
   }
+  /* Width breakpoints would show tablet/desktop chrome on a
+     landscape phone (844px wide, 390 tall): bring back the mobile
+     chrome instead, including the always-visible New board. */
+  .mobile-logo {
+    display: block !important;
+  }
+  .mobile-boards-nav {
+    display: flex !important;
+  }
+  .mobile-new-board {
+    display: inline-flex !important;
+  }
+  .desktop-breadcrumb,
+  .topbar-share,
+  .topbar-theme {
+    display: none !important;
+  }
   .app-topbar {
     padding-block: 0.375rem;
+    padding-inline: max(0.75rem, env(safe-area-inset-left))
+      max(0.75rem, env(safe-area-inset-right));
+  }
+  .board-heading,
+  .view-row,
+  .board-scroll {
+    padding-inline: max(1rem, env(safe-area-inset-left))
+      max(1rem, env(safe-area-inset-right));
+  }
+  .heading-stats {
+    display: none;
   }
   .board-heading {
     padding-top: 0.5rem;
@@ -1184,4 +1218,18 @@
   .board-scroll {
     padding-block: 0.5rem;
   }
+}
+
+/*
+ * App shell height: measured --app-height (see viewport-height.tsx)
+ * with dvh fallback. Safari iOS recalculates dvh late across
+ * rotation and left a white strip; the measured value is exact in
+ * both orientations.
+ */
+.app-shell {
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
+}
+.dialog-shell {
+  max-height: calc(var(--app-height, 100dvh) - 1rem);
 }

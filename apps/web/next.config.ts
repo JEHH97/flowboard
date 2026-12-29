@@ -8,10 +8,10 @@ import type { NextConfig } from "next";
  *   the pre-paint theme script in the root layout; 'unsafe-eval' is
  *   development-only (React Refresh), never in production builds.
  * - style-src 'unsafe-inline' covers Next/Tailwind inline styles.
- * - connect-src allows ws:/wss: on any host because a local stack
- *   derives the realtime endpoint from the page host (LAN/Tailscale
- *   address, port 4000); HTTP API traffic itself is same-origin via
- *   the /api proxy.
+ * - connect-src allows ws:/wss: on any host for the optional
+ *   WS_PUBLIC_URL override and the `next dev` direct fallback;
+ *   normally realtime is same-origin through the web tier, like
+ *   HTTP API traffic via the /api proxy.
  * - img/font/media allow data:/blob: for avatars, icons and
  *   attachment previews; object-src and frame-ancestors are 'none'
  *   so the app can never be framed or load plugins.

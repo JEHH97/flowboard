@@ -64,7 +64,7 @@ export function useAnchoredMenu(
 ): CSSProperties {
   const compute = useCallback((): CSSProperties => {
     const rect = anchorRef.current?.getBoundingClientRect();
-    if (!rect || window.innerWidth < 640) {
+    if (!rect || rect.width === 0 || window.innerWidth < 640) {
       // Bottom sheet: clear the home indicator and never grow past
       // the dynamic viewport; long menus scroll internally.
       return {
@@ -125,9 +125,13 @@ export function useAnchoredMenu(
     const update = () => setStyle(compute());
     update();
     window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    window.visualViewport?.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {
       window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+      window.visualViewport?.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
   }, [compute, open]);

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getApiProxyUrl,
   getWebSocketBaseUrl,
+  isLiveSocketPath,
   resolveWebSocketBaseUrl,
+  resolveWebSocketFallbackBaseUrl,
   proxyApiRequest,
 } from "@web/shared/lib/runtime-config";
 
@@ -15,15 +17,18 @@ describe("runtime deployment configuration", () => {
     expect(getWebSocketBaseUrl({})).toBeNull();
   });
 
-  it("derives the realtime host from the page on LAN/Tailscale", () => {
+  it("connects realtime same-origin so a LAN phone needs one port", () => {
+    // Example LAN/Tailscale addresses only. The socket must stay on
+    // the page origin (:3001): the API port may be firewalled or
+    // unforwarded on the host, which left phones stuck Connecting.
     expect(resolveWebSocketBaseUrl(null, "http://192.168.1.50:3001/")).toBe(
-      "http://192.168.1.50:4000",
+      "http://192.168.1.50:3001",
     );
     expect(resolveWebSocketBaseUrl(null, "http://100.64.1.2:3001/")).toBe(
-      "http://100.64.1.2:4000",
+      "http://100.64.1.2:3001",
     );
     expect(resolveWebSocketBaseUrl(null, "http://localhost:3001/")).toBe(
-      "http://localhost:4000",
+      "http://localhost:3001",
     );
     expect(
       resolveWebSocketBaseUrl(null, "https://flowboard.example.com/"),
@@ -34,6 +39,28 @@ describe("runtime deployment configuration", () => {
         "http://192.168.1.50:3001/",
       ),
     ).toBe("https://api.example.com");
+  });
+
+  it("keeps a direct fallback for next dev on local hosts only", () => {
+    expect(
+      resolveWebSocketFallbackBaseUrl(null, "http://192.168.1.50:3001/"),
+    ).toBe("http://192.168.1.50:4000");
+    expect(
+      resolveWebSocketFallbackBaseUrl(null, "https://flowboard.example.com/"),
+    ).toBeNull();
+    expect(
+      resolveWebSocketFallbackBaseUrl(
+        "https://api.example.com",
+        "http://192.168.1.50:3001/",
+      ),
+    ).toBeNull();
+  });
+
+  it("only proxies live socket paths as upgrades", () => {
+    expect(isLiveSocketPath("/boards/abc-123/live")).toBe(true);
+    expect(isLiveSocketPath("/boards/abc-123/live/extra")).toBe(false);
+    expect(isLiveSocketPath("/api/boards")).toBe(false);
+    expect(isLiveSocketPath("/boards//live")).toBe(false);
   });
 
   it("proxies the same API path and query to the runtime API origin", () => {

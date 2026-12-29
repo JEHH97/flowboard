@@ -13,11 +13,12 @@ const hopByHopHeaders = [
 ];
 
 /**
- * Operator override for the realtime endpoint, or null to derive it
- * from the page host in the browser. Deriving is what makes a local
- * stack work from any LAN/Tailscale address: the API always sits on
- * the same host as the page, port 4000, instead of a baked-in
- * localhost that only resolves on the hosting machine.
+ * Operator override for the realtime endpoint, or null to connect
+ * same-origin in the browser. Same-origin is what makes a local
+ * stack work from a phone on the LAN: the page is reachable on
+ * :3001 while the API port may not be forwarded or firewalled, so
+ * the web tier proxies the socket upgrade to the API (server.mjs).
+ * A baked-in localhost would resolve to the phone itself.
  */
 export function getWebSocketBaseUrl(
   environment: RuntimeEnvironment = process.env,
@@ -46,19 +47,38 @@ function isLocalNetworkHost(hostname: string): boolean {
 
 /**
  * Realtime base URL for this page: the operator override when set,
- * else same host as the page — port 4000 on local-network hosts
- * (where web :3001 and API :4000 are sibling published ports), and
- * the page origin itself on public hosts (reverse-proxied deploys).
+ * else the page origin itself. The web tier proxies
+ * /boards/:id/live upgrades to the API, so a phone that can load
+ * the page can always reach realtime on the very same host:port —
+ * no second published port, no firewall hole for the API.
  */
 export function resolveWebSocketBaseUrl(
   override: string | null | undefined,
   pageUrl: string,
 ): string {
   if (override) return override.replace(/\/$/, "");
+  return new URL(pageUrl).origin;
+}
+
+/**
+ * Direct-to-API fallback for `next dev`, where no custom server
+ * proxies upgrades: same host, port 4000, local-network hosts
+ * only. Production/Docker never needs it (same-origin works), and
+ * it is only tried after the same-origin socket fails to open.
+ */
+export function resolveWebSocketFallbackBaseUrl(
+  override: string | null | undefined,
+  pageUrl: string,
+): string | null {
+  if (override) return null;
   const page = new URL(pageUrl);
-  if (isLocalNetworkHost(page.hostname))
-    return `${page.protocol}//${page.hostname}:4000`;
-  return page.origin;
+  if (!isLocalNetworkHost(page.hostname) || page.port === "4000") return null;
+  return `${page.protocol}//${page.hostname}:4000`;
+}
+
+/** Paths the web tier may proxy as realtime upgrades. */
+export function isLiveSocketPath(pathname: string): boolean {
+  return /^\/boards\/[^/]+\/live$/.test(pathname);
 }
 
 export function getApiProxyUrl(requestUrl: string, apiOrigin: string) {

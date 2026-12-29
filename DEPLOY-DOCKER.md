@@ -153,13 +153,15 @@ location / {
 }
 ```
 
-For a local HTTP-only test, leave `WS_PUBLIC_URL` empty: the browser
-derives `ws://<page-host>:4000`, and with `ALLOW_LOCAL_ORIGINS=true`
-(the bundled local compose sets it) LAN/Tailscale origins on the web
-port are accepted, so a phone can open `http://<lan-or-tailscale-ip>:3001`.
-Never set `ALLOW_LOCAL_ORIGINS` on an internet deployment. In
-production behind TLS, use `https://` in `WS_PUBLIC_URL` (the runtime client
-will connect using `wss://`).
+Leave `WS_PUBLIC_URL` empty in the normal deployment: the browser
+opens the realtime socket same-origin and the web tier proxies the
+upgrade to `API_ORIGIN`, so no second public host or port is needed
+and a phone on the LAN only needs the web port
+(`http://<lan-or-tailscale-ip>:3001`, with `ALLOW_LOCAL_ORIGINS=true`
+in the bundled local compose; never set that on an internet
+deployment). Set `WS_PUBLIC_URL` only when the API is deliberately
+published on its own public host; behind TLS use `https://` there
+(the runtime client will connect using `wss://`).
 
 ## Optional Redis and scaling the API
 
@@ -267,6 +269,7 @@ available with `docker compose ... logs -f web api` and rotate automatically
 
 The root `docker-compose.yml` is not this stack: it is the local
 development stack with known credentials, the demo seed and
-LAN-reachable web/API ports (PostgreSQL and Redis on loopback only).
+only the web port LAN-reachable (API, PostgreSQL and Redis on
+loopback only; realtime is proxied same-origin by the web tier).
 Never expose it to the internet, and never set
 `ALLOW_LOCAL_ORIGINS=true` on an internet deployment.

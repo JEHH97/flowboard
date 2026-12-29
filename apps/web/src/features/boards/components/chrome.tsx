@@ -105,6 +105,7 @@ export function TopBar({
   board,
   user,
   connected,
+  liveStatus,
   activeViewers,
   dark,
   onSelectBoard,
@@ -120,6 +121,7 @@ export function TopBar({
   board: Board | null;
   user: User;
   connected: boolean;
+  liveStatus: "connecting" | "live" | "reconnecting";
   activeViewers: Viewer[];
   dark: boolean;
   onSelectBoard: (id: string) => void;
@@ -134,11 +136,11 @@ export function TopBar({
   const { t } = useI18n();
   return (
     <header className="app-topbar sticky top-0 z-[var(--z-topbar)] flex shrink-0 items-center gap-1.5 border-b border-line bg-surface/85 px-3 py-2 backdrop-blur sm:gap-3 sm:px-6 sm:py-3">
-      <span className="md:hidden">
+      <span className="mobile-logo md:hidden">
         <LogoMark size={32} />
       </span>
       <nav
-        className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto md:hidden"
+        className="mobile-boards-nav scrollbar-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto md:hidden"
         aria-label={t("Boards")}
       >
         {boards.map((item) => (
@@ -146,7 +148,7 @@ export function TopBar({
             key={item.id}
             type="button"
             onClick={() => void onSelectBoard(item.id)}
-            className={`board-pill max-w-44 shrink-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+            className={`board-pill max-w-28 shrink-0 truncate sm:max-w-44 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
               board?.id === item.id
                 ? "bg-accent-soft text-accent-strong"
                 : "text-muted hover:bg-hover"
@@ -155,16 +157,19 @@ export function TopBar({
             {item.name}
           </button>
         ))}
-        <button
-          type="button"
-          className="icon-btn shrink-0"
-          aria-label={t("New board")}
-          onClick={onNewBoard}
-        >
-          <Plus size={16} />
-        </button>
       </nav>
-      <div className="hidden min-w-0 flex-1 items-center gap-2 text-sm text-muted md:flex">
+      {/* Always visible, never at the end of the scrolling pill
+          list: creating a board must be one obvious tap away. */}
+      <button
+        type="button"
+        className="mobile-new-board inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2.5 text-xs font-bold text-accent-strong ring-1 ring-accent/30 transition hover:bg-hover md:hidden"
+        aria-label={t("New board")}
+        onClick={onNewBoard}
+      >
+        <Plus size={15} aria-hidden="true" />
+        {t("New")}
+      </button>
+      <div className="desktop-breadcrumb hidden min-w-0 flex-1 items-center gap-2 text-sm text-muted md:flex">
         <span>{t("Boards")}</span>
         <span aria-hidden="true">/</span>
         <strong className="truncate text-ink">
@@ -183,13 +188,24 @@ export function TopBar({
             : "bg-muted-surface text-muted ring-line"
         }`}
         role="status"
+        title={
+          liveStatus === "reconnecting"
+            ? t(
+                "Live updates are reconnecting. Your board still works; changes sync when the connection returns.",
+              )
+            : undefined
+        }
       >
         <span
           className={`h-2 w-2 rounded-full ${connected ? "animate-pulse bg-accent" : "bg-muted"}`}
           aria-hidden="true"
         />
         <span className="hidden sm:inline">
-          {connected ? t("Live") : t("Connecting")}
+          {liveStatus === "live"
+            ? t("Live")
+            : liveStatus === "reconnecting"
+              ? t("Reconnecting")
+              : t("Connecting")}
         </span>
       </span>
       <div
@@ -236,7 +252,7 @@ export function TopBar({
       {board && (
         <button
           type="button"
-          className={`btn shrink-0 !px-3.5 max-sm:hidden ${
+          className={`topbar-share btn shrink-0 !px-3.5 max-sm:hidden ${
             board.role === "owner" ? "btn-primary" : "btn-soft"
           }`}
           aria-label={
@@ -254,7 +270,7 @@ export function TopBar({
       )}
       <button
         type="button"
-        className="icon-btn shrink-0 max-sm:hidden"
+        className="topbar-theme icon-btn shrink-0 max-sm:hidden"
         aria-label={t("Toggle color theme")}
         onClick={onToggleTheme}
       >

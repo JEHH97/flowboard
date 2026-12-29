@@ -46,6 +46,7 @@ export default function BoardCanvas({
     labels,
     viewers,
     connected,
+    liveStatus,
     dark,
     filters,
     setFilters,
@@ -147,7 +148,7 @@ export default function BoardCanvas({
   };
 
   return (
-    <main className="flex h-dvh overflow-hidden bg-bg text-ink">
+    <main className="app-shell flex overflow-hidden bg-bg text-ink">
       <Sidebar
         boards={boards}
         board={board}
@@ -163,6 +164,7 @@ export default function BoardCanvas({
           board={board}
           user={user}
           connected={connected}
+          liveStatus={liveStatus}
           activeViewers={activeViewers}
           dark={dark}
           onSelectBoard={selectBoard}

@@ -1,5 +1,5 @@
 /* global self, caches, URL, fetch */
-const CACHE = "flowboard-shell-v2";
+const CACHE = "flowboard-shell-v3";
 const SHELL = [
   "/",
   "/manifest.webmanifest",

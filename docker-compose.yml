@@ -1,10 +1,11 @@
 name: flowboard
 
-# Local development stack only: known credentials, demo seed and
-# LAN-reachable web/api ports. Database and Redis bind to loopback
-# (below) so they are never exposed to the LAN; web/api stay
-# reachable for phone testing on the local network. Do not deploy
-# this file to the internet as-is (see DEPLOY-DOCKER.md).
+# Local development stack only: known credentials and demo seed.
+# Only the web port is LAN-reachable (phone testing); the API,
+# database and Redis bind to loopback. Realtime reaches the phone
+# same-origin through the web tier, so the API port never needs a
+# firewall hole. Do not deploy this file to the internet as-is
+# (see DEPLOY-DOCKER.md).
 
 services:
   db:
@@ -48,7 +49,9 @@ services:
     volumes:
       - flowboard-uploads:/data/uploads
     ports:
-      - "4000:4000"
+      # Loopback only: browsers reach the API through the web
+      # tier (/api proxy + same-origin socket), never directly.
+      - "127.0.0.1:4000:4000"
     healthcheck:
       test:
         [
@@ -98,7 +101,7 @@ services:
       REDIS_URL: redis://redis:6379
       REDIS_REQUIRED: "true"
     ports:
-      - "4001:4000"
+      - "127.0.0.1:4001:4000"
     healthcheck:
       test:
         [
@@ -120,8 +123,9 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       API_ORIGIN: http://api:4000
-      # No WS_PUBLIC_URL: the browser derives ws://<page-host>:4000,
-      # so LAN/Tailscale hosts work without a baked-in localhost.
+      # No WS_PUBLIC_URL: the browser opens the socket same-origin
+      # on :3001 and the web tier proxies the upgrade to the API,
+      # so LAN/Tailscale hosts work with a single reachable port.
     ports:
       - "3001:3000"
     depends_on:

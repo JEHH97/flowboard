@@ -17,6 +17,9 @@ COPY --from=build --chown=1000:1000 /app/apps/web/.next/static ./apps/web/.next/
 # not bundle public/, so copy it explicitly or /manifest.webmanifest
 # and /sw.js 404 in the image while working in dev.
 COPY --from=build --chown=1000:1000 /app/apps/web/public ./apps/web/public
+# Custom production server: Next plus same-origin realtime
+# upgrade proxy (server.mjs), so phones only need the web port.
+COPY --from=build --chown=1000:1000 /app/apps/web/server.mjs ./apps/web/server.mjs
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 LABEL org.opencontainers.image.source="https://github.com/JEHH97/flowboard" \
@@ -27,4 +30,4 @@ USER 1000:1000
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/runtime-config').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "apps/web/server.mjs"]

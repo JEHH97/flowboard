@@ -7,7 +7,10 @@ import {
   type SequencedBoardEvent,
 } from "@flowboard/shared";
 import { request } from "../../../shared/lib/board-api";
-import { resolveWebSocketBaseUrl } from "../../../shared/lib/runtime-config";
+import {
+  resolveWebSocketBaseUrl,
+  resolveWebSocketFallbackBaseUrl,
+} from "../../../shared/lib/runtime-config";
 import { decideSeq } from "../../../shared/lib/realtime-events";
 import type { BoardSession } from "../state/use-board-session";
 
@@ -40,6 +43,7 @@ export function useBoardSocket(
     board,
     setViewers,
     setConnected,
+    setLiveStatus,
     setLiveNotification,
     setUnreadNotifications,
     boardRef,
@@ -71,6 +75,15 @@ export function useBoardSocket(
     let attempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+    const scheduleReconnect = () => {
+      if (cancelled) return;
+      setConnected(false);
+      setLiveStatus("reconnecting");
+      const delay = Math.min(1000 * 2 ** attempt, 15000);
+      attempt += 1;
+      reconnectTimer = setTimeout(connect, delay);
+    };
+
     const connect = () => {
       void fetch("/api/runtime-config", { cache: "no-store" })
         .then(async (response) => {
@@ -86,122 +99,148 @@ export function useBoardSocket(
         )
         .then(({ ticket, webSocketUrl }) => {
           if (cancelled) return;
-          const socketUrl = new URL(
-            `/boards/${boardId}/live?ticket=${encodeURIComponent(ticket)}`,
+          // Same-origin first: the web tier proxies the upgrade, so
+          // a phone that loaded the page over the LAN can always
+          // reach realtime. The direct :4000 fallback only exists
+          // for `next dev` (no custom server). The ticket is
+          // single-use but only consumed once it reaches the API,
+          // so a failed upgrade attempt may reuse it.
+          const bases = [
             resolveWebSocketBaseUrl(webSocketUrl, window.location.href),
+            resolveWebSocketFallbackBaseUrl(webSocketUrl, window.location.href),
+          ].filter(
+            (base, index, all): base is string =>
+              Boolean(base) && all.indexOf(base) === index,
           );
-          if (socketUrl.protocol === "https:") socketUrl.protocol = "wss:";
-          else if (socketUrl.protocol === "http:") socketUrl.protocol = "ws:";
-          const connection = new WebSocket(socketUrl);
-          socket = connection;
-          connection.onopen = () => {
-            attempt = 0;
-            setConnected(true);
-            // No blind reload on reconnect: sync.hello carries the
-            // board sequence and only a mismatch triggers a resync.
-          };
-          connection.onclose = () => {
+          const tryBase = (index: number) => {
             if (cancelled) return;
-            setConnected(false);
-            setViewers([]);
-            const delay = Math.min(1000 * 2 ** attempt, 15000);
-            attempt += 1;
-            reconnectTimer = setTimeout(connect, delay);
-          };
-          connection.onmessage = (event) => {
-            let raw: unknown;
-            try {
-              raw = JSON.parse(event.data);
-            } catch {
+            if (index >= bases.length) {
+              scheduleReconnect();
               return;
             }
-            const rawRecord = raw as {
-              type?: string;
-              notification?: NotificationRecord;
+            const socketUrl = new URL(
+              `/boards/${boardId}/live?ticket=${encodeURIComponent(ticket)}`,
+              bases[index],
+            );
+            if (socketUrl.protocol === "https:") socketUrl.protocol = "wss:";
+            else if (socketUrl.protocol === "http:") socketUrl.protocol = "ws:";
+            const connection = new WebSocket(socketUrl);
+            socket = connection;
+            let opened = false;
+            // A firewalled port can hang the handshake forever
+            // (the iPhone "Connecting" bug): bound every attempt.
+            const openTimer = setTimeout(() => {
+              if (!opened) connection.close();
+            }, 7000);
+            connection.onopen = () => {
+              opened = true;
+              clearTimeout(openTimer);
+              attempt = 0;
+              setConnected(true);
+              setLiveStatus("live");
+              // No blind reload on reconnect: sync.hello carries
+              // the board sequence and only a mismatch resyncs.
             };
-            if (
-              rawRecord.type === "notification.created" &&
-              rawRecord.notification
-            ) {
-              setLiveNotification(rawRecord.notification);
-              if (!rawRecord.notification.readAt)
-                setUnreadNotifications((count) => count + 1);
-              pushToast(rawRecord.notification.title);
-              return;
-            }
-            const parsed = boardEventSchema.safeParse(raw);
-            if (!parsed.success) return;
-            const message = parsed.data;
-            if (message.boardId !== boardId) return;
-            // Stale socket for a board we already left: its hello
-            // must not resync (or exit) the board now on screen.
-            if (boardRef.current?.id !== boardId) return;
-            if (message.type === "presence.snapshot") {
-              setViewers(message.users);
-              return;
-            }
-            if (message.type === "sync.hello") {
-              const lastSeq =
-                lastSeqRef.current?.boardId === boardId
-                  ? lastSeqRef.current.seq
-                  : null;
-              if (lastSeq !== null && message.seq === lastSeq) return;
-              // Missed events while disconnected. With a snapshot
-              // anchor on this same board and a hello seq ahead of
-              // it, replay the bounded log as an optimisation
-              // (snapshot fallback on any gap/error). No anchor, a
-              // hello seq behind us, an active drag, or a snapshot
-              // resync already in flight keep the snapshot path.
-              if (
-                lastSeq !== null &&
-                message.seq > lastSeq &&
-                boardRef.current?.id === boardId &&
-                !draggingRef.current
-              ) {
-                const active = replayRef.current;
-                if (active?.boardId === boardId) {
-                  // Single-flight: extend the running replay.
-                  active.targetSeq = Math.max(active.targetSeq, message.seq);
-                } else if (!resyncingRef.current) {
-                  void replayMissedEvents(boardId, lastSeq, message.seq);
-                } else {
-                  scheduleReload(boardId);
-                }
-              } else if (!draggingRef.current) {
-                resyncingRef.current = true;
-                scheduleReload(boardId);
-              } else {
-                reloadQueuedFor.current = boardId;
+            connection.onclose = () => {
+              clearTimeout(openTimer);
+              if (cancelled) return;
+              if (!opened) {
+                tryBase(index + 1);
+                return;
               }
-              return;
-            }
-            // Terminal events exit immediately, even mid-drag or
-            // mid-resync, and even across a sequence gap; only a
-            // duplicate is ignored. Same dispatch as replay/drain.
-            if (
-              message.type === "board.deleted" ||
-              ((message.type === "member.removed" ||
-                message.type === "member.left") &&
-                message.userId === userRef.current?.id)
-            ) {
-              const lastSeq =
-                lastSeqRef.current?.boardId === boardId
-                  ? lastSeqRef.current.seq
-                  : null;
-              if (decideSeq(lastSeq, message.seq) === "duplicate") return;
-              dispatchSequenced(message);
-              return;
-            }
-            applySequencedEvent(message);
+              setViewers([]);
+              scheduleReconnect();
+            };
+            connection.onmessage = (event) => {
+              let raw: unknown;
+              try {
+                raw = JSON.parse(event.data);
+              } catch {
+                return;
+              }
+              const rawRecord = raw as {
+                type?: string;
+                notification?: NotificationRecord;
+              };
+              if (
+                rawRecord.type === "notification.created" &&
+                rawRecord.notification
+              ) {
+                setLiveNotification(rawRecord.notification);
+                if (!rawRecord.notification.readAt)
+                  setUnreadNotifications((count) => count + 1);
+                pushToast(rawRecord.notification.title);
+                return;
+              }
+              const parsed = boardEventSchema.safeParse(raw);
+              if (!parsed.success) return;
+              const message = parsed.data;
+              if (message.boardId !== boardId) return;
+              // Stale socket for a board we already left: its hello
+              // must not resync (or exit) the board now on screen.
+              if (boardRef.current?.id !== boardId) return;
+              if (message.type === "presence.snapshot") {
+                setViewers(message.users);
+                return;
+              }
+              if (message.type === "sync.hello") {
+                const lastSeq =
+                  lastSeqRef.current?.boardId === boardId
+                    ? lastSeqRef.current.seq
+                    : null;
+                if (lastSeq !== null && message.seq === lastSeq) return;
+                // Missed events while disconnected. With a snapshot
+                // anchor on this same board and a hello seq ahead of
+                // it, replay the bounded log as an optimisation
+                // (snapshot fallback on any gap/error). No anchor, a
+                // hello seq behind us, an active drag, or a snapshot
+                // resync already in flight keep the snapshot path.
+                if (
+                  lastSeq !== null &&
+                  message.seq > lastSeq &&
+                  boardRef.current?.id === boardId &&
+                  !draggingRef.current
+                ) {
+                  const active = replayRef.current;
+                  if (active?.boardId === boardId) {
+                    // Single-flight: extend the running replay.
+                    active.targetSeq = Math.max(active.targetSeq, message.seq);
+                  } else if (!resyncingRef.current) {
+                    void replayMissedEvents(boardId, lastSeq, message.seq);
+                  } else {
+                    scheduleReload(boardId);
+                  }
+                } else if (!draggingRef.current) {
+                  resyncingRef.current = true;
+                  scheduleReload(boardId);
+                } else {
+                  reloadQueuedFor.current = boardId;
+                }
+                return;
+              }
+              // Terminal events exit immediately, even mid-drag or
+              // mid-resync, and even across a sequence gap; only a
+              // duplicate is ignored. Same dispatch as replay/drain.
+              if (
+                message.type === "board.deleted" ||
+                ((message.type === "member.removed" ||
+                  message.type === "member.left") &&
+                  message.userId === userRef.current?.id)
+              ) {
+                const lastSeq =
+                  lastSeqRef.current?.boardId === boardId
+                    ? lastSeqRef.current.seq
+                    : null;
+                if (decideSeq(lastSeq, message.seq) === "duplicate") return;
+                dispatchSequenced(message);
+                return;
+              }
+              applySequencedEvent(message);
+            };
           };
+          tryBase(0);
         })
-        .catch(() => {
-          if (cancelled) return;
-          setConnected(false);
-          const delay = Math.min(1000 * 2 ** attempt, 15000);
-          attempt += 1;
-          reconnectTimer = setTimeout(connect, delay);
-        });
+        .catch(scheduleReconnect);
     };
     connect();
     return () => {
