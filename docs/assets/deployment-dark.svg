@@ -1,67 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="Deployment. Pinned GHCR images, one Compose project, HTTPS in front">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-label="Deployment. Pinned GHCR images, one Compose project, HTTPS in front">
 <defs><filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="rgba(0,0,0,0.35)"/></filter><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#7fae94"/></marker></defs>
-<rect width="1200" height="680" rx="36" fill="#101613"/>
-<path d="M-60,120 C180,20 420,60 620,10 C860,-50 1120,30 1260,120 L1260,-60 L-60,-60 Z" fill="#1d3328" opacity="0.75"/>
-<path d="M-60,640 C240,560 480,660 760,600 C980,555 1140,610 1260,560 L1260,740 L-60,740 Z" fill="#1a221d" opacity="0.9"/>
-<circle cx="1085" cy="96" r="52" fill="#1d3328"/><circle cx="96" cy="590" r="34" fill="#1d3328"/>
-<g transform="translate(56,44)"><rect width="46" height="46" rx="14" fill="#6fd3a3"/><rect x="10" y="14" width="6" height="18" rx="3" fill="#ffffff" opacity="0.92"/><rect x="20" y="10" width="6" height="26" rx="3" fill="#ffffff"/><circle cx="34" cy="15" r="3.4" fill="#6fd3a3"/><rect x="31" y="22" width="6" height="12" rx="3" fill="#ffffff" opacity="0.65"/></g>
-<text x="118" y="72" font-family="'Sora','Inter',system-ui,sans-serif" font-size="30" font-weight="700" fill="#e8efe9" text-anchor="start">Deployment</text>
-<text x="118" y="100" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#9db0a2" text-anchor="start">Pinned GHCR images, one Compose project, HTTPS in front</text>
-<g filter="url(#soft)"><rect x="56" y="232" width="228" height="150" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
-<circle cx="82" cy="262" r="7" fill="#4cc38a"/>
-<text x="100" y="270" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">GHCR images</text>
-<text x="82" y="298" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">flowboard-web</text>
-<text x="82" y="321" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">flowboard-api</text>
-<text x="82" y="344" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">exact release tag pinned</text>
-<g filter="url(#soft)"><rect x="372" y="232" width="228" height="150" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
-<circle cx="398" cy="262" r="7" fill="#4cc38a"/>
-<text x="416" y="270" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Reverse proxy</text>
-<text x="398" y="298" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">HTTPS / TLS</text>
-<text x="398" y="321" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">only public door</text>
-<g filter="url(#soft)"><rect x="688" y="168" width="220" height="122" rx="24" fill="#1d3328" stroke="#4cc38a" stroke-width="1.6"/></g>
-<circle cx="714" cy="198" r="7" fill="#4cc38a"/>
-<text x="732" y="206" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Web container</text>
-<text x="714" y="234" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">Next.js, loopback</text>
-<text x="714" y="257" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">bind by default</text>
-<g filter="url(#soft)"><rect x="688" y="340" width="220" height="122" rx="24" fill="#1d3328" stroke="#4cc38a" stroke-width="1.6"/></g>
-<circle cx="714" cy="370" r="7" fill="#4cc38a"/>
-<text x="732" y="378" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">API container</text>
-<text x="714" y="406" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">Fastify, migrations</text>
-<text x="714" y="429" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">on startup</text>
-<g filter="url(#soft)"><rect x="962" y="168" width="196" height="122" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
-<circle cx="988" cy="198" r="7" fill="#4cc38a"/>
-<text x="1006" y="206" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">PostgreSQL</text>
-<text x="988" y="234" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">named volume</text>
-<text x="988" y="257" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">back up with pg_dump</text>
-<g filter="url(#soft)"><rect x="962" y="340" width="196" height="122" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
-<circle cx="988" cy="370" r="7" fill="#4cc38a"/>
-<text x="1006" y="378" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Uploads</text>
-<text x="988" y="406" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">named volume,</text>
-<text x="988" y="429" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">archive it too</text>
-<g filter="url(#soft)"><rect x="688" y="514" width="220" height="96" rx="24" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6" stroke-dasharray="7 6"/></g>
-<circle cx="714" cy="544" r="7" fill="#4cc38a"/>
-<text x="732" y="552" font-family="'Sora','Inter',system-ui,sans-serif" font-size="20" font-weight="700" fill="#e8efe9" text-anchor="start">Redis</text>
-<text x="714" y="580" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="400" fill="#c4d2c7" text-anchor="start">profile, for scaling</text>
-<rect x="812.4" y="528" width="81.6" height="26" rx="13" fill="#1a221d" stroke="#3a4a3e"/>
-<text x="853.2" y="546" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="12.5" font-weight="600" fill="#6fd3a3" text-anchor="middle">optional</text>
-<path d="M284,307 Q325.0,307.0 366,307" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
-<rect x="300.8" y="278.0" width="48.4" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
-<text x="325.0" y="295.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">pull</text>
-<path d="M600,282 Q641.0,261.0 682,240" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
-<rect x="620.6" y="232.0" width="40.8" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
-<text x="641.0" y="249.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">web</text>
-<path d="M600,340 Q641.0,389.0 682,386" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
-<rect x="582.6" y="347.0" width="116.8" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
-<text x="641.0" y="364.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">api + sockets</text>
-<path d="M908,400 Q932.0,291.0 956,262" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
-<rect x="911.6" y="282.0" width="40.8" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
-<text x="932.0" y="299.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">SQL</text>
-<path d="M908,422 Q932.0,416.0 956,410" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrow)"/>
-<rect x="904.0" y="387.0" width="56.0" height="25" rx="12.5" fill="#101613" stroke="#3a4a3e"/>
-<text x="932.0" y="404.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="600" fill="#c4d2c7" text-anchor="middle">files</text>
-<path d="M798,462 Q798.0,485.0 798,508" fill="none" stroke="#7fae94" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="7 6" marker-end="url(#arrow)"/>
-<text x="330" y="470" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14.5" font-weight="400" fill="#9db0a2" text-anchor="middle">Secrets come from the environment at start,</text>
-<text x="330" y="496" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14.5" font-weight="400" fill="#9db0a2" text-anchor="middle">never from image layers.</text>
-<text x="330" y="548" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14.5" font-weight="400" fill="#9db0a2" text-anchor="middle">Rollback = restore the backup;</text>
-<text x="330" y="574" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14.5" font-weight="400" fill="#9db0a2" text-anchor="middle">migrations are one-way.</text>
+<rect width="1440" height="820" rx="36" fill="#101613"/>
+<path d="M-60,140 C220,30 520,80 760,20 C1020,-45 1330,40 1500,140 L1500,-60 L-60,-60 Z" fill="#1d3328" opacity="0.75"/>
+<path d="M-60,780 C300,690 600,800 920,730 C1180,675 1360,740 1500,685 L1500,880 L-60,880 Z" fill="#1a221d" opacity="0.9"/>
+<circle cx="1305" cy="112" r="58" fill="#1d3328"/><circle cx="110" cy="720" r="38" fill="#1d3328"/>
+<g transform="translate(56,46)"><rect width="52" height="52" rx="16" fill="#6fd3a3"/><rect x="11" y="16" width="7" height="20" rx="3.5" fill="#ffffff" opacity="0.92"/><rect x="23" y="11" width="7" height="30" rx="3.5" fill="#ffffff"/><circle cx="39" cy="17" r="3.8" fill="#6fd3a3"/><rect x="36" y="25" width="7" height="14" rx="3.5" fill="#ffffff" opacity="0.65"/></g>
+<text x="128" y="80" font-family="'Sora','Inter',system-ui,sans-serif" font-size="34" font-weight="700" fill="#e8efe9" text-anchor="start">Deployment</text>
+<text x="128" y="112" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="18" font-weight="400" fill="#9db0a2" text-anchor="start">Pinned GHCR images, one Compose project, HTTPS in front</text>
+<g filter="url(#soft)"><rect x="40" y="310" width="250" height="164" rx="26" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="68" cy="344" r="7.5" fill="#4cc38a"/>
+<text x="88" y="352" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">GHCR images</text>
+<text x="68" y="386" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">flowboard-web</text>
+<text x="68" y="412" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">flowboard-api</text>
+<text x="68" y="438" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">exact tag pinned</text>
+<g filter="url(#soft)"><rect x="400" y="310" width="250" height="164" rx="26" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="428" cy="344" r="7.5" fill="#4cc38a"/>
+<text x="448" y="352" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">Reverse proxy</text>
+<text x="428" y="386" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">HTTPS / TLS</text>
+<text x="428" y="412" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">only public door</text>
+<g filter="url(#soft)"><rect x="820" y="196" width="250" height="146" rx="26" fill="#1d3328" stroke="#4cc38a" stroke-width="1.6"/></g>
+<circle cx="848" cy="230" r="7.5" fill="#4cc38a"/>
+<text x="868" y="238" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">Web container</text>
+<text x="848" y="272" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">Next.js, loopback</text>
+<text x="848" y="298" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">bind by default</text>
+<g filter="url(#soft)"><rect x="820" y="424" width="250" height="146" rx="26" fill="#1d3328" stroke="#4cc38a" stroke-width="1.6"/></g>
+<circle cx="848" cy="458" r="7.5" fill="#4cc38a"/>
+<text x="868" y="466" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">API container</text>
+<text x="848" y="500" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">Fastify, migrations</text>
+<text x="848" y="526" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">on startup</text>
+<g filter="url(#soft)"><rect x="1180" y="196" width="220" height="146" rx="26" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="1208" cy="230" r="7.5" fill="#4cc38a"/>
+<text x="1228" y="238" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">PostgreSQL</text>
+<text x="1208" y="272" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">named volume</text>
+<text x="1208" y="298" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">pg_dump backups</text>
+<g filter="url(#soft)"><rect x="1180" y="424" width="220" height="146" rx="26" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6"/></g>
+<circle cx="1208" cy="458" r="7.5" fill="#4cc38a"/>
+<text x="1228" y="466" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">Uploads</text>
+<text x="1208" y="500" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">named volume,</text>
+<text x="1208" y="526" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">archive it too</text>
+<g filter="url(#soft)"><rect x="820" y="648" width="250" height="104" rx="26" fill="#1d2620" stroke="#3a4a3e" stroke-width="1.6" stroke-dasharray="7 6"/></g>
+<circle cx="848" cy="682" r="7.5" fill="#4cc38a"/>
+<text x="868" y="690" font-family="'Sora','Inter',system-ui,sans-serif" font-size="22" font-weight="700" fill="#e8efe9" text-anchor="start">Redis</text>
+<text x="848" y="724" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16.5" font-weight="400" fill="#c4d2c7" text-anchor="start">profile, for scaling</text>
+<rect x="962" y="664" width="92" height="29" rx="14.5" fill="#1a221d" stroke="#3a4a3e"/>
+<text x="1008.0" y="684" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13.5" font-weight="600" fill="#6fd3a3" text-anchor="middle">optional</text>
+<path d="M290,392 Q342.0,392.0 394,392" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="309" y="352.0" width="65" height="32" rx="16" fill="#101613" stroke="#3a4a3e"/>
+<text x="342.0" y="373.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="600" fill="#c4d2c7" text-anchor="middle">pull</text>
+<path d="M650,350 Q732.0,316.0 814,282" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="704" y="272" width="56" height="32" rx="16" fill="#101613" stroke="#3a4a3e"/>
+<text x="732" y="293" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="600" fill="#c4d2c7" text-anchor="middle">web</text>
+<path d="M650,442 Q732.0,497.0 814,492" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="660" y="484" width="144" height="32" rx="16" fill="#101613" stroke="#3a4a3e"/>
+<text x="732" y="505" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="600" fill="#c4d2c7" text-anchor="middle">api + sockets</text>
+<path d="M1070,452 Q1122.0,355.0 1174,330" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="1108" y="352" width="56" height="32" rx="16" fill="#101613" stroke="#3a4a3e"/>
+<text x="1136" y="373" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="600" fill="#c4d2c7" text-anchor="middle">SQL</text>
+<path d="M1070,512 Q1122.0,512.0 1174,512" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="1085" y="472.0" width="74" height="32" rx="16" fill="#101613" stroke="#3a4a3e"/>
+<text x="1122.0" y="493.0" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="600" fill="#c4d2c7" text-anchor="middle">files</text>
+<path d="M945,570 Q945.0,606.0 945,642" fill="none" stroke="#7fae94" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="7 6" marker-end="url(#arrow)"/>
+<text x="345" y="600" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="400" fill="#9db0a2" text-anchor="middle">Secrets come from the environment at start,</text>
+<text x="345" y="630" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="400" fill="#9db0a2" text-anchor="middle">never from image layers.</text>
+<text x="345" y="688" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="400" fill="#9db0a2" text-anchor="middle">Rollback = restore the backup;</text>
+<text x="345" y="718" font-family="'Inter',system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="400" fill="#9db0a2" text-anchor="middle">migrations are one-way.</text>
 </svg>
