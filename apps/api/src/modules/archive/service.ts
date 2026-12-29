@@ -17,6 +17,7 @@ import {
   type ArchivedColumnRecord,
 } from "@flowboard/shared";
 import { db, type Executor } from "../../platform/db/index.js";
+import { transact } from "../../platform/db/transaction.js";
 import {
   boardLabels,
   cardComments,
@@ -124,7 +125,7 @@ export async function archiveCard(
   cardId: string,
   actorId: string,
 ): Promise<ArchiveCardResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const { card, column } = await lockCardContext(tx, boardId, cardId);
     if (card.archivedAt) throw conflict("This card is already archived.");
     if (column.archivedAt) throw archivedColumnConflict();
@@ -161,7 +162,7 @@ export async function restoreCard(
   cardId: string,
   actorId: string,
 ): Promise<RestoreCardResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const { card, column } = await lockCardContext(tx, boardId, cardId);
     if (!card.archivedAt) throw conflict("This card is not archived.");
     if (column.archivedAt)
@@ -247,7 +248,7 @@ export async function deleteCardPermanently(
   cardId: string,
   actorId: string,
 ): Promise<PermanentDeleteResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const { card, column } = await lockCardContext(tx, boardId, cardId);
     if (!card.archivedAt && !column.archivedAt)
       throw conflict(
@@ -302,7 +303,7 @@ export async function archiveColumn(
   columnId: string,
   actorId: string,
 ): Promise<ArchiveColumnResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const column = await lockColumn(tx, boardId, columnId);
     if (column.archivedAt) throw conflict("This column is already archived.");
     const activeCards = await tx
@@ -343,7 +344,7 @@ export async function restoreColumn(
   columnId: string,
   actorId: string,
 ): Promise<RestoreColumnResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const column = await lockColumn(tx, boardId, columnId);
     if (!column.archivedAt) throw conflict("This column is not archived.");
     const siblings = await tx
@@ -432,7 +433,7 @@ export async function deleteColumnPermanently(
   columnId: string,
   actorId: string,
 ): Promise<PermanentDeleteResult> {
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     const column = await lockColumn(tx, boardId, columnId);
     if (!column.archivedAt)
       throw conflict(

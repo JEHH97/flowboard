@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import argon2 from "argon2";
 import { sql } from "drizzle-orm";
-import { db } from "../../platform/db/index.js";
+import { transact } from "../../platform/db/transaction.js";
 import { allocateBoardSeq } from "../../platform/realtime/hub.js";
 import { DEMO_TEAM } from "./data/team.js";
 import {
@@ -74,7 +74,7 @@ export async function seedDemoSprint(options: {
     ...DEMO_TEAM.map(() => argon2.hash(randomBytes(32).toString("base64url"))),
   ]);
 
-  return db.transaction(async (tx) => {
+  return transact(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext('flowboard-demo-sprint-seed'))`,
     );
