@@ -5,6 +5,11 @@ import { buildApp } from "@api/app";
 import { db } from "@api/platform/db/index";
 import { boardEventLog } from "@api/platform/db/schema";
 import { enqueueJob, runDueJobs } from "@api/platform/jobs";
+import { runBoardReplay } from "@web/shared/lib/board-replay";
+import {
+  applyBoardEvent,
+  type BoardEventState,
+} from "@web/shared/lib/realtime-events";
 const suite = process.env.DATABASE_URL ? describe : describe.skip;
 suite("platform: jobs, replay, pagination", () => {
   let app: FastifyInstance;
@@ -157,5 +162,153 @@ suite("platform: jobs, replay, pagination", () => {
       headers: { cookie },
     });
     expect(page.json().items).toHaveLength(1);
+  });
+  it("client replay loop applies a real gap and falls back when the log is insufficient", async () => {
+    const register = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: {
+        email: `replay-${crypto.randomUUID()}@flowboard.dev`,
+        password: "correct horse battery staple",
+        displayName: "Replay User",
+      },
+    });
+    const cookie = String(register.headers["set-cookie"]).split(
+      ";",
+    )[0] as string;
+    const board = await app.inject({
+      method: "POST",
+      url: "/boards",
+      headers: { cookie },
+      payload: { name: "Replay", templateId: "simple-kanban" },
+    });
+    const boardId = board.json().id as string;
+    const snapshot = (
+      await app.inject({
+        method: "GET",
+        url: `/boards/${boardId}`,
+        headers: { cookie },
+      })
+    ).json();
+    const columnId = snapshot.columns[0].id as string;
+    const anchor = snapshot.realtimeSeq as number;
+
+    // Two mutations while the "client" is away: each writes a
+    // mutation event plus its activity.created successor.
+    for (const title of ["Missed one", "Missed two"])
+      await app.inject({
+        method: "POST",
+        url: `/boards/${boardId}/cards`,
+        headers: { cookie },
+        payload: { columnId, title },
+      });
+    const fetchPage = async (afterSeq: number) => {
+      const page = await app.inject({
+        method: "GET",
+        url: `/boards/${boardId}/events?afterSeq=${afterSeq}&limit=1`,
+        headers: { cookie },
+      });
+      return page.json();
+    };
+    // The log insert is best-effort async; wait for the full chain.
+    let target = anchor;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const page = await app.inject({
+        method: "GET",
+        url: `/boards/${boardId}/events?afterSeq=${anchor}`,
+        headers: { cookie },
+      });
+      target = page.json().realtimeSeq as number;
+      if (page.json().complete && target >= anchor + 4) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(target).toBeGreaterThanOrEqual(anchor + 4);
+
+    // Gap -> replay (one event per page) -> applied to the snapshot
+    // state through the real client reducer.
+    let state: BoardEventState = {
+      board: snapshot,
+      labels: [],
+      members: [],
+      boards: [],
+      automations: [],
+    };
+    let lastSeq: { boardId: string; seq: number } | null = {
+      boardId,
+      seq: anchor,
+    };
+    const applied: number[] = [];
+    const replay = await runBoardReplay({
+      boardId,
+      fromSeq: anchor,
+      getTargetSeq: () => target,
+      fetchPage,
+      dispatch: (event) => {
+        state = applyBoardEvent(state, event);
+        lastSeq = { boardId, seq: event.seq };
+        applied.push(event.seq);
+        return { terminal: false, rich: event.type === "rich.updated" };
+      },
+      isCurrent: () => true,
+      isDragging: () => false,
+      getAnchor: () => lastSeq,
+      isAccessLost: () => false,
+    });
+    expect(replay.outcome).toBe("done");
+    expect(replay.cursor).toBe(target);
+    expect(applied).toEqual(
+      Array.from({ length: target - anchor }, (_, i) => anchor + 1 + i),
+    );
+    const titles = state.board!.columns.flatMap((column) =>
+      column.cards.map((card) => card.title),
+    );
+    expect(titles).toContain("Missed one");
+    expect(titles).toContain("Missed two");
+
+    // Insufficient replay: delete the first missed event from the
+    // log, then replay from the previous anchor. The loop must
+    // refuse to apply across the hole and ask for a snapshot.
+    await app.inject({
+      method: "POST",
+      url: `/boards/${boardId}/cards`,
+      headers: { cookie },
+      payload: { columnId, title: "Missed three" },
+    });
+    let nextTarget = target;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const page = await app.inject({
+        method: "GET",
+        url: `/boards/${boardId}/events?afterSeq=${target}`,
+        headers: { cookie },
+      });
+      nextTarget = page.json().realtimeSeq as number;
+      if (page.json().complete && nextTarget >= target + 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await db
+      .delete(boardEventLog)
+      .where(
+        and(
+          eq(boardEventLog.boardId, boardId),
+          eq(boardEventLog.seq, target + 1),
+        ),
+      );
+    const appliedAfterGap: number[] = [];
+    const insufficient = await runBoardReplay({
+      boardId,
+      fromSeq: target,
+      getTargetSeq: () => nextTarget,
+      fetchPage,
+      dispatch: (event) => {
+        appliedAfterGap.push(event.seq);
+        return { terminal: false, rich: false };
+      },
+      isCurrent: () => true,
+      isDragging: () => false,
+      getAnchor: () => ({ boardId, seq: target }),
+      isAccessLost: () => false,
+    });
+    expect(insufficient.outcome).toBe("fallback");
+    expect(appliedAfterGap).toEqual([]);
   });
 });
