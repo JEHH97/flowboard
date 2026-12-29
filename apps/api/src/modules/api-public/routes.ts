@@ -31,6 +31,7 @@ import {
   parseBody,
   requireNotDemoAccount,
   requireRole,
+  requireVerifiedEmail,
   userId,
 } from "../../platform/http/helpers.js";
 import { loadBoard } from "../boards/service.js";
@@ -133,6 +134,7 @@ export function registerApiPublicRoutes(
   app.post("/api-tokens", authenticate, async (request, reply) => {
     const user = userId(request);
     await requireNotDemoAccount(user);
+    await requireVerifiedEmail(config, user);
     const parsed = parseBody(
       z.object({
         name: z.string().trim().min(1).max(80),
@@ -511,6 +513,7 @@ export function registerApiPublicRoutes(
       const { boardId } = request.params as { boardId: string };
       const user = userId(request);
       await requireNotDemoAccount(user);
+      await requireVerifiedEmail(config, user);
       const role = await requireRole(user, boardId, "read");
       if (role !== "owner")
         throw forbidden("Only the board owner can manage webhooks");

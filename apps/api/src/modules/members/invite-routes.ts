@@ -29,6 +29,7 @@ import {
   parseBody,
   requireNotDemoAccount,
   requireRole,
+  requireVerifiedEmail,
   userId,
   verifyAccessSession,
 } from "../../platform/http/helpers.js";
@@ -104,6 +105,7 @@ export function registerInviteRoutes(
     const { boardId } = request.params as { boardId: string };
     const parsed = parseBody(inviteSchema, request.body, "Invalid invitation");
     await requireNotDemoAccount(userId(request));
+    await requireVerifiedEmail(config, userId(request));
     if (isReservedDemoDomainEmail(parsed.email.toLowerCase()))
       throw forbidden("The demo account cannot be invited to a board");
     await requireRole(
@@ -243,6 +245,12 @@ export function registerInviteRoutes(
           account.email !== invite.email
         )
           throw notFound("Invitation is invalid or expired");
+        if (config.authEmailEnabled && !account.emailVerifiedAt)
+          throw new ApiError(
+            403,
+            "EMAIL_NOT_VERIFIED",
+            "Verify your email before accepting this invitation",
+          );
         // Accepting an invite must never downgrade an existing membership
         // (an owner opening their own viewer invite stays owner).
         const [existing] = await tx

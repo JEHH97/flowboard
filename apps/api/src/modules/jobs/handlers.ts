@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { ApiConfig } from "../../platform/config.js";
 import { db } from "../../platform/db/index.js";
 import {
@@ -120,7 +120,9 @@ export function jobHandlers(
           })
           .from(notifications)
           .innerJoin(users, eq(users.id, notifications.userId))
-          .where(isNull(notifications.readAt))
+          .where(
+            and(isNull(notifications.readAt), isNotNull(users.emailVerifiedAt)),
+          )
           .groupBy(users.email, users.displayName)
           .limit(500);
         for (const row of rows) {

@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
+import type { ApiConfig } from "../config.js";
 import { can, type BoardAction, type BoardRole } from "@flowboard/shared";
 import { db, type Executor } from "../db/index.js";
 import { memberships, refreshSessions, users } from "../db/schema.js";
@@ -110,6 +111,25 @@ export async function requireNotDemoAccount(user: string): Promise<void> {
       403,
       "DEMO_READ_ONLY",
       "The demo account is read-only for account settings and persistent access",
+    );
+}
+
+/** Email-bound persistent access requires a verified mailbox when auth email is on. */
+export async function requireVerifiedEmail(
+  config: ApiConfig,
+  user: string,
+): Promise<void> {
+  if (!config.authEmailEnabled) return;
+  const [row] = await db
+    .select({ emailVerifiedAt: users.emailVerifiedAt })
+    .from(users)
+    .where(eq(users.id, user))
+    .limit(1);
+  if (!row?.emailVerifiedAt)
+    throw new ApiError(
+      403,
+      "EMAIL_NOT_VERIFIED",
+      "Verify your email before continuing",
     );
 }
 

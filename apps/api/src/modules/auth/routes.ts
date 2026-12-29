@@ -1,16 +1,18 @@
 import argon2 from "argon2";
 import { hashPassword, verifyPassword } from "../../platform/password.js";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { credentialsSchema, getBoardTemplate } from "@flowboard/shared";
 import type { ApiConfig } from "../../platform/config.js";
-import { db } from "../../platform/db/index.js";
+import { db, type Executor } from "../../platform/db/index.js";
 import {
+  authEmailTokens,
   boards,
   memberships,
   apiTokens,
   refreshSessions,
+  userPreferences,
   users,
   workspaces,
 } from "../../platform/db/schema.js";
@@ -44,6 +46,13 @@ import {
   purgeExpiredDemoSandboxes,
   seedDemoSprint,
 } from "../demo/service.js";
+import {
+  authEmailTokenHash,
+  cleanupAuthEmailState,
+  issueAuthEmail,
+  queueAuthNotice,
+  type AuthEmailLocale,
+} from "../../platform/mail/auth-email.js";
 
 /**
  * Stricter limit for credential endpoints, keyed by IP + account.
@@ -83,7 +92,7 @@ function credentialRateLimit(config: ApiConfig) {
             email.toLowerCase() === DEMO_EMAIL
           )
             return `demo:${ip}`;
-          return `${ip}:${typeof email === "string" ? email.toLowerCase() : ""}`;
+          return `${ip}:${sha256(typeof email === "string" ? email.toLowerCase() : "")}`;
         },
       },
     },
@@ -105,19 +114,123 @@ function isUniqueViolation(error: unknown): boolean {
   return candidate.code === "23505" || candidate.cause?.code === "23505";
 }
 
+const localeSchema = z.enum(["en", "es"]).optional();
+const genericCheckEmail = { status: "check_email" } as const;
+
+function redemptionRateLimit(config: ApiConfig) {
+  return {
+    config: {
+      rateLimit: {
+        hook: "preHandler" as const,
+        max: 30,
+        timeWindow: "5 minutes",
+        keyGenerator: (request: FastifyRequest) => {
+          const token = (request.body as { token?: unknown } | null)?.token;
+          return `${requestClientIp(request, config)}:${sha256(typeof token === "string" ? token : "")}`;
+        },
+      },
+    },
+  };
+}
+
+async function createFirstWorkspace(
+  tx: Executor,
+  user: { id: string; displayName: string },
+): Promise<void> {
+  const [workspace] = await tx
+    .insert(workspaces)
+    .values({ name: `${user.displayName}'s workspace`, ownerId: user.id })
+    .returning();
+  if (!workspace) throw new Error("Could not create workspace");
+  const [board] = await tx
+    .insert(boards)
+    .values({ workspaceId: workspace.id, name: "My first board" })
+    .returning();
+  if (!board) throw new Error("Could not create board");
+  await tx
+    .insert(memberships)
+    .values({ userId: user.id, boardId: board.id, role: "owner" });
+  const template = getBoardTemplate("simple-kanban");
+  if (!template) throw new Error("Simple Kanban template missing");
+  await applyBoardTemplate(tx, board.id, template, true, user.id);
+  await recordBoardCreated(tx, {
+    boardId: board.id,
+    actorId: user.id,
+    name: board.name,
+    template,
+    includeSampleCards: true,
+  });
+}
+
 export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
+  app.get("/auth/capabilities", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return {
+      authEmailEnabled: config.authEmailEnabled,
+      emailVerification: config.authEmailEnabled ? "required" : "unavailable",
+      passwordReset: config.authEmailEnabled,
+    };
+  });
   app.post(
     "/auth/register",
     credentialRateLimit(config),
     async (request, reply) => {
       const parsed = parseBody(
-        credentialsSchema.extend({
+        z.object({
+          email: z.string().trim().email().max(254),
+          // Ignored when auth email is on: the password is created from
+          // the activation link, never chosen by whoever submitted the
+          // address first.
+          password: z.string().min(10).max(128).optional(),
           displayName: z.string().trim().min(1).max(100).optional(),
+          locale: localeSchema,
         }),
         request.body,
         "Invalid registration details",
       );
       const email = parsed.email.toLowerCase();
+      const locale: AuthEmailLocale = parsed.locale ?? "en";
+      if (config.authEmailEnabled) {
+        reply.header("cache-control", "no-store");
+        if (!isReservedDemoDomainEmail(email)) {
+          await cleanupAuthEmailState().catch(() => undefined);
+          const displayName = (
+            parsed.displayName ??
+            email.split("@")[0] ??
+            "Member"
+          ).slice(0, 100);
+          await db.transaction(async (tx) => {
+            const [inserted] = await tx
+              .insert(users)
+              .values({ email, passwordHash: null, displayName })
+              .onConflictDoNothing({ target: users.email })
+              .returning();
+            const [user] = inserted
+              ? [inserted]
+              : await tx
+                  .select()
+                  .from(users)
+                  .where(eq(users.email, email))
+                  .limit(1)
+                  .for("update");
+            if (!user || isDemoEmail(user.email)) return;
+            if (user.emailVerifiedAt)
+              await queueAuthNotice(tx, config, user, "account_exists", locale);
+            else
+              await issueAuthEmail(
+                tx,
+                config,
+                user,
+                "verify_email",
+                locale,
+                user.passwordHash ? "verification" : "activation",
+              );
+          });
+        }
+        return reply.code(202).send(genericCheckEmail);
+      }
+      if (!parsed.password)
+        throw new ApiError(400, "BAD_REQUEST", "Invalid registration details");
       // The demo address is reserved even before the seed creates it:
       // registering it first would hijack the public demo identity
       // (and the seed would then reset that account's password).
@@ -128,7 +241,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         email.split("@")[0] ??
         "Member"
       ).slice(0, 100);
-      const passwordHash = await hashPassword(parsed.password);
+      const passwordHash = await hashPassword(parsed.password as string);
 
       let created;
       try {
@@ -138,37 +251,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
             .values({ email, passwordHash, displayName })
             .returning();
           if (!user) throw new Error("Could not create account");
-          const [workspace] = await tx
-            .insert(workspaces)
-            .values({ name: `${displayName}'s workspace`, ownerId: user.id })
-            .returning();
-          if (!workspace) throw new Error("Could not create workspace");
-          const [board] = await tx
-            .insert(boards)
-            .values({ workspaceId: workspace.id, name: "My first board" })
-            .returning();
-          if (!board) throw new Error("Could not create board");
-          await tx
-            .insert(memberships)
-            .values({ userId: user.id, boardId: board.id, role: "owner" });
-          // Phase 3e decision: a new account's first board starts as
-          // Simple Kanban with its sample cards instead of an empty
-          // board, so the first screen already shows how Flowboard
-          // flows (columns, labels, cards to drag and open). The name
-          // stays "My first board"; renaming or archiving the samples
-          // takes seconds, and blank boards remain one choice away in
-          // the New board gallery. Seeded in this same transaction, so
-          // registration never leaves a half-made first board.
-          const template = getBoardTemplate("simple-kanban");
-          if (!template) throw new Error("Simple Kanban template missing");
-          await applyBoardTemplate(tx, board.id, template, true, user.id);
-          await recordBoardCreated(tx, {
-            boardId: board.id,
-            actorId: user.id,
-            name: board.name,
-            template,
-            includeSampleCards: true,
-          });
+          await createFirstWorkspace(tx, user);
           const tokens = createAuthTokens(app, config, user.id);
           await insertRefreshSession(tx, user.id, tokens);
           return { user, tokens };
@@ -185,7 +268,176 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         email: created.user.email,
         displayName: created.user.displayName,
         isDemo: false,
+        emailVerified: Boolean(created.user.emailVerifiedAt),
+        authEmailEnabled: config.authEmailEnabled,
       });
+    },
+  );
+
+  app.post(
+    "/auth/resend-verification",
+    credentialRateLimit(config),
+    async (request, reply) => {
+      const parsed = parseBody(
+        z.object({
+          email: z.string().trim().email().max(254),
+          locale: localeSchema,
+        }),
+        request.body,
+        "Invalid email",
+      );
+      reply.header("cache-control", "no-store");
+      const email = parsed.email.toLowerCase();
+      if (config.authEmailEnabled && !isReservedDemoDomainEmail(email)) {
+        await db.transaction(async (tx) => {
+          const [user] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.email, email))
+            .limit(1)
+            .for("update");
+          if (user && !user.emailVerifiedAt && !isDemoEmail(user.email))
+            await issueAuthEmail(
+              tx,
+              config,
+              user,
+              "verify_email",
+              parsed.locale ?? "en",
+              user.passwordHash ? "verification" : "activation",
+            );
+        });
+      }
+      return reply.code(202).send(genericCheckEmail);
+    },
+  );
+
+  app.post(
+    "/auth/verify-email",
+    redemptionRateLimit(config),
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const parsed = parseBody(
+        z.object({
+          token: z.string().min(20).max(200),
+          password: z.string().min(10).max(128).optional(),
+          currentPassword: z.string().min(1).max(128).optional(),
+        }),
+        request.body,
+        "Invalid verification link",
+      );
+      const invalid = () =>
+        new ApiError(
+          400,
+          "INVALID_AUTH_TOKEN",
+          "This link is invalid or expired",
+        );
+      if (!config.authEmailEnabled) throw invalid();
+      const tokenHash = authEmailTokenHash("verify_email", parsed.token);
+      const [found] = await db
+        .select({ token: authEmailTokens, user: users })
+        .from(authEmailTokens)
+        .innerJoin(users, eq(users.id, authEmailTokens.userId))
+        .where(eq(authEmailTokens.tokenHash, tokenHash))
+        .limit(1);
+      if (
+        !found ||
+        found.token.purpose !== "verify_email" ||
+        found.token.consumedAt ||
+        found.token.expiresAt <= new Date() ||
+        found.token.email !== found.user.email.toLowerCase() ||
+        found.user.emailVerifiedAt ||
+        isDemoEmail(found.user.email)
+      )
+        throw invalid();
+      let actorId: string | null = null;
+      let actorSessionId: string | null = null;
+      try {
+        await verifyAccessSession(request);
+        actorId = userId(request);
+        actorSessionId = (request.user as { sid?: string }).sid ?? null;
+      } catch {
+        actorId = null;
+      }
+      if (actorId && actorId !== found.user.id) throw invalid();
+      const pending = !found.user.passwordHash;
+      if (pending && !parsed.password) throw invalid();
+      if (!pending && !actorId) {
+        if (
+          !parsed.currentPassword ||
+          !(await verifyPassword(
+            found.user.passwordHash as string,
+            parsed.currentPassword,
+          ))
+        )
+          throw invalid();
+      }
+      const passwordHash = pending
+        ? await hashPassword(parsed.password as string)
+        : undefined;
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ token: authEmailTokens, user: users })
+          .from(authEmailTokens)
+          .innerJoin(users, eq(users.id, authEmailTokens.userId))
+          .where(eq(authEmailTokens.id, found.token.id))
+          .limit(1)
+          .for("update");
+        if (
+          !locked ||
+          locked.token.consumedAt ||
+          locked.token.expiresAt <= now ||
+          locked.user.emailVerifiedAt ||
+          locked.token.email !== locked.user.email.toLowerCase()
+        )
+          throw invalid();
+        await tx
+          .update(authEmailTokens)
+          .set({ consumedAt: now })
+          .where(
+            and(
+              eq(authEmailTokens.userId, locked.user.id),
+              isNull(authEmailTokens.consumedAt),
+            ),
+          );
+        await tx
+          .update(users)
+          .set({
+            emailVerifiedAt: now,
+            ...(passwordHash ? { passwordHash } : {}),
+          })
+          .where(eq(users.id, locked.user.id));
+        if (pending) {
+          const [workspace] = await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.ownerId, locked.user.id))
+            .limit(1);
+          if (!workspace) await createFirstWorkspace(tx, locked.user);
+        }
+        await tx
+          .update(apiTokens)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(apiTokens.userId, locked.user.id),
+              isNull(apiTokens.revokedAt),
+            ),
+          );
+        await tx
+          .update(refreshSessions)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(refreshSessions.userId, locked.user.id),
+              isNull(refreshSessions.revokedAt),
+              ...(actorId && actorSessionId
+                ? [ne(refreshSessions.id, actorSessionId)]
+                : []),
+            ),
+          );
+      });
+      return { verified: true, activated: pending };
     },
   );
 
@@ -274,6 +526,8 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         email: user.email,
         displayName: user.displayName,
         isDemo: false,
+        emailVerified: Boolean(user.emailVerifiedAt),
+        authEmailEnabled: config.authEmailEnabled,
       };
     },
   );
@@ -293,6 +547,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         id: users.id,
         email: users.email,
         displayName: users.displayName,
+        emailVerifiedAt: users.emailVerifiedAt,
       })
       .from(users)
       .where(eq(users.id, userId(request)))
@@ -303,9 +558,12 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
     // address is an implementation detail; show the demo identity.
     const isDemo = isDemoEmail(user.email);
     return {
-      ...user,
+      id: user.id,
+      displayName: user.displayName,
       email: isDemo ? DEMO_EMAIL : user.email,
       isDemo,
+      emailVerified: isDemo || Boolean(user.emailVerifiedAt),
+      authEmailEnabled: config.authEmailEnabled,
     };
   });
 
@@ -517,8 +775,18 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
         id: users.id,
         email: users.email,
         displayName: users.displayName,
+        emailVerifiedAt: users.emailVerifiedAt,
       });
-    return user ? { ...user, isDemo: false } : user;
+    return user
+      ? {
+          id: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          emailVerified: Boolean(user.emailVerifiedAt),
+          isDemo: false,
+          authEmailEnabled: config.authEmailEnabled,
+        }
+      : user;
   });
 
   // Password change verifies the current password, revokes every
@@ -531,8 +799,8 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
       await verifyAccessSession(request);
       const parsed = parseBody(
         z.object({
-          currentPassword: z.string().min(1).max(200),
-          newPassword: z.string().min(10).max(200),
+          currentPassword: z.string().min(1).max(128),
+          newPassword: z.string().min(10).max(128),
         }),
         request.body,
         "Invalid password details",
@@ -573,6 +841,27 @@ export function registerAuthRoutes(app: FastifyInstance, config: ApiConfig) {
           .where(
             and(eq(apiTokens.userId, user.id), isNull(apiTokens.revokedAt)),
           );
+        await tx
+          .update(authEmailTokens)
+          .set({ consumedAt: new Date() })
+          .where(
+            and(
+              eq(authEmailTokens.userId, user.id),
+              isNull(authEmailTokens.consumedAt),
+            ),
+          );
+        const [prefs] = await tx
+          .select({ locale: userPreferences.locale })
+          .from(userPreferences)
+          .where(eq(userPreferences.userId, user.id))
+          .limit(1);
+        await queueAuthNotice(
+          tx,
+          config,
+          user,
+          "password_changed",
+          prefs?.locale === "es" ? "es" : "en",
+        );
         await insertRefreshSession(tx, user.id, tokens);
       });
       setAuthCookies(reply, config, tokens);
